@@ -191,6 +191,8 @@
     chartDataVersion: "",
     syncingTimeScale: false,
     lastPriceLineKey: "",
+    loadSeq: 0,
+    abortCtrl: null,
 
     btc: { price: 0, chg1m: 0, chg15m: 0, klines1m: [] },
     watchScores: new Map(),
@@ -704,10 +706,10 @@
     playSignalBell(side);
   }
 
-  // ====== 6. TẢI DỮ LIỆU CÔNG KHAI TRÊN TRÌNH DUYỆT (0% TẢI PC2) ======
-  async function fetchKlines(symbol, interval, limit = 150) {
+  // ====== 6. TẢI DỮ LIỆU CÔNG KHAI TRÊN TRÌNH DUYỆT (0% TẢI PC2 · CÓ ABORT & SEQ GUARD CHỐNG GHI ĐÈ KHI ĐỔI MÃ NHANH) ======
+  async function fetchKlines(symbol, interval, limit = 150, signal = undefined) {
     const url = `${FAPI_BASE}/fapi/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${limit}`;
-    const res = await fetch(url);
+    const res = await fetch(url, signal ? { signal } : undefined);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const raw = await res.json();
     if (!Array.isArray(raw)) throw new Error("Invalid klines");
@@ -723,12 +725,12 @@
     }));
   }
 
-  async function fetchRecentAggTrades(symbol) {
+  async function fetchRecentAggTrades(symbol, mySeq, signal) {
     try {
-      const res = await fetch(`${FAPI_BASE}/fapi/v1/aggTrades?symbol=${encodeURIComponent(symbol)}&limit=500`);
-      if (!res.ok) return;
+      const res = await fetch(`${FAPI_BASE}/fapi/v1/aggTrades?symbol=${encodeURIComponent(symbol)}&limit=500`, signal ? { signal } : undefined);
+      if (!res.ok || mySeq !== state.loadSeq) return;
       const arr = await res.json();
-      if (!Array.isArray(arr)) return;
+      if (!Array.isArray(arr) || mySeq !== state.loadSeq) return;
       const nowMs = Date.now();
       const seeded = [];
       for (const d of arr) {
@@ -736,25 +738,42 @@
         if (nowMs - t > 60000) continue;
         const price = Number(d.p);
         const qty = Number(d.q);
-        const quoteQty = price * qty;
-        const isBuyerMaker = Boolean(d.m);
-        seeded.push({ t, qty, quoteQty, isBuyerMaker, price });
+        seeded.push({ t, qty, quoteQty: price * qty, isBuyerMaker: Boolean(d.m), price });
       }
-      if (seeded.length) {
+      if (seeded.length && mySeq === state.loadSeq) {
         state.trades60s = seeded;
       }
     } catch (_) {}
   }
 
-  async function fetchOpenInterestAndFunding(symbol) {
+  async function fetchOrderbookSnapshot(symbol, mySeq, signal) {
     try {
+      const res = await fetch(`${FAPI_BASE}/fapi/v1/depth?symbol=${encodeURIComponent(symbol)}&limit=20`, signal ? { signal } : undefined);
+      if (!res.ok || mySeq !== state.loadSeq) return;
+      const d = await res.json();
+      if (!d || mySeq !== state.loadSeq) return;
+      const bids = (d.bids || []).map(x => [Number(x[0]), Number(x[1])]);
+      const asks = (d.asks || []).map(x => [Number(x[0]), Number(x[1])]);
+      if (bids.length && asks.length && mySeq === state.loadSeq) {
+        state.orderbook.bids = bids;
+        state.orderbook.asks = asks;
+        state.orderbook.bestBid = bids[0][0];
+        state.orderbook.bestAsk = asks[0][0];
+      }
+    } catch (_) {}
+  }
+
+  async function fetchOpenInterestAndFunding(symbol, mySeq = state.loadSeq, signal = undefined) {
+    try {
+      const opts = signal ? { signal } : undefined;
       const [oiHistRes, premRes] = await Promise.all([
-        fetch(`${FAPI_BASE}/futures/data/openInterestHist?symbol=${encodeURIComponent(symbol)}&period=5m&limit=4`),
-        fetch(`${FAPI_BASE}/fapi/v1/premiumIndex?symbol=${encodeURIComponent(symbol)}`)
+        fetch(`${FAPI_BASE}/futures/data/openInterestHist?symbol=${encodeURIComponent(symbol)}&period=5m&limit=4`, opts),
+        fetch(`${FAPI_BASE}/fapi/v1/premiumIndex?symbol=${encodeURIComponent(symbol)}`, opts)
       ]);
+      if (mySeq !== state.loadSeq || normalizePair(symbol) !== state.symbol) return;
       if (oiHistRes.ok) {
         const arr = await oiHistRes.json();
-        if (Array.isArray(arr) && arr.length >= 2) {
+        if (Array.isArray(arr) && arr.length >= 2 && mySeq === state.loadSeq) {
           const prev = Number(arr[arr.length - 2].sumOpenInterestValue || 0);
           const cur = Number(arr[arr.length - 1].sumOpenInterestValue || 0);
           state.oiCurrent = cur;
@@ -768,7 +787,7 @@
       }
       if (premRes.ok) {
         const p = await premRes.json();
-        if (p) {
+        if (p && mySeq === state.loadSeq) {
           state.fundingRate = Number(p.lastFundingRate || 0);
           state.nextFundingTime = Number(p.nextFundingTime || 0);
           if (Number(p.markPrice) > 0 && !state.markPrice) state.markPrice = Number(p.markPrice);
@@ -778,16 +797,17 @@
   }
 
   // Kéo tường Options thật từ Deribit (CHỈ BTC/ETH — Call Wall bắt buộc >= giá hiện tại, Put Wall bắt buộc <= giá hiện tại!)
-  async function fetchDeribitOptions(symbol) {
+  async function fetchDeribitOptions(symbol, mySeq = state.loadSeq, signal = undefined) {
     const base = extractBase(symbol);
     if (base !== "BTC" && base !== "ETH") {
-      state.optionsLevels = null;
+      if (mySeq === state.loadSeq) state.optionsLevels = null;
       return;
     }
     try {
-      const res = await fetch(`${DERIBIT_BASE}/get_book_summary_by_currency?currency=${base}&kind=option`);
-      if (!res.ok) return;
+      const res = await fetch(`${DERIBIT_BASE}/get_book_summary_by_currency?currency=${base}&kind=option`, signal ? { signal } : undefined);
+      if (!res.ok || mySeq !== state.loadSeq) return;
       const json = await res.json();
+      if (mySeq !== state.loadSeq) return;
       const rows = json?.result || [];
       const spot = state.klines1m.length ? state.klines1m[state.klines1m.length - 1].close : state.markPrice;
       if (!rows.length || !spot) return;
@@ -802,7 +822,6 @@
         const oi = Number(r.open_interest || 0);
         if (!Number.isFinite(strike) || oi <= 0) continue;
         if (Math.abs(strike - spot) / spot > 0.15) continue;
-        // Call Wall = kháng cự TRÊN giá hiện tại; Put Wall = hỗ trợ DƯỚI giá hiện tại
         if (optType === "C" && strike >= spot * 0.998) {
           callByStrike.set(strike, (callByStrike.get(strike) || 0) + oi);
         } else if (optType === "P" && strike <= spot * 1.002) {
@@ -813,11 +832,13 @@
       let putWall = { strike: 0, oi: 0 };
       callByStrike.forEach((oi, strike) => { if (oi > callWall.oi) callWall = { strike, oi }; });
       putByStrike.forEach((oi, strike) => { if (oi > putWall.oi) putWall = { strike, oi }; });
-      state.optionsLevels = (callWall.strike > 0 || putWall.strike > 0)
-        ? { currency: base, callWall, putWall, updatedAt: Date.now() }
-        : null;
+      if (mySeq === state.loadSeq) {
+        state.optionsLevels = (callWall.strike > 0 || putWall.strike > 0)
+          ? { currency: base, callWall, putWall, updatedAt: Date.now() }
+          : null;
+      }
     } catch (_) {
-      state.optionsLevels = null;
+      if (mySeq === state.loadSeq) state.optionsLevels = null;
     }
   }
 
@@ -852,7 +873,7 @@
     } catch (_) {}
   }
 
-  function connectMainWs(symbol) {
+  function connectMainWs(symbol, mySeq) {
     closeMainWs();
     const lower = normalizePair(symbol).toLowerCase();
     const streams = [
@@ -867,9 +888,14 @@
       const ws = new WebSocket(WS_BASE + streams);
       state.mainWs = ws;
       ws.onopen = () => {
+        if (mySeq !== state.loadSeq) { try { ws.close(); } catch (_) {} return; }
         state.streamStatus = "🟢 Trực tiếp Binance 100ms";
       };
       ws.onmessage = (ev) => {
+        if (mySeq !== state.loadSeq || normalizePair(symbol) !== state.symbol) {
+          try { ws.close(); } catch (_) {}
+          return;
+        }
         try {
           if (state.streamStatus !== "🟢 Trực tiếp Binance 100ms") {
             state.streamStatus = "🟢 Trực tiếp Binance 100ms";
@@ -947,13 +973,13 @@
         } catch (_) {}
       };
       ws.onerror = () => {
-        state.streamStatus = "🟡 Đang tự nối lại luồng trực tiếp...";
+        if (mySeq === state.loadSeq) state.streamStatus = "🟡 Đang tự nối lại luồng trực tiếp...";
       };
       ws.onclose = () => {
-        if (state.activeTab && !state.unsupportedSymbol) {
+        if (state.activeTab && !state.unsupportedSymbol && mySeq === state.loadSeq) {
           state.streamStatus = "🟡 Đang tự nối lại luồng trực tiếp...";
           setTimeout(() => {
-            if (state.activeTab && state.symbol === normalizePair(symbol)) connectMainWs(symbol);
+            if (state.activeTab && mySeq === state.loadSeq && state.symbol === normalizePair(symbol)) connectMainWs(symbol, mySeq);
           }, 2200);
         }
       };
@@ -1074,7 +1100,7 @@
       timeScale: { borderColor: "rgba(255,255,255,0.12)", timeVisible: true, secondsVisible: false, rightOffset: 10, barSpacing: 8 }
     };
 
-    state.chart = LWC.createChart(mainEl, { ...commonOpts, width: mainEl.clientWidth || 780, height: 390 });
+    state.chart = LWC.createChart(mainEl, { ...commonOpts, width: mainEl.clientWidth || 780, height: 335 });
     state.candleSeries = state.chart.addCandlestickSeries({
       upColor: "#10b981", downColor: "#f43f5e",
       borderUpColor: "#10b981", borderDownColor: "#f43f5e",
@@ -1090,8 +1116,8 @@
     state.cvdChart = LWC.createChart(cvdEl, {
       ...commonOpts,
       width: cvdEl.clientWidth || 780,
-      height: 145,
-      rightPriceScale: { borderColor: "rgba(255,255,255,0.12)", minimumWidth: 86, scaleMargins: { top: 0.12, bottom: 0.10 } }
+      height: 125,
+      rightPriceScale: { borderColor: "rgba(255,255,255,0.12)", minimumWidth: 86, scaleMargins: { top: 0.14, bottom: 0.12 } }
     });
     state.deltaHistSeries = state.cvdChart.addHistogramSeries({
       priceFormat: { type: "custom", formatter: fmtAxisCompact },
@@ -1436,19 +1462,19 @@
         : (isLong ? `⚪ PHE MUA CHƯA ĐỦ CHUẨN (${score}/6)` : `⚪ PHE BÁN CHƯA ĐỦ CHUẨN (${score}/6)`);
 
     const rowsHtml = checks.map(c => `
-      <div class="p-2 rounded-xl border ${c.pass ? (isLong ? "bg-emerald-500/[0.06] border-emerald-500/25" : "bg-rose-500/[0.06] border-rose-500/25") : "bg-black/35 border-white/5"}">
+      <div class="p-2.5 rounded-xl border ${c.pass ? (isLong ? "bg-emerald-500/[0.06] border-emerald-500/25" : "bg-rose-500/[0.06] border-rose-500/25") : "bg-black/35 border-white/5"}">
         <div class="flex items-center justify-between gap-2 text-[11px]">
-          <span class="font-bold text-white truncate">${c.title}</span>
-          <div class="flex items-center gap-1.5 shrink-0 mono-font">
-            <span class="${c.pass ? (isLong ? "text-emerald-300" : "text-rose-300") : "text-amber-300"} font-bold">${c.curText}</span>
-            <span class="text-gray-500 text-[10px]">(${c.reqText})</span>
-            <span class="px-1.5 py-0.5 rounded text-[9px] font-black ${c.pass ? (isLong ? "bg-emerald-500/25 text-emerald-300" : "bg-rose-500/25 text-rose-300") : "bg-white/10 text-gray-400"}">${c.pass ? "ĐẠT" : "CHỜ"}</span>
-          </div>
+          <span class="font-bold text-white leading-tight">${c.title}</span>
+          <span class="px-1.5 py-0.5 rounded text-[9px] font-black shrink-0 ${c.pass ? (isLong ? "bg-emerald-500/25 text-emerald-300" : "bg-rose-500/25 text-rose-300") : "bg-white/10 text-gray-400"}">${c.pass ? "✓ ĐẠT" : "⏳ CHỜ"}</span>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-[10px] mono-font mt-1">
+          <span class="${c.pass ? (isLong ? "text-emerald-300" : "text-rose-300") : "text-amber-300"} font-bold">${c.curText}</span>
+          <span class="text-gray-400">Chuẩn: ${c.reqText}</span>
         </div>
         <div class="w-full h-1 rounded-full bg-white/10 overflow-hidden mt-1.5 mb-1">
           <div class="h-full rounded-full ${c.pass ? (isLong ? "bg-emerald-400" : "bg-rose-400") : "bg-amber-500/70"}" style="width:${c.pct}%"></div>
         </div>
-        <div class="text-[10px] text-gray-400">${c.explain}</div>
+        <div class="text-[10px] text-gray-400 leading-snug">${c.explain}</div>
       </div>
     `).join("");
 
@@ -1586,10 +1612,10 @@
       divEl.className = `text-[10px] font-bold px-2 py-0.5 rounded-full border ${a.absorptionPillClass}`;
     }
 
-    // Đồng Hồ Kim Speedometer (-90deg Bán mạnh -> 0deg Cân bằng -> +90deg Mua mạnh)
+    // Đồng Hồ Kim Speedometer (-85deg Bán mạnh -> 0deg Cân bằng -> +85deg Mua mạnh)
     const needle = document.getElementById("spGaugeNeedle");
     const deg = Math.round(((a.bullPower - 50) / 50) * 85);
-    if (needle) needle.setAttribute("transform", `rotate(${deg} 110 105)`);
+    if (needle) needle.setAttribute("transform", `rotate(${deg} 110 102)`);
 
     const elBigL = document.getElementById("spBigLongScore");
     const elBigS = document.getElementById("spBigShortScore");
@@ -1679,15 +1705,25 @@
     applyChartData(a, forceChartFull);
   }
 
-  // ====== 11. NẠP CẶP MỚI ======
+  // ====== 11. NẠP CẶP MỚI (AN TOÀN TUYỆT ĐỐI CHỐNG RACE CONDITION KHI BẤM ĐỔI MÃ NHANH) ======
   async function loadSymbol(rawSymbol) {
     const clean = normalizePair(rawSymbol);
+    state.loadSeq += 1;
+    const mySeq = state.loadSeq;
+    if (state.abortCtrl) {
+      try { state.abortCtrl.abort(); } catch (_) {}
+    }
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    state.abortCtrl = ctrl;
+    const sig = ctrl ? ctrl.signal : undefined;
+
     state.symbol = clean;
     state.unsupportedSymbol = false;
     state.trades60s = [];
     state.cvdSeries1m = new Map();
     state.orderbook = { bids: [], asks: [], bestBid: 0, bestAsk: 0, prevTopBidWall: null, prevTopAskWall: null, wallEvent: "" };
     state.optionsLevels = null;
+    state.markPrice = 0;
     state.chartDataVersion = "";
     state.lastPriceLineKey = "";
     state.streamStatus = `⏳ Đang tải ${formatDisplayPair(clean)}...`;
@@ -1699,11 +1735,12 @@
 
     try {
       const [k1, k5, k15, k1h] = await Promise.all([
-        fetchKlines(clean, "1m", 150),
-        fetchKlines(clean, "5m", 120),
-        fetchKlines(clean, "15m", 120),
-        fetchKlines(clean, "1h", 48)
+        fetchKlines(clean, "1m", 150, sig),
+        fetchKlines(clean, "5m", 120, sig),
+        fetchKlines(clean, "15m", 120, sig),
+        fetchKlines(clean, "1h", 48, sig)
       ]);
+      if (mySeq !== state.loadSeq) return;
       state.klines1m = k1;
       state.klines5m = k5;
       state.klines15m = k15;
@@ -1711,13 +1748,16 @@
       if (k1.length) state.markPrice = k1[k1.length - 1].close;
 
       await Promise.all([
-        fetchRecentAggTrades(clean),
-        fetchOpenInterestAndFunding(clean),
-        fetchDeribitOptions(clean)
+        fetchRecentAggTrades(clean, mySeq, sig),
+        fetchOrderbookSnapshot(clean, mySeq, sig),
+        fetchOpenInterestAndFunding(clean, mySeq, sig),
+        fetchDeribitOptions(clean, mySeq, sig)
       ]);
-      connectMainWs(clean);
+      if (mySeq !== state.loadSeq) return;
+      connectMainWs(clean, mySeq);
       renderUI(true);
-    } catch (_) {
+    } catch (err) {
+      if (mySeq !== state.loadSeq || (err && err.name === "AbortError")) return;
       state.unsupportedSymbol = true;
       state.streamStatus = `⚠️ Không có luồng Binance cho ${formatDisplayPair(clean)}`;
       renderUI(false);
