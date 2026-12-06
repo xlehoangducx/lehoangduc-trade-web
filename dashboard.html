@@ -1685,13 +1685,13 @@
               <button id="spBtnSoundToggle" title="Bật/tắt âm thanh Radar khi chạm ngưỡng & Order Fill khi khớp lệnh" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 transition shrink-0">
                 🔊 Âm Thanh: BẬT
               </button>
-              <button id="spBtnTestBell" title="Nghe thử tiếng chuông báo tín hiệu kiểu TradingView" class="px-2 py-1.5 rounded-xl text-[10px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-cyan-300 transition shrink-0">
-                🔔 Chuông TV
+              <button id="spBtnTestBell" title="Nghe thử tiếng chuông TradingView (kêu 3 hồi rõ ràng)" class="px-2 py-1.5 rounded-xl text-[10px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-cyan-300 transition shrink-0">
+                🔔 Chuông TV (×3)
               </button>
-              <button id="spBtnTestFill" title="Nghe thử tiếng khớp lệnh Order Fill chuẩn sàn" class="px-2 py-1.5 rounded-xl text-[10px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-amber-300 transition shrink-0">
-                💰 Order Fill
+              <button id="spBtnTestFill" title="Nghe thử giọng nói Order Filled chuẩn sàn khi khớp lệnh" class="px-2 py-1.5 rounded-xl text-[10px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-amber-300 transition shrink-0">
+                🗣️ Order Filled
               </button>
-              <span id="spStreamStatus" class="text-[11px] text-emerald-300 font-semibold whitespace-nowrap hidden xl:inline">⏳ Đang nối Binance...</span>
+              <span id="spStreamStatus" class="text-[11px] text-emerald-300 font-semibold whitespace-nowrap hidden md:inline">⏳ Đang nối Binance...</span>
             </div>
 
             <!-- 3 Đồng hồ đếm ngược gọn 1 dòng -->
@@ -1772,10 +1772,18 @@
                 <span id="spCurrentPrice" class="text-lg sm:text-xl font-black text-amber-400 mono-font">--</span>
                 <span id="spPriceChgBadge" class="px-2 py-0.5 rounded-lg text-[11px] font-black mono-font bg-white/10 text-gray-300">0.00%</span>
                 <span id="spAssetClassBadge" class="px-2.5 py-0.5 rounded-full text-[10px] font-black border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
+                <button id="spBtnQuickLong" type="button" title="Vào ngay lệnh MUA (LONG) trực tiếp qua PC2 theo Risk Parity + Tam Tầng SL bảo vệ"
+                  class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-emerald-500/30 active:scale-95">
+                  <span>🟢 MUA NGAY</span>
+                </button>
+                <button id="spBtnQuickShort" type="button" title="Vào ngay lệnh BÁN (SHORT) trực tiếp qua PC2 theo Risk Parity + Tam Tầng SL bảo vệ"
+                  class="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-rose-500/30 active:scale-95">
+                  <span>🔴 BÁN NGAY</span>
+                </button>
                 <a id="spTopBinanceBtn" href="https://www.binance.com/vi/futures/BTCUSDT" target="_blank" rel="noopener noreferrer"
-                  title="Mở ngay cặp này trên sàn Binance Futures để tự đặt lệnh tay"
-                  class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-amber-400/30">
-                  <span>⚡ Mở Binance Đặt Tay ↗</span>
+                  title="Mở ngay cặp này trên sàn Binance Futures"
+                  class="px-2 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 text-[11px] font-bold transition inline-flex items-center gap-1">
+                  <span>Binance ↗</span>
                 </a>
               </div>
 
@@ -2046,8 +2054,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261207_pro_vi_v2_4"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261207_pro_vi_v2_4"></script>
+  <script src="js/signal_pro_terminal.js?v=20261207_pro_vi_v2_5"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261207_pro_vi_v2_5"></script>
   <script>
     lucide.createIcons();
   </script>

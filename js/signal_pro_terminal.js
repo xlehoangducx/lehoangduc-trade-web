@@ -388,86 +388,85 @@
     el.innerHTML = html;
   }
 
-  // 1. Tiếng Chuông Báo Tín Hiệu Chuẩn TradingView ("Thin / Handbell Alert": Ding-Dong trong trẻo, sắc nét!)
+  // 1. Tiếng Chuông Báo Tín Hiệu Chuẩn TradingView — PHÁT 3 HỒI LIÊN TIẾP ("Ding-Dong × 3") để nghe cực rõ!
   function playSignalAlertSound(side) {
     if (!state.soundEnabled) return;
     try {
       const ctx = getAudioCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
-      // LONG = Ding-Dong lên (B5 -> E6 sáng); SHORT = Ding-Dong xuống (E5 -> B4 rõ rệt)
-      const notes = side === "LONG"
-        ? [{ f: 987.77, t: 0, d: 0.22 }, { f: 1318.51, t: 0.13, d: 0.42 }]
-        : [{ f: 783.99, t: 0, d: 0.22 }, { f: 523.25, t: 0.13, d: 0.42 }];
+      const pairNotes = side === "LONG"
+        ? [{ f: 987.77, dt: 0, d: 0.18 }, { f: 1318.51, dt: 0.12, d: 0.30 }]
+        : [{ f: 783.99, dt: 0, d: 0.18 }, { f: 523.25, dt: 0.12, d: 0.30 }];
 
-      notes.forEach(n => {
-        const t0 = now + n.t;
-        const osc1 = ctx.createOscillator();
-        const osc2 = ctx.createOscillator();
-        const filter = ctx.createBiquadFilter();
-        const gain = ctx.createGain();
-        osc1.type = "sine";
-        osc2.type = "sine";
-        osc1.frequency.setValueAtTime(n.f, t0);
-        osc2.frequency.setValueAtTime(n.f * 2.0, t0); // Bội âm chuông kim loại sạch
-        filter.type = "lowpass";
-        filter.frequency.setValueAtTime(4200, t0);
-        gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.linearRampToValueAtTime(0.24, t0 + 0.004); // Attack cực nhanh 4ms đúng chất chuông TV
-        gain.gain.exponentialRampToValueAtTime(0.0008, t0 + n.d);
-
-        const g2 = ctx.createGain();
-        g2.gain.setValueAtTime(0.32, t0);
-        osc1.connect(filter);
-        osc2.connect(g2);
-        g2.connect(filter);
-        filter.connect(gain);
-        gain.connect(ctx.destination);
-        osc1.start(t0);
-        osc2.start(t0);
-        osc1.stop(t0 + n.d + 0.03);
-        osc2.stop(t0 + n.d + 0.03);
+      // Lặp 3 hồi chuông cách nhau 0.50s (t = 0s, 0.50s, 1.00s)
+      [0, 0.50, 1.00].forEach(ringOffset => {
+        pairNotes.forEach(n => {
+          const t0 = now + ringOffset + n.dt;
+          const osc1 = ctx.createOscillator();
+          const osc2 = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+          const g2 = ctx.createGain();
+          osc1.type = "sine";
+          osc2.type = "sine";
+          osc1.frequency.setValueAtTime(n.f, t0);
+          osc2.frequency.setValueAtTime(n.f * 2.0, t0);
+          filter.type = "lowpass";
+          filter.frequency.setValueAtTime(4200, t0);
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.linearRampToValueAtTime(0.24, t0 + 0.004);
+          gain.gain.exponentialRampToValueAtTime(0.0008, t0 + n.d);
+          g2.gain.setValueAtTime(0.30, t0);
+          osc1.connect(filter);
+          osc2.connect(g2);
+          g2.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          osc1.start(t0);
+          osc2.start(t0);
+          osc1.stop(t0 + n.d + 0.03);
+          osc2.stop(t0 + n.d + 0.03);
+        });
       });
     } catch (_) {}
   }
 
-  // 2. Tiếng Khớp Lệnh Order Fill Chuẩn Sàn / TradingView ("Klick-Ching!" cực gọn < 260ms, đanh & dứt khoát!)
+  // 2. Âm thanh Khớp Lệnh Order Filled — Click chốt lệnh sắc gọn + GIỌNG NÓI THẬT "Order filled!" (chuẩn NinjaTrader / Sierra / Quantower)
   function playOrderFillSound() {
     if (!state.soundEnabled) return;
     try {
       const ctx = getAudioCtx();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-
-      // Pha 1 (0–18ms): Cú "Klick" chốt lệnh cơ khí sắc gọn (high-frequency transient)
-      const clickOsc = ctx.createOscillator();
-      const clickGain = ctx.createGain();
-      clickOsc.type = "triangle";
-      clickOsc.frequency.setValueAtTime(2900, now);
-      clickOsc.frequency.exponentialRampToValueAtTime(850, now + 0.018);
-      clickGain.gain.setValueAtTime(0.28, now);
-      clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
-      clickOsc.connect(clickGain);
-      clickGain.connect(ctx.destination);
-      clickOsc.start(now);
-      clickOsc.stop(now + 0.025);
-
-      // Pha 2 (18–260ms): Tiếng "Ching!" kim loại khớp lệnh đồng thời (G6 + C7 + G7 gọn sắc)
-      const t1 = now + 0.018;
-      [1567.98, 2093.0, 3135.96].forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, t1);
-        const peak = idx === 0 ? 0.18 : (idx === 1 ? 0.14 : 0.07);
-        g.gain.setValueAtTime(0.0001, t1);
-        g.gain.linearRampToValueAtTime(peak, t1 + 0.003);
-        g.gain.exponentialRampToValueAtTime(0.0005, t1 + 0.24);
-        osc.connect(g);
-        g.connect(ctx.destination);
-        osc.start(t1);
-        osc.stop(t1 + 0.26);
-      });
+      if (ctx) {
+        const now = ctx.currentTime;
+        const clickOsc = ctx.createOscillator();
+        const clickGain = ctx.createGain();
+        clickOsc.type = "triangle";
+        clickOsc.frequency.setValueAtTime(2600, now);
+        clickOsc.frequency.exponentialRampToValueAtTime(900, now + 0.02);
+        clickGain.gain.setValueAtTime(0.22, now);
+        clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+        clickOsc.connect(clickGain);
+        clickGain.connect(ctx.destination);
+        clickOsc.start(now);
+        clickOsc.stop(now + 0.03);
+      }
+    } catch (_) {}
+    // Phát giọng nói thật "Order filled" bằng Web Speech API (có sẵn 100% trên Chrome/Edge)
+    try {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance("Order filled");
+        utter.lang = "en-US";
+        utter.rate = 1.06;
+        utter.pitch = 1.0;
+        utter.volume = 1.0;
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        const enVoice = voices.find(v => /en[-_]US/i.test(v.lang) && /Google|Microsoft|Natural|Aria|Guy|Zira|David/i.test(v.name))
+          || voices.find(v => /^en/i.test(v.lang));
+        if (enVoice) utter.voice = enVoice;
+        window.speechSynthesis.speak(utter);
+      }
     } catch (_) {}
   }
 
@@ -1070,11 +1069,11 @@
           </td>
           <td class="mono-font text-gray-200">${fmtPrice(r.entryPrice)}</td>
           <td class="mono-font text-white font-bold">${fmtPrice(r.lastPrice)}</td>
-          <td class="mono-font text-[11px]">
+          <td class="mono-font text-[11px] whitespace-nowrap">
             <span class="${r.pnlPct >= 0 ? "text-emerald-400" : "text-rose-400"} font-bold">${r.pnlPct >= 0 ? "+" : ""}${r.pnlPct.toFixed(2)}%</span>
             <span class="text-gray-500 ml-1">(+${r.mfePct.toFixed(2)}% / ${r.maePct.toFixed(2)}%)</span>
           </td>
-          <td><span class="px-2 py-0.5 rounded-full text-[10px] font-black border ${o.cls}">${o.txt}</span></td>
+          <td class="whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-black border whitespace-nowrap ${o.cls}">${o.txt}</span></td>
         </tr>
       `;
     }).join("");
@@ -1326,21 +1325,24 @@
             if (state.trades60s.length > 2500) state.trades60s.splice(0, state.trades60s.length - 2000);
             const minBucket = Math.floor(toVnSec(t) / 60) * 60;
             state.cvdSeries1m.set(minBucket, (state.cvdSeries1m.get(minBucket) || 0) + (isBuyerMaker ? -quoteQty : quoteQty));
-            // Nhảy giá trực tiếp ngay lập tức theo từng khớp lệnh
-            if (state.klines1m.length) {
-              const cur = state.klines1m[state.klines1m.length - 1];
-              if (minBucket > cur.time) {
-                // Tự tạo nến phút mới ngay nếu bước sang phút mới trước khi kline frame kịp tới!
-                state.klines1m.push({ time: minBucket, open: price, high: price, low: price, close: price, volume: qty, quoteVol: quoteQty, takerBuyQuote: isBuyerMaker ? 0 : quoteQty });
-                if (state.klines1m.length > 180) state.klines1m.shift();
+            // Nhảy giá trực tiếp ngay lập tức theo từng khớp lệnh trên CẢ khung 1p, 5p, 15p!
+            const updateTfLive = (arr, tfKey) => {
+              if (!arr.length) return;
+              const cur = arr[arr.length - 1];
+              if (tfKey === "1m" && minBucket > cur.time) {
+                arr.push({ time: minBucket, open: price, high: price, low: price, close: price, volume: qty, quoteVol: quoteQty, takerBuyQuote: isBuyerMaker ? 0 : quoteQty });
+                if (arr.length > 180) arr.shift();
               } else {
                 cur.close = price;
                 if (price > cur.high) cur.high = price;
                 if (price < cur.low) cur.low = price;
               }
-              state.markPrice = price;
-              pushLiveCandleToChart("1m", state.klines1m[state.klines1m.length - 1]);
-            }
+              if (state.timeframe === tfKey) pushLiveCandleToChart(tfKey, arr[arr.length - 1]);
+            };
+            state.markPrice = price;
+            updateTfLive(state.klines1m, "1m");
+            updateTfLive(state.klines5m, "5m");
+            updateTfLive(state.klines15m, "15m");
           } else if (stream.includes("@kline_")) {
             state.lastKlineMsgTs = Date.now();
             const k = d.k;
@@ -1563,7 +1565,8 @@
       if (!state.mainWs || state.mainWs.readyState !== 1 || staleMs > 12000) {
         connectMainWs(sym, mySeq);
       }
-      renderUI(true);
+      // [V2.5 FIX]: Giữ nguyên đúng vùng biểu đồ người dùng đang kéo xem (preserveViewport=true), KHÔNG giật ngược!
+      renderUI(true, true);
     } catch (_) {}
   }
 
@@ -1658,7 +1661,7 @@
     } catch (_) {}
   }
 
-  function applyChartData(analysis, forceFullReload) {
+  function applyChartData(analysis, forceFullReload, preserveViewport = false) {
     if (!state.chart || !state.candleSeries || !analysis) return;
     const src = state.timeframe === "1m" ? state.klines1m : (state.timeframe === "5m" ? state.klines5m : state.klines15m);
     if (!src.length) return;
@@ -1666,7 +1669,8 @@
     const precision = getPricePrecision(analysis.price);
     const minMove = Number((1 / Math.pow(10, precision)).toFixed(precision));
     const versionKey = `${analysis.symbol}:${state.timeframe}:${precision}`;
-    const needsFull = forceFullReload || state.chartDataVersion !== versionKey;
+    const isBrandNewView = state.chartDataVersion !== versionKey;
+    const needsFull = forceFullReload || isBrandNewView;
 
     const vw = calcRollingVWAP(src, 48);
     const closes = src.map(c => c.close);
@@ -1694,6 +1698,9 @@
     }
 
     if (needsFull) {
+      const savedRange = (preserveViewport && !isBrandNewView)
+        ? (() => { try { return state.chart.timeScale().getVisibleLogicalRange(); } catch (_) { return null; } })()
+        : null;
       state.chartDataVersion = versionKey;
       const pFmt = { type: "price", precision, minMove };
       state.candleSeries.applyOptions({ priceFormat: pFmt });
@@ -1723,8 +1730,15 @@
       state.deltaHistSeries.setData(deltaData);
       state.cvdLineSeries.setData(cvdData);
 
-      // Khóa cuộn ngay tới cụm 68 nến mới nhất (đồng bộ cả 2 biểu đồ — 0 còn lỗi cắt mất 40 phút cuối!)
-      fitLatestCandles();
+      // [V2.5 FIX]: Nếu đang cập nhật ngầm / bật tắt VWAP-EMA thì GIỮ NGUYÊN vùng anh đang kéo xem, chỉ zoom về cuối khi đổi mã/khung!
+      if (savedRange && Number.isFinite(savedRange.from) && Number.isFinite(savedRange.to)) {
+        try {
+          state.chart.timeScale().setVisibleLogicalRange(savedRange);
+          state.cvdChart.timeScale().setVisibleLogicalRange(savedRange);
+        } catch (_) {}
+      } else {
+        fitLatestCandles();
+      }
     } else {
       // Cập nhật mượt 60fps CHỈ nến cuối cùng (không reset zoom, không giật!)
       const last = src[src.length - 1];
@@ -2062,7 +2076,7 @@
     `;
   }
 
-  function renderUI(forceChartFull = false) {
+  function renderUI(forceChartFull = false, preserveViewport = false) {
     if (!state.activeTab) return;
 
     // 3 Đồng hồ đếm ngược
@@ -2255,7 +2269,7 @@
     );
 
     initChartsIfNeeded();
-    applyChartData(a, forceChartFull);
+    applyChartData(a, forceChartFull, preserveViewport);
   }
 
   // ====== 11. NẠP CẶP MỚI (AN TOÀN TUYỆT ĐỐI CHỐNG RACE CONDITION KHI BẤM ĐỔI MÃ NHANH) ======
@@ -2382,6 +2396,56 @@
     const btnVwap = document.getElementById("spToggleVwap");
     const btnEma = document.getElementById("spToggleEma");
     const btnWalls = document.getElementById("spToggleWalls");
+    const btnQuickLong = document.getElementById("spBtnQuickLong");
+    const btnQuickShort = document.getElementById("spBtnQuickShort");
+
+    function handleQuickManualOrder(side) {
+      const a = computeFullAnalysis();
+      if (!a) {
+        showPinToast("⚠️ Đang tải giá cặp này — chờ 1 giây rồi bấm lại nhé!");
+        return;
+      }
+      if (!state.botRunning) {
+        showPinToast("⚠️ Bot PC2 đang tạm dừng! Hãy bật Bot ở tab Điều Khiển trước khi đặt lệnh qua PC2.");
+        return;
+      }
+      const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === a.symbol);
+      if (alreadyOpen) {
+        showPinToast(`⚠️ Đã có vị thế đang mở cho ${a.displaySymbol} trên PC2 (chặn vào trùng).`);
+        return;
+      }
+      if (typeof window.sendBotCommand !== "function") {
+        showPinToast("⚠️ Chưa kết nối được kênh điều khiển Firebase.");
+        return;
+      }
+      const isLong = side === "LONG";
+      const plan = isLong ? a.longPlan : a.shortPlan;
+      const sc = isLong ? a.longScore : a.shortScore;
+      const pw = isLong ? a.bullPower : a.bearPower;
+      const ok = window.confirm(
+        `XÁC NHẬN ĐẶT LỆNH ${isLong ? "🟢 MUA (LONG)" : "🔴 BÁN (SHORT)"} ${a.displaySymbol} NGAY TRÊN PC2?\n\n` +
+        `• Giá hiện tại: ~${fmtPrice(a.price)} (${sc}/6 Mốc · ${pw}% Lực phe)\n` +
+        `• Cắt lỗ Hard SL (-${a.profile.slPct}%): ${fmtPrice(plan.sl)}\n` +
+        `• Mục tiêu TP1 (+${a.profile.tp1Pct}%): ${fmtPrice(plan.tp1)}\n` +
+        `• Vốn vào tự động theo Risk Parity PC2 (≤ 12% NAV) + Tam Tầng SL bảo vệ ngay lập tức!\n\n` +
+        `Bấm OK để vào lệnh ngay trên Binance qua PC2.`
+      );
+      if (!ok) return;
+      state.lastAutoAckText = `⏳ Đang gửi lệnh ${side} ${extractBase(a.symbol)} sang PC2...`;
+      updateAutoStatusPill();
+      showPinToast(`⚡ Đã gửi lệnh ${isLong ? "MUA" : "BÁN"} ${a.displaySymbol} sang PC2 — chờ PC2 khớp & phát giọng "Order filled"!`);
+      window.sendBotCommand("signal_pro_entry", {
+        symbol: a.symbol,
+        direction: side,
+        score: sc,
+        power_pct: pw,
+        sl_pct: a.profile.slPct,
+        tp_pct: a.profile.tp1Pct
+      }, isLong ? btnQuickLong : btnQuickShort);
+    }
+
+    if (btnQuickLong) btnQuickLong.addEventListener("click", () => handleQuickManualOrder("LONG"));
+    if (btnQuickShort) btnQuickShort.addEventListener("click", () => handleQuickManualOrder("SHORT"));
 
     if (selMinScore) {
       selMinScore.value = String(state.minScoreThreshold);
@@ -2528,7 +2592,7 @@
         btnVwap.className = state.showVwap
           ? "px-2 py-1 rounded-lg text-[10px] font-bold border border-amber-400/40 bg-amber-400/15 text-amber-300"
           : "px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500";
-        renderUI(true);
+        renderUI(true, true);
       });
     }
     if (btnEma) {
@@ -2538,7 +2602,7 @@
         btnEma.className = state.showEma
           ? "px-2 py-1 rounded-lg text-[10px] font-bold border border-sky-400/40 bg-sky-400/15 text-sky-300"
           : "px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500";
-        renderUI(true);
+        renderUI(true, true);
       });
     }
     if (btnWalls) {
