@@ -1,22 +1,16 @@
-// Global Safety Timeout: Không bao giờ để màn hình xác thực đứng quá 3.5 giây
-
+// Global Auth Fail-Closed Timeout: Tuyệt đối không mở giao diện nếu chưa xác thực Google Auth
 setTimeout(() => {
-
   const loading = document.getElementById("authLoadingScreen");
-
-  if (loading && !loading.classList.contains("hidden")) {
-
-    console.warn("Safety timeout triggered: Force hiding authLoadingScreen.");
-
-    loading.classList.add("hidden");
-
-    const app = document.getElementById("dashboardApp");
-
-    if (app) app.classList.remove("hidden");
-
+  const app = document.getElementById("dashboardApp");
+  const pending = document.getElementById("pendingOverlay");
+  const isStillLocked = loading && !loading.classList.contains("hidden")
+    && (!app || app.classList.contains("hidden"))
+    && (!pending || pending.classList.contains("hidden"));
+  if (isStillLocked) {
+    console.warn("Auth fail-closed timeout: Redirecting unauthenticated session to index.html.");
+    window.location.href = "index.html";
   }
-
-}, 3500);
+}, 8000);
 
 
 
@@ -129,63 +123,32 @@ navTabs.forEach(tab => {
 
     const targetTab = tab.getAttribute("data-tab");
 
-
-
     navTabs.forEach(t => {
-
-
-
-      t.classList.remove("active", "bg-amber-400", "text-black");
-
-
-
-      t.classList.add("text-gray-400");
-
-
-
+      const isMatch = t.getAttribute("data-tab") === targetTab;
+      if (isMatch) {
+        t.classList.add("active", "bg-amber-400", "text-black");
+        t.classList.remove("text-gray-400");
+      } else {
+        t.classList.remove("active", "bg-amber-400", "text-black");
+        t.classList.add("text-gray-400");
+      }
     });
-
-
-
-    tab.classList.add("active", "bg-amber-400", "text-black");
-
-
-
-    tab.classList.remove("text-gray-400");
-
-
-
-
-
-
 
     tabContents.forEach(content => {
-
-
-
       if (content.id === targetTab) {
-
-
-
         content.classList.remove("hidden");
-
-
-
       } else {
-
-
-
         content.classList.add("hidden");
-
-
-
       }
-
-
-
     });
 
-
+    if (window.SignalProTerminal) {
+      if (targetTab === "tab-signal-pro") {
+        window.SignalProTerminal.activate();
+      } else {
+        window.SignalProTerminal.deactivate();
+      }
+    }
 
     if (window.lucide) lucide.createIcons();
 
@@ -2177,9 +2140,17 @@ function listenToBotTelemetry(userId, isAdmin) {
         renderPortfolioLeaderboard(rawRadar, currentPortfolioCapital);
       }
 
-
-
       const rawPositions = data.positions || [];
+
+      // Đồng bộ ngữ cảnh riêng của đúng Gmail đang đăng nhập sang tab Phân Tích Tín Hiệu Chuyên Sâu
+      if (window.SignalProTerminal && typeof window.SignalProTerminal.updateCloudContext === "function") {
+        window.SignalProTerminal.updateCloudContext({
+          radarCandidates: rawRadar,
+          openPositions: rawPositions,
+          autoAdoptEnabled: Boolean(data.auto_adopt_manual_positions),
+          botRunning: data.is_running !== false
+        });
+      }
 
 
 
@@ -2467,15 +2438,15 @@ function listenToBotTelemetry(userId, isAdmin) {
                 </td>
 
                 <td class="text-right">
-
-                  <button onclick="sendBotCommand('close_position', { symbol: '${p.symbol}', direction: '${p.side}' }, this)" class="px-3.5 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 ml-auto active:scale-95">
-
-                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
-
-                    Đóng
-
-                  </button>
-
+                  <div class="inline-flex items-center gap-1.5 justify-end">
+                    <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${cleanSym}')" title="Phân tích chuyên sâu 2 phe Long/Short cho ${p.symbol}" class="px-2.5 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 rounded-xl text-xs font-bold transition flex items-center gap-1 active:scale-95">
+                      🔍 Phân Tích
+                    </button>
+                    <button onclick="sendBotCommand('close_position', { symbol: '${p.symbol}', direction: '${p.side}' }, this)" class="px-3.5 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 active:scale-95">
+                      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                      Đóng
+                    </button>
+                  </div>
                 </td>
 
               </tr>
@@ -2507,13 +2478,15 @@ function listenToBotTelemetry(userId, isAdmin) {
 
                   </div>
 
-                  <button onclick="sendBotCommand('close_position', { symbol: '${p.symbol}', direction: '${p.side}' }, this)" class="px-2.5 py-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-bold transition flex items-center gap-1 active:scale-95">
-
-                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
-
-                    Đóng
-
-                  </button>
+                  <div class="flex items-center gap-1.5">
+                    <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${cleanSym}')" class="px-2 py-1 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 rounded-lg text-[11px] font-bold transition active:scale-95">
+                      🔍 Soi
+                    </button>
+                    <button onclick="sendBotCommand('close_position', { symbol: '${p.symbol}', direction: '${p.side}' }, this)" class="px-2.5 py-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-bold transition flex items-center gap-1 active:scale-95">
+                      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                      Đóng
+                    </button>
+                  </div>
 
                 </div>
 
@@ -3329,6 +3302,14 @@ function renderRadarLeaderboard(rawCandidates) {
               <span class="text-amber-400 font-bold">${radarStatus === 'STALKING' ? 'Lệnh đang rình:' : radarStatus === 'BLOCKED' ? 'Lý do chặn:' : 'Điều kiện còn chờ:'}</span>
               <span>${safeReason}</span>
             </div>
+          </div>
+
+          <div class="mt-2 flex items-center justify-end relative z-20">
+            <button type="button"
+              onclick="event.stopPropagation(); window.SignalProTerminal && window.SignalProTerminal.openSymbol('${c.symbol.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}')"
+              class="w-full py-1.5 px-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-[11px] font-black transition flex items-center justify-center gap-1.5 shadow-sm">
+              <span>🔍 Phân Tích Chuyên Sâu 2 Phe Long / Short</span>
+            </button>
           </div>
         </div>
       `;
