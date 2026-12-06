@@ -163,14 +163,18 @@
     symbol: "BTCUSDT",
     timeframe: "1m",
     soundEnabled: true,
+    autoWatchEnabled: true,
     showVwap: true,
     showEma: true,
     showWalls: true,
-    customWatchlist: ["BTCUSDT", "ETHUSDT"],
+    pinnedSymbols: [],
     radarCandidates: [],
     openPositions: [],
     autoAdoptEnabled: false,
     botRunning: false,
+    verificationLog: [],
+    lastKlineMsgTs: 0,
+    lastLiveResyncTs: 0,
 
     klines1m: [],
     klines5m: [],
@@ -390,7 +394,9 @@
     const prev1m = k1m[k1m.length - 2] || last1m;
     const last15m = k15m[k15m.length - 1];
     const prev15m = k15m[k15m.length - 2] || last15m;
-    const price = last1m.close || state.markPrice;
+    const obMid = (state.orderbook.bestBid > 0 && state.orderbook.bestAsk > 0)
+      ? (state.orderbook.bestBid + state.orderbook.bestAsk) / 2 : 0;
+    const price = last1m.close || obMid || state.markPrice;
 
     const closes15 = k15m.map(c => c.close);
     const ema20_15 = calcEMA(closes15, 20);
@@ -476,7 +482,7 @@
     const pdh = look1h.length ? Math.max(...look1h.map(c => c.high)) : swingHigh20;
     const pdl = look1h.length ? Math.min(...look1h.map(c => c.low)) : swingLow20;
 
-    // Orderbook L20
+    // Orderbook L20 (lọc chuẩn: Tường Bán >= giá hiện tại, Tường Mua <= giá hiện tại -> không bao giờ lệch!)
     const ob = state.orderbook;
     const bidSum = ob.bids.reduce((s, x) => s + x[0] * x[1], 0);
     const askSum = ob.asks.reduce((s, x) => s + x[0] * x[1], 0);
@@ -484,8 +490,10 @@
     const obBidPct = obTotal > 0 ? (bidSum / obTotal) * 100 : 50;
     const obAskPct = 100 - obBidPct;
     const spreadPct = (ob.bestBid > 0 && ob.bestAsk > 0) ? ((ob.bestAsk - ob.bestBid) / ob.bestBid) * 100 : 0;
-    const topBidWall = ob.bids.length ? ob.bids.reduce((m, x) => (x[0] * x[1] > m.usd ? { price: x[0], usd: x[0] * x[1] } : m), { price: 0, usd: 0 }) : { price: 0, usd: 0 };
-    const topAskWall = ob.asks.length ? ob.asks.reduce((m, x) => (x[0] * x[1] > m.usd ? { price: x[0], usd: x[0] * x[1] } : m), { price: 0, usd: 0 }) : { price: 0, usd: 0 };
+    const validBids = ob.bids.filter(x => x[0] <= price * 1.003);
+    const validAsks = ob.asks.filter(x => x[0] >= price * 0.997);
+    const topBidWall = validBids.length ? validBids.reduce((m, x) => (x[0] * x[1] > m.usd ? { price: x[0], usd: x[0] * x[1] } : m), { price: 0, usd: 0 }) : { price: 0, usd: 0 };
+    const topAskWall = validAsks.length ? validAsks.reduce((m, x) => (x[0] * x[1] > m.usd ? { price: x[0], usd: x[0] * x[1] } : m), { price: 0, usd: 0 }) : { price: 0, usd: 0 };
 
     // OI x Giá 4 Góc Phần Tư
     const oiChg = state.oiChange5mPct;
@@ -682,8 +690,11 @@
     };
 
     if (!isTwinWick) {
-      if (longScore === 6 && shortScore <= 3) triggerAlertIfNeeded(cleanTarget, "LONG");
-      else if (shortScore === 6 && longScore <= 3) triggerAlertIfNeeded(cleanTarget, "SHORT");
+      if (longScore === 6 && shortScore <= 3) {
+        triggerAlertIfNeeded(cleanTarget, "LONG", { price, assetBadge: profile.shortBadge, score: longScore, plan: longPlan, profile });
+      } else if (shortScore === 6 && longScore <= 3) {
+        triggerAlertIfNeeded(cleanTarget, "SHORT", { price, assetBadge: profile.shortBadge, score: shortScore, plan: shortPlan, profile });
+      }
     }
 
     return {
@@ -698,7 +709,158 @@
     };
   }
 
-  function triggerAlertIfNeeded(pair, side) {
+  // ====== LƯU TRỮ BỀN VỮNG MÃ GHIM & NHẬT KÝ KIỂM CHỨNG 6/6 ======
+  function loadPersistedUserPrefs() {
+    try {
+      const savedPins = JSON.parse(localStorage.getItem("tm_sp_pinned_symbols_v2") || "null");
+      if (Array.isArray(savedPins) && savedPins.length) {
+        state.pinnedSymbols = savedPins.map(normalizePair).filter(Boolean).slice(0, 10);
+      } else {
+        state.pinnedSymbols = ["BTCUSDT", "ETHUSDT"];
+      }
+    } catch (_) {
+      state.pinnedSymbols = ["BTCUSDT", "ETHUSDT"];
+    }
+    try {
+      const savedLog = JSON.parse(localStorage.getItem("tm_sp_verify_log_v2") || "[]");
+      if (Array.isArray(savedLog)) state.verificationLog = savedLog.slice(0, 50);
+    } catch (_) {
+      state.verificationLog = [];
+    }
+  }
+
+  function savePinnedSymbols() {
+    try { localStorage.setItem("tm_sp_pinned_symbols_v2", JSON.stringify(state.pinnedSymbols)); } catch (_) {}
+  }
+
+  function saveVerificationLog() {
+    try { localStorage.setItem("tm_sp_verify_log_v2", JSON.stringify(state.verificationLog.slice(0, 50))); } catch (_) {}
+  }
+
+  function showPinToast(msg) {
+    const el = document.getElementById("spPinToast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.add("hidden"), 3200);
+  }
+
+  function recordVerificationSignal(pair, side, meta, isManual = false) {
+    if (!meta || !meta.price) return;
+    const now = Date.now();
+    // Chống ghi lặp cùng 1 cặp + cùng chiều trong 5 phút (trừ khi bấm ghi thủ công)
+    if (!isManual) {
+      const dup = state.verificationLog.find(r => r.symbol === pair && r.side === side && (now - r.ts) < 300000);
+      if (dup) return;
+    }
+    const d = new Date(now);
+    const timeStr = d.toLocaleTimeString("vi-VN", { hour12: false }) + " " + String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+    const entry = {
+      id: `${pair}_${side}_${now}`,
+      ts: now,
+      timeStr,
+      symbol: pair,
+      displaySymbol: formatDisplayPair(pair),
+      assetBadge: meta.assetBadge || "ALTCOIN",
+      side,
+      score: meta.score || 6,
+      isManual,
+      entryPrice: meta.price,
+      lastPrice: meta.price,
+      slPct: meta.profile?.slPct || 2.0,
+      scalpPct: meta.profile?.scalpPct || 0.6,
+      bePct: meta.profile?.bePct || 0.85,
+      tp1Pct: meta.profile?.tp1Pct || 2.0,
+      pnlPct: 0,
+      mfePct: 0,
+      maePct: 0,
+      outcome: "TRACKING" // TRACKING | SCALP | BE | TP1 | SL
+    };
+    state.verificationLog.unshift(entry);
+    if (state.verificationLog.length > 50) state.verificationLog.pop();
+    saveVerificationLog();
+    renderVerificationLog();
+  }
+
+  function updateVerificationOutcomesForSymbol(pair, livePrice) {
+    if (!livePrice || !state.verificationLog.length) return;
+    let dirty = false;
+    for (const row of state.verificationLog) {
+      if (row.symbol !== pair) continue;
+      if (row.outcome === "TP1" || row.outcome === "SL") continue;
+      const movePct = row.side === "LONG"
+        ? ((livePrice - row.entryPrice) / row.entryPrice) * 100
+        : ((row.entryPrice - livePrice) / row.entryPrice) * 100;
+      row.lastPrice = livePrice;
+      row.pnlPct = movePct;
+      if (movePct > row.mfePct) row.mfePct = movePct;
+      if (movePct < row.maePct) row.maePct = movePct;
+      if (row.mfePct >= row.tp1Pct) row.outcome = "TP1";
+      else if (row.maePct <= -row.slPct) row.outcome = "SL";
+      else if (row.mfePct >= row.bePct) row.outcome = "BE";
+      else if (row.mfePct >= row.scalpPct) row.outcome = "SCALP";
+      dirty = true;
+    }
+    if (dirty) {
+      saveVerificationLog();
+      renderVerificationLog();
+    }
+  }
+
+  function renderVerificationLog() {
+    const tbody = document.getElementById("spVerificationLogBody");
+    const badge = document.getElementById("spLogSummaryBadge");
+    if (!tbody) return;
+    const list = state.verificationLog;
+    const wins = list.filter(r => r.outcome === "TP1" || r.outcome === "BE" || r.outcome === "SCALP").length;
+    const losses = list.filter(r => r.outcome === "SL").length;
+    const decided = wins + losses;
+    if (badge) {
+      const wr = decided > 0 ? ` · Đúng ${wins}/${decided} (${Math.round((wins / decided) * 100)}%)` : "";
+      badge.textContent = `${list.length} tín hiệu${wr}`;
+    }
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-5 text-gray-500 text-xs">Chưa có tín hiệu 6/6 nào được ghi nhận. Hệ thống sẽ tự ghi lại ngay khi có cặp chạm 6/6 (hoặc anh bấm "+ Ghi Mẫu Hiện Tại" để thử).</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = list.slice(0, 25).map(r => {
+      const isLong = r.side === "LONG";
+      const outMap = {
+        TP1: { txt: "🎯 CHẠM TP1 (THẮNG LỚN)", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-400/40" },
+        BE: { txt: "🛡️ ĐẠT HÒA VỐN (+0.85%)", cls: "bg-amber-500/20 text-amber-300 border-amber-400/40" },
+        SCALP: { txt: "⚡ ĐẠT CHỐT NHANH", cls: "bg-cyan-500/20 text-cyan-300 border-cyan-400/40" },
+        SL: { txt: "❌ CHẠM CẮT LỖ", cls: "bg-rose-500/20 text-rose-300 border-rose-400/40" },
+        TRACKING: { txt: "⏳ ĐANG THEO DÕI", cls: "bg-white/10 text-gray-300 border-white/15" }
+      };
+      const o = outMap[r.outcome] || outMap.TRACKING;
+      return `
+        <tr class="hover:bg-white/[0.02]">
+          <td class="mono-font text-[11px] text-gray-300">${r.timeStr}</td>
+          <td>
+            <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${r.symbol}')" class="font-black text-white hover:text-amber-300 mono-font">${r.displaySymbol}</button>
+            <span class="ml-1 text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-gray-300">${r.assetBadge}</span>
+          </td>
+          <td>
+            <span class="px-2 py-0.5 rounded text-[10px] font-black ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">
+              ${isLong ? "MUA" : "BÁN"} ${r.score}/6${r.isManual ? " (Thủ công)" : ""}
+            </span>
+          </td>
+          <td class="mono-font text-gray-200">${fmtPrice(r.entryPrice)}</td>
+          <td class="mono-font text-white font-bold">${fmtPrice(r.lastPrice)}</td>
+          <td class="mono-font text-[11px]">
+            <span class="${r.pnlPct >= 0 ? "text-emerald-400" : "text-rose-400"} font-bold">${r.pnlPct >= 0 ? "+" : ""}${r.pnlPct.toFixed(2)}%</span>
+            <span class="text-gray-500 ml-1">(Đỉnh +${r.mfePct.toFixed(2)}% · Đáy ${r.maePct.toFixed(2)}%)</span>
+          </td>
+          <td><span class="px-2 py-0.5 rounded-full text-[10px] font-black border ${o.cls}">${o.txt}</span></td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function triggerAlertIfNeeded(pair, side, meta) {
+    // Luôn ghi Nhật ký kiểm chứng khi đạt 6/6 thật!
+    if (meta) recordVerificationSignal(pair, side, meta, false);
     const key = `${pair}:${side}`;
     const now = Date.now();
     if (now - (state.lastAlertTs.get(key) || 0) < 45000) return;
@@ -906,6 +1068,7 @@
           if (!d) return;
 
           if (stream.endsWith("@aggTrade")) {
+            state.lastKlineMsgTs = Date.now();
             const price = Number(d.p);
             const qty = Number(d.q);
             const quoteQty = price * qty;
@@ -918,12 +1081,20 @@
             // Nhảy giá trực tiếp ngay lập tức theo từng khớp lệnh
             if (state.klines1m.length) {
               const cur = state.klines1m[state.klines1m.length - 1];
-              cur.close = price;
-              if (price > cur.high) cur.high = price;
-              if (price < cur.low) cur.low = price;
-              pushLiveCandleToChart("1m", cur);
+              if (minBucket > cur.time) {
+                // Tự tạo nến phút mới ngay nếu bước sang phút mới trước khi kline frame kịp tới!
+                state.klines1m.push({ time: minBucket, open: price, high: price, low: price, close: price, volume: qty, quoteVol: quoteQty, takerBuyQuote: isBuyerMaker ? 0 : quoteQty });
+                if (state.klines1m.length > 180) state.klines1m.shift();
+              } else {
+                cur.close = price;
+                if (price > cur.high) cur.high = price;
+                if (price < cur.low) cur.low = price;
+              }
+              state.markPrice = price;
+              pushLiveCandleToChart("1m", state.klines1m[state.klines1m.length - 1]);
             }
           } else if (stream.includes("@kline_")) {
+            state.lastKlineMsgTs = Date.now();
             const k = d.k;
             if (!k) return;
             const candle = {
@@ -1020,8 +1191,8 @@
     state.btc.chg15m = ref15.open > 0 ? ((cur.close - ref15.open) / ref15.open) * 100 : 0;
   }
 
-  // ====== 8. KHAY CANH NHANH ĐA CẶP ======
-  function getWatchlistPairs() {
+  // ====== 8. KHAY CANH NHANH: TÁCH RIÊNG TOP BOT PC2 VÀ DANH SÁCH MÃ ĐÃ GHIM ======
+  function getAllScanPairs() {
     const out = [];
     const seen = new Set();
     const pushPair = (raw) => {
@@ -1029,15 +1200,14 @@
       if (p && !seen.has(p)) { seen.add(p); out.push(p); }
     };
     (state.radarCandidates || []).slice(0, 4).forEach(c => pushPair(c.symbol));
-    (state.openPositions || []).slice(0, 2).forEach(p => pushPair(p.symbol));
-    state.customWatchlist.forEach(pushPair);
-    pushPair(state.symbol);
-    return out.slice(0, 6);
+    (state.pinnedSymbols || []).forEach(pushPair);
+    (state.openPositions || []).forEach(p => pushPair(p.symbol));
+    return out.slice(0, 12);
   }
 
   async function scanWatchlistOnce() {
-    if (!state.activeTab) return;
-    for (const pair of getWatchlistPairs()) {
+    if (!state.activeTab || !state.autoWatchEnabled) return;
+    for (const pair of getAllScanPairs()) {
       if (pair === state.symbol) continue;
       try {
         const k15 = await fetchKlines(pair, "15m", 60);
@@ -1052,20 +1222,21 @@
         const last = k15[k15.length - 1];
         const prev = k15[k15.length - 2] || last;
         const w = calcWicks(prev);
+        const isTwinWick = (w.uw >= 28 && w.lw >= 28);
 
         let lPts = 0, sPts = 0;
         if (atr >= prof.LONG.minAtrPct) lPts++;
         if (rvol >= prof.LONG.minRvol) lPts++;
         if (curVw.z >= prof.LONG.z15Min && curVw.z <= prof.LONG.z15Max && rsi >= prof.LONG.rsiMin && rsi <= prof.LONG.rsiMax) lPts++;
         if (last.close > last.open) lPts++;
-        if (last.close >= curVw.vwap && w.uw <= prof.LONG.maxUpperWick) lPts++;
+        if (last.close >= curVw.vwap && w.uw <= prof.LONG.maxUpperWick && !isTwinWick) lPts++;
         if (state.btc.chg15m > -0.95) lPts++;
 
         if (atr >= prof.SHORT.minAtrPct) sPts++;
         if (rvol >= prof.SHORT.minRvol) sPts++;
         if (curVw.z >= prof.SHORT.z15Min && curVw.z <= prof.SHORT.z15Max && rsi >= prof.SHORT.rsiMin && rsi <= prof.SHORT.rsiMax) sPts++;
         if (last.close < last.open) sPts++;
-        if (last.close <= curVw.vwap && w.lw <= (prof.SHORT.maxLowerWick || 32)) sPts++;
+        if (last.close <= curVw.vwap && w.lw <= (prof.SHORT.maxLowerWick || 32) && !isTwinWick) sPts++;
         if (state.btc.chg15m < 0.95) sPts++;
 
         state.watchScores.set(pair, {
@@ -1075,9 +1246,63 @@
           assetBadge: prof.shortBadge,
           readySide: (lPts >= 5 && lPts > sPts) ? "LONG" : ((sPts >= 5 && sPts > lPts) ? "SHORT" : "WAIT")
         });
+
+        // Cập nhật kết quả Nhật ký kiểm chứng cho mã này
+        updateVerificationOutcomesForSymbol(pair, last.close);
+
+        // Nếu mã chạy ngầm đạt 6/6 sạch -> kêu chuông & ghi nhật ký luôn!
+        if (!isTwinWick) {
+          if (lPts === 6 && sPts <= 3) triggerAlertIfNeeded(pair, "LONG", { price: last.close, assetBadge: prof.shortBadge, score: 6, profile: prof });
+          else if (sPts === 6 && lPts <= 3) triggerAlertIfNeeded(pair, "SHORT", { price: last.close, assetBadge: prof.shortBadge, score: 6, profile: prof });
+        }
       } catch (_) {}
     }
     renderWatchlistBar();
+  }
+
+  // Watchdog chống đơ nến khi chuyển sang tab Binance rồi quay lại hoặc WS bị treo âm thầm!
+  async function resyncStaleCandlesIfNeeded(forceNow = false) {
+    if (!state.activeTab || state.unsupportedSymbol) return;
+    const now = Date.now();
+    const staleMs = now - (state.lastKlineMsgTs || 0);
+    if (!forceNow && staleMs < 4500) return;
+    if (now - (state.lastLiveResyncTs || 0) < 2500) return;
+    state.lastLiveResyncTs = now;
+
+    const mySeq = state.loadSeq;
+    const sym = state.symbol;
+    try {
+      const [k1, k5, k15] = await Promise.all([
+        fetchKlines(sym, "1m", 30),
+        fetchKlines(sym, "5m", 20),
+        fetchKlines(sym, "15m", 20)
+      ]);
+      if (mySeq !== state.loadSeq || sym !== state.symbol) return;
+
+      const mergeCandles = (arr, fresh) => {
+        if (!fresh.length) return;
+        const map = new Map(arr.map(c => [c.time, c]));
+        for (const f of fresh) map.set(f.time, f);
+        const merged = Array.from(map.values()).sort((a, b) => a.time - b.time);
+        arr.splice(0, arr.length, ...merged.slice(-180));
+      };
+      mergeCandles(state.klines1m, k1);
+      mergeCandles(state.klines5m, k5);
+      mergeCandles(state.klines15m, k15);
+      if (state.klines1m.length) state.markPrice = state.klines1m[state.klines1m.length - 1].close;
+      state.lastKlineMsgTs = Date.now();
+
+      await Promise.all([
+        fetchRecentAggTrades(sym, mySeq),
+        fetchOrderbookSnapshot(sym, mySeq)
+      ]);
+      if (mySeq !== state.loadSeq) return;
+      // Nếu WS đã chết hoặc quá lâu không có tin -> mở kết nối mới ngay
+      if (!state.mainWs || state.mainWs.readyState !== 1 || staleMs > 12000) {
+        connectMainWs(sym, mySeq);
+      }
+      renderUI(true);
+    } catch (_) {}
   }
 
   // ====== 9. BIỂU ĐỒ CHUẨN TRADINGVIEW (UTC+7 · THẬP PHÂN ĐỘNG · ĐỒNG BỘ 2 TRỤC · 0 CHỒNG CHÉO) ======
@@ -1161,9 +1386,11 @@
     if (!state.chart || !state.cvdChart) return;
     const src = state.timeframe === "1m" ? state.klines1m : (state.timeframe === "5m" ? state.klines5m : state.klines15m);
     if (!src.length) return;
-    const to = src.length + 6;
-    const from = Math.max(0, src.length - 68);
+    const to = src.length + 5;
+    const from = Math.max(0, src.length - 44); // Zoom chuẩn 44 nến to rõ ngay khi đổi cặp (giống app Binance!)
     try {
+      state.chart.priceScale("right").applyOptions({ autoScale: true });
+      state.cvdChart.priceScale("right").applyOptions({ autoScale: true });
       state.chart.timeScale().setVisibleLogicalRange({ from, to });
       state.cvdChart.timeScale().setVisibleLogicalRange({ from, to });
     } catch (_) {}
@@ -1292,14 +1519,23 @@
     }
   }
 
-  // ====== 10. RENDER BUỒNG LÁI TRỰC QUAN (ĐỒNG HỒ KIM + 4 CỘT + THANG BOOKMAP + 2 CỘT LONG/SHORT GỌN) ======
+  // ====== 10. RENDER BUỒNG LÁI TRỰC QUAN ======
   function renderWatchlistBar() {
-    const bar = document.getElementById("spWatchlistBar");
-    if (!bar) return;
-    bar.innerHTML = getWatchlistPairs().map(pair => {
+    const radarBar = document.getElementById("spWatchlistBar");
+    const pinBar = document.getElementById("spPinnedBar");
+    const btnPin = document.getElementById("spBtnPinWatch");
+
+    const isPinnedCur = state.pinnedSymbols.includes(state.symbol);
+    if (btnPin) {
+      btnPin.textContent = isPinnedCur ? "📌 Đã Ghim (Bỏ)" : "📌 Ghim Mã Này";
+      btnPin.className = isPinnedCur
+        ? "px-2.5 py-1.5 rounded-xl text-[11px] font-black border border-amber-400 bg-amber-400/25 text-amber-200 transition shrink-0"
+        : "px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-amber-400/40 bg-amber-400/10 hover:bg-amber-400/20 text-amber-200 transition shrink-0";
+    }
+
+    const renderChip = (pair, showUnpin, isTopTag) => {
       const isCur = pair === state.symbol;
       const info = state.watchScores.get(pair);
-      const isRadar = (state.radarCandidates || []).some(c => normalizePair(c.symbol) === pair);
       const ls = info ? info.longScore : null;
       const ss = info ? info.shortScore : null;
       const ready = info?.readySide || "WAIT";
@@ -1308,19 +1544,34 @@
         : ready === "SHORT"
           ? "border-rose-400/80 bg-rose-500/15"
           : isCur
-            ? "border-amber-400 bg-amber-400/15"
+            ? "border-amber-400 bg-amber-400/20"
             : "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]";
       return `
-        <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${pair}')"
-          class="px-2.5 py-1 rounded-lg border ${cls} transition flex items-center gap-1.5 shrink-0">
-          <span class="text-[11px] font-black text-white mono-font">${extractBase(pair)}</span>
-          ${isRadar ? `<span class="text-[8px] px-1 rounded bg-amber-400/20 text-amber-300 font-bold">TOP</span>` : ""}
-          ${(ls !== null && ss !== null)
-            ? `<span class="text-[10px] mono-font"><span class="text-emerald-400 font-bold">${ls}</span>:<span class="text-rose-400 font-bold">${ss}</span></span>`
-            : `<span class="text-[9px] text-gray-500">..</span>`}
-        </button>
+        <div class="inline-flex items-center rounded-lg border ${cls} transition shrink-0 overflow-hidden">
+          <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${pair}')"
+            class="px-2 py-1 flex items-center gap-1.5 text-left">
+            <span class="text-[11px] font-black text-white mono-font">${extractBase(pair)}</span>
+            ${isTopTag ? `<span class="text-[8px] px-1 rounded bg-cyan-400/20 text-cyan-300 font-bold">TOP</span>` : ""}
+            ${(ls !== null && ss !== null)
+              ? `<span class="text-[10px] mono-font"><span class="${ls >= 6 ? "text-emerald-300 font-black" : "text-emerald-400 font-bold"}">M${ls}</span>:<span class="${ss >= 6 ? "text-rose-300 font-black" : "text-rose-400 font-bold"}">B${ss}</span></span>`
+              : `<span class="text-[9px] text-gray-500">..</span>`}
+          </button>
+          ${showUnpin ? `<button onclick="event.stopPropagation(); window.SignalProTerminal && window.SignalProTerminal.unpinSymbol('${pair}')" title="Bỏ ghim ${pair}" class="px-1.5 py-1 text-[10px] text-gray-400 hover:text-rose-300 hover:bg-rose-500/20 border-l border-white/10">✕</button>` : ""}
+        </div>
       `;
-    }).join("");
+    };
+
+    if (radarBar) {
+      const tops = (state.radarCandidates || []).slice(0, 4).map(c => normalizePair(c.symbol));
+      radarBar.innerHTML = tops.length
+        ? tops.map(p => renderChip(p, false, true)).join("")
+        : `<span class="text-[10px] text-gray-500">Bot đang quét TOP 1..4...</span>`;
+    }
+    if (pinBar) {
+      pinBar.innerHTML = state.pinnedSymbols.length
+        ? state.pinnedSymbols.map(p => renderChip(p, true, false)).join("")
+        : `<span class="text-[10px] text-gray-500">Chưa ghim mã nào — bấm "📌 Ghim Mã Này" để theo dõi riêng!</span>`;
+    }
   }
 
   function renderVisualMeters(a) {
@@ -1398,6 +1649,7 @@
     `;
   }
 
+  // Tách 2 cột song song: TƯỜNG ĐỠ MUA (Trái - Xanh) vs TƯỜNG CHẶN BÁN (Phải - Đỏ) kiểu bàn chuyên gia Long/Short!
   function renderOrderbookLadder(a) {
     const el = document.getElementById("spOrderbookLadder");
     const spEl = document.getElementById("spSpreadPill");
@@ -1409,9 +1661,13 @@
     }
     if (!el) return;
 
-    const asks5 = state.orderbook.asks.slice(0, 5).map(x => ({ price: x[0], usd: x[0] * x[1] })).reverse();
-    const bids5 = state.orderbook.bids.slice(0, 5).map(x => ({ price: x[0], usd: x[0] * x[1] }));
-    const maxUsd = Math.max(1, ...asks5.map(x => x.usd), ...bids5.map(x => x.usd));
+    const topBids = state.orderbook.bids
+      .map(x => ({ price: x[0], usd: x[0] * x[1], dist: ((x[0] - a.price) / Math.max(a.price, 1e-12)) * 100 }))
+      .sort((x, y) => y.usd - x.usd).slice(0, 5);
+    const topAsks = state.orderbook.asks
+      .map(x => ({ price: x[0], usd: x[0] * x[1], dist: ((x[0] - a.price) / Math.max(a.price, 1e-12)) * 100 }))
+      .sort((x, y) => y.usd - x.usd).slice(0, 5);
+    const maxUsd = Math.max(1, ...topBids.map(x => x.usd), ...topAsks.map(x => x.usd));
 
     const optNote = state.optionsLevels
       ? `<div class="p-1.5 rounded-lg bg-amber-500/10 border border-amber-400/30 text-[10px] text-amber-200 mono-font flex justify-between mb-1.5">
@@ -1420,33 +1676,40 @@
         </div>`
       : "";
 
-    const rowHtml = (r, isAsk) => {
-      const wPct = Math.max(6, Math.min(100, (r.usd / maxUsd) * 100));
-      const isBiggest = r.usd === maxUsd;
+    const renderWallList = (rows, isAsk) => rows.length ? rows.map((r, idx) => {
+      const wPct = Math.max(10, Math.min(100, (r.usd / maxUsd) * 100));
       return `
-        <div class="relative flex items-center justify-between px-2 py-0.5 rounded text-[11px] mono-font overflow-hidden">
-          <div class="absolute inset-y-0 right-0 ${isAsk ? "bg-rose-500/20" : "bg-emerald-500/20"}" style="width:${wPct.toFixed(0)}%"></div>
-          <span class="relative z-10 font-bold ${isAsk ? "text-rose-300" : "text-emerald-300"}">${fmtPrice(r.price)} ${isBiggest ? "🧱" : ""}</span>
-          <span class="relative z-10 text-gray-200">${fmtCompactUsd(r.usd)}</span>
+        <div class="relative flex items-center justify-between px-1.5 py-1 rounded text-[10px] mono-font overflow-hidden bg-black/30">
+          <div class="absolute inset-y-0 ${isAsk ? "left-0 bg-rose-500/25" : "right-0 bg-emerald-500/25"}" style="width:${wPct.toFixed(0)}%"></div>
+          <span class="relative z-10 font-bold ${isAsk ? "text-rose-300" : "text-emerald-300"}">${idx === 0 ? "🧱 " : ""}${fmtPrice(r.price)}</span>
+          <span class="relative z-10 text-gray-200 font-semibold">${fmtCompactUsd(r.usd)}</span>
         </div>
       `;
-    };
+    }).join("") : `<div class="text-[10px] text-gray-500 text-center py-2">Đang tải...</div>`;
 
     el.innerHTML = `
       ${optNote}
       <div class="flex justify-between text-[10px] font-bold mb-1">
-        <span class="text-emerald-400">Tổng Sổ Mua: ${a.obBidPct.toFixed(0)}%</span>
-        <span class="text-rose-400">Tổng Sổ Bán: ${a.obAskPct.toFixed(0)}%</span>
+        <span class="text-emerald-400">Tường Đỡ Mua: ${a.obBidPct.toFixed(0)}%</span>
+        <span class="text-rose-400">Tường Chặn Bán: ${a.obAskPct.toFixed(0)}%</span>
       </div>
       <div class="w-full h-2 rounded-full overflow-hidden flex bg-white/10 mb-2">
-        <div class="h-full bg-emerald-500" style="width:${a.obBidPct.toFixed(1)}%"></div>
-        <div class="h-full bg-rose-500" style="width:${a.obAskPct.toFixed(1)}%"></div>
+        <div class="h-full bg-emerald-500 transition-all duration-300" style="width:${a.obBidPct.toFixed(1)}%"></div>
+        <div class="h-full bg-rose-500 transition-all duration-300" style="width:${a.obAskPct.toFixed(1)}%"></div>
       </div>
-      <div class="space-y-0.5">${asks5.map(r => rowHtml(r, true)).join("")}</div>
-      <div class="my-1 py-0.5 text-center text-[11px] font-black text-amber-300 mono-font bg-amber-400/10 rounded border border-amber-400/25">
-        Giá hiện tại: ${fmtPrice(a.price)}
+      <div class="grid grid-cols-2 gap-2">
+        <div class="space-y-1">
+          <div class="text-[9px] font-black text-emerald-300 uppercase text-center bg-emerald-500/10 py-0.5 rounded">🟢 Top 5 Tường Mua (Đỡ Dưới)</div>
+          ${renderWallList(topBids, false)}
+        </div>
+        <div class="space-y-1">
+          <div class="text-[9px] font-black text-rose-300 uppercase text-center bg-rose-500/10 py-0.5 rounded">🔴 Top 5 Tường Bán (Chặn Trên)</div>
+          ${renderWallList(topAsks, true)}
+        </div>
       </div>
-      <div class="space-y-0.5">${bids5.map(r => rowHtml(r, false)).join("")}</div>
+      <div class="mt-1.5 py-0.5 text-center text-[10px] font-bold text-amber-300 mono-font bg-amber-400/10 rounded border border-amber-400/20">
+        Giá khớp hiện tại: ${fmtPrice(a.price)}
+      </div>
     `;
   }
 
@@ -1657,7 +1920,32 @@
       }
     }
 
-    // 4 Cột Dòng Tiền & Thang Sổ Lệnh Bookmap
+    // Thanh tự nhận biết vị thế đang mở (nếu anh đã vào lệnh cặp này trên Binance/PC2)
+    const posBanner = document.getElementById("spActivePositionBanner");
+    if (posBanner) {
+      if (a.botPos) {
+        const p = a.botPos;
+        const isPosLong = String(p.side || "").toUpperCase() === "LONG";
+        const upnl = Number(p.unrealized_pnl || 0);
+        const ppct = Number(p.pnl_pct || 0);
+        posBanner.className = `kenzo-card px-4 py-2.5 border ${isPosLong ? "border-emerald-400/60 bg-emerald-500/10" : "border-rose-400/60 bg-rose-500/10"} flex flex-wrap items-center justify-between gap-2 text-xs`;
+        posBanner.innerHTML = `
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 rounded font-black ${isPosLong ? "bg-emerald-500/25 text-emerald-200" : "bg-rose-500/25 text-rose-200"}">● ĐÃ NHẬN BIẾT VỊ THẾ ĐANG MỞ: ${p.side} ${p.leverage}x</span>
+            <span class="text-white mono-font">Giá vào: <strong>${fmtPrice(p.entry_price)}</strong></span>
+            <span class="mono-font font-black ${upnl >= 0 ? "text-emerald-300" : "text-rose-300"}">PnL: ${upnl >= 0 ? "+" : ""}${upnl.toFixed(4)} $ (${ppct >= 0 ? "+" : ""}${ppct.toFixed(2)}%)</span>
+          </div>
+          <div class="text-[11px] text-amber-300 font-bold">🛡️ ${p.trailing_status || "Bot PC2 đang kéo Tam Tầng SL bảo vệ"}</div>
+        `;
+      } else {
+        posBanner.className = "hidden";
+      }
+    }
+
+    // Cập nhật kết quả thật của Nhật ký kiểm chứng 6/6 cho cặp đang xem
+    updateVerificationOutcomesForSymbol(a.symbol, a.price);
+
+    // 4 Cột Dòng Tiền & Thang Tường 2 Phe Tách Biệt
     renderVisualMeters(a);
     renderOrderbookLadder(a);
 
@@ -1746,6 +2034,7 @@
       state.klines15m = k15;
       state.klines1h = k1h;
       if (k1.length) state.markPrice = k1[k1.length - 1].close;
+      state.lastKlineMsgTs = Date.now();
 
       await Promise.all([
         fetchRecentAggTrades(clean, mySeq, sig),
@@ -1756,6 +2045,7 @@
       if (mySeq !== state.loadSeq) return;
       connectMainWs(clean, mySeq);
       renderUI(true);
+      renderVerificationLog();
     } catch (err) {
       if (mySeq !== state.loadSeq || (err && err.name === "AbortError")) return;
       state.unsupportedSymbol = true;
@@ -1768,7 +2058,10 @@
     ensureBtcLeaderStream();
     if (!state.uiTimer) {
       state.uiTimer = setInterval(() => {
-        if (state.activeTab) renderUI(false);
+        if (state.activeTab) {
+          renderUI(false);
+          resyncStaleCandlesIfNeeded(false);
+        }
       }, 1000);
     }
     if (!state.pollTimer) {
@@ -1779,18 +2072,34 @@
     if (!state.watchPollTimer) {
       state.watchPollTimer = setInterval(() => {
         if (state.activeTab) scanWatchlistOnce();
-      }, 25000);
+      }, 15000);
     }
   }
 
   function bindControlsOnce() {
     if (state.initialized) return;
     state.initialized = true;
+    loadPersistedUserPrefs();
+    renderVerificationLog();
+
+    // TỰ ĐỘNG HỒI PHỤC NẾN & LUỒNG NGAY KHI ANH CHUYỂN TỪ TAB BINANCE QUAY LẠI TAB WEB!
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && state.activeTab) {
+        resyncStaleCandlesIfNeeded(true);
+      }
+    });
+    window.addEventListener("focus", () => {
+      if (state.activeTab) resyncStaleCandlesIfNeeded(true);
+    });
 
     const btnSearch = document.getElementById("spBtnAnalyze");
     const inputEl = document.getElementById("spSymbolInput");
     const btnPin = document.getElementById("spBtnPinWatch");
     const btnSound = document.getElementById("spBtnSoundToggle");
+    const btnTestBell = document.getElementById("spBtnTestBell");
+    const chkAutoWatch = document.getElementById("spAutoWatchToggle");
+    const btnLogManual = document.getElementById("spBtnLogManual");
+    const btnClearLog = document.getElementById("spBtnClearLog");
     const btnFit = document.getElementById("spBtnFitLatest");
     const btnVwap = document.getElementById("spToggleVwap");
     const btnEma = document.getElementById("spToggleEma");
@@ -1800,10 +2109,17 @@
       btnSearch.addEventListener("click", () => { if (inputEl.value.trim()) loadSymbol(inputEl.value.trim()); });
       inputEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && inputEl.value.trim()) loadSymbol(inputEl.value.trim()); });
     }
-    if (btnPin && inputEl) {
+    if (btnPin) {
       btnPin.addEventListener("click", () => {
-        const val = normalizePair(inputEl.value.trim() || state.symbol);
-        if (!state.customWatchlist.includes(val)) state.customWatchlist = [val, ...state.customWatchlist].slice(0, 3);
+        const val = normalizePair(state.symbol);
+        if (state.pinnedSymbols.includes(val)) {
+          state.pinnedSymbols = state.pinnedSymbols.filter(x => x !== val);
+          showPinToast(`Đã bỏ ghim ${formatDisplayPair(val)} khỏi danh sách theo dõi.`);
+        } else {
+          state.pinnedSymbols = [val, ...state.pinnedSymbols].slice(0, 10);
+          showPinToast(`✅ Đã ghim ${formatDisplayPair(val)} vào danh sách "📌 MÃ ANH ĐÃ GHIM" ngay bên dưới!`);
+        }
+        savePinnedSymbols();
         renderWatchlistBar();
         scanWatchlistOnce();
       });
@@ -1811,11 +2127,48 @@
     if (btnSound) {
       btnSound.addEventListener("click", () => {
         state.soundEnabled = !state.soundEnabled;
-        btnSound.textContent = state.soundEnabled ? "🔊 Chuông: BẬT" : "🔇 Chuông: TẮT";
+        btnSound.textContent = state.soundEnabled ? "🔊 Chuông 6/6: BẬT" : "🔇 Chuông 6/6: TẮT";
         btnSound.className = state.soundEnabled
           ? "px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 transition shrink-0"
           : "px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-white/15 bg-white/[0.04] text-gray-400 transition shrink-0";
         if (state.soundEnabled) playSignalBell("LONG");
+      });
+    }
+    if (btnTestBell) {
+      btnTestBell.addEventListener("click", () => {
+        const prev = state.soundEnabled;
+        state.soundEnabled = true;
+        playSignalBell("LONG");
+        state.soundEnabled = prev;
+        showPinToast("🔔 Chuông báo hoạt động bình thường! Sẽ tự kêu khi có mã đạt 6/6 Mốc Vàng (sạch bẫy râu 2 đầu).");
+      });
+    }
+    if (chkAutoWatch) {
+      chkAutoWatch.addEventListener("change", () => {
+        state.autoWatchEnabled = Boolean(chkAutoWatch.checked);
+        if (state.autoWatchEnabled) {
+          showPinToast("⚡ Đã BẬT Tự Canh 6/6 ngầm cho toàn bộ TOP 1..4 và Mã Anh Đã Ghim!");
+          scanWatchlistOnce();
+        } else {
+          showPinToast("Đã tạm tắt canh ngầm các mã khác (vẫn đo trực tiếp mã đang mở).");
+        }
+      });
+    }
+    if (btnLogManual) {
+      btnLogManual.addEventListener("click", () => {
+        const a = computeFullAnalysis();
+        if (!a) return;
+        const side = a.longScore >= a.shortScore ? "LONG" : "SHORT";
+        const sc = side === "LONG" ? a.longScore : a.shortScore;
+        recordVerificationSignal(a.symbol, side, { price: a.price, assetBadge: a.profile.shortBadge, score: sc, profile: a.profile }, true);
+        showPinToast(`📋 Đã ghi mẫu ${a.displaySymbol} (${side} ${sc}/6 @ ${fmtPrice(a.price)}) vào Nhật Ký Kiểm Chứng!`);
+      });
+    }
+    if (btnClearLog) {
+      btnClearLog.addEventListener("click", () => {
+        state.verificationLog = [];
+        saveVerificationLog();
+        renderVerificationLog();
       });
     }
     if (btnFit) btnFit.addEventListener("click", fitLatestCandles);
@@ -1893,6 +2246,13 @@
       startBackgroundLoops();
       requestAnimationFrame(() => loadSymbol(rawSymbol));
       window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    unpinSymbol(rawSymbol) {
+      const val = normalizePair(rawSymbol);
+      state.pinnedSymbols = state.pinnedSymbols.filter(x => x !== val);
+      savePinnedSymbols();
+      renderWatchlistBar();
+      showPinToast(`Đã bỏ ghim ${formatDisplayPair(val)}.`);
     },
     updateCloudContext(ctx) {
       if (!ctx || typeof ctx !== "object") return;

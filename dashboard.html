@@ -1671,7 +1671,7 @@
         <!-- TẦNG 1: THANH QUÉT NHANH ĐA CẶP + TÌM MÃ + 3 ĐỒNG HỒ + CHUÔNG -->
         <div class="kenzo-card px-3.5 py-2.5 border-cyan-500/30 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
               <div class="flex items-center bg-black/60 border border-white/15 rounded-xl px-2 py-1 shrink-0">
                 <input id="spSymbolInput" type="text" value="BTCUSDT" placeholder="Nhập mã VD: SOLUSDT"
                   class="bg-transparent text-xs font-black text-white mono-font w-24 sm:w-28 focus:outline-none uppercase">
@@ -1679,13 +1679,20 @@
                   Soi Mã
                 </button>
               </div>
-              <button id="spBtnPinWatch" title="Ghim cặp này vào khay theo dõi liên tục" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-gray-200 transition shrink-0">
-                📌 Ghim
+              <button id="spBtnPinWatch" title="Ghim hoặc bỏ ghim cặp đang xem vào danh sách theo dõi riêng" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-amber-400/40 bg-amber-400/10 hover:bg-amber-400/20 text-amber-200 transition shrink-0">
+                📌 Ghim Mã Này
               </button>
-              <button id="spBtnSoundToggle" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 transition shrink-0">
-                🔊 Chuông: BẬT
+              <button id="spBtnSoundToggle" title="Chuông kêu khi đạt đủ 6/6 Mốc Vàng (phe ngược <= 3/6 và không dính bẫy râu 2 đầu)" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 transition shrink-0">
+                🔊 Chuông 6/6: BẬT
               </button>
-              <span id="spStreamStatus" class="text-[11px] text-emerald-300 font-semibold whitespace-nowrap hidden md:inline">⏳ Đang nối Binance...</span>
+              <button id="spBtnTestBell" title="Bấm thử âm thanh chuông báo" class="px-2 py-1.5 rounded-xl text-[11px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-gray-300 transition shrink-0">
+                🔔 Thử
+              </button>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-purple-400/35 bg-purple-500/10 text-purple-200 cursor-pointer shrink-0" title="Tự động canh ngầm các mã đã ghim + TOP 1..4 mỗi 15s, tự ghi Nhật Ký Kiểm Chứng và kêu chuông ngay khi chạm 6/6">
+                <input id="spAutoWatchToggle" type="checkbox" checked class="accent-purple-400 w-3.5 h-3.5 rounded">
+                <span>⚡ Tự Canh 6/6</span>
+              </label>
+              <span id="spStreamStatus" class="text-[11px] text-emerald-300 font-semibold whitespace-nowrap hidden xl:inline">⏳ Đang nối Binance...</span>
             </div>
 
             <!-- 3 Đồng hồ đếm ngược gọn 1 dòng -->
@@ -1700,14 +1707,26 @@
             </div>
           </div>
 
-          <!-- Khay Canh Nhanh 6 mã (TOP 1..4 Bot + Mã tự chọn) -->
-          <div class="flex items-center gap-2 overflow-x-auto pt-1.5 border-t border-white/10">
-            <span class="text-[10px] font-black text-amber-300 uppercase shrink-0">📡 CANH NHANH:</span>
-            <div id="spWatchlistBar" class="flex items-center gap-1.5">
-              <!-- Rendered by signal_pro_terminal.js -->
+          <!-- 2 Hàng Tách Biệt: TOP 1..4 BOT PC2 & DANH SÁCH MÃ ANH ĐÃ GHIM (CÓ NÚT BỎ GHIM) -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-2 pt-1.5 border-t border-white/10">
+            <div class="flex items-center gap-2 overflow-x-auto pb-0.5">
+              <span class="text-[10px] font-black text-cyan-300 uppercase shrink-0">📡 TOP BOT PC2:</span>
+              <div id="spWatchlistBar" class="flex items-center gap-1.5">
+                <!-- TOP 1..4 từ Radar PC2 -->
+              </div>
+            </div>
+            <div class="flex items-center gap-2 overflow-x-auto pb-0.5 lg:border-l lg:border-white/10 lg:pl-3">
+              <span class="text-[10px] font-black text-amber-300 uppercase shrink-0">📌 MÃ ANH ĐÃ GHIM:</span>
+              <div id="spPinnedBar" class="flex items-center gap-1.5">
+                <!-- Danh sách mã đã ghim riêng có nút bỏ ghim -->
+              </div>
             </div>
           </div>
+          <div id="spPinToast" class="hidden text-[11px] font-bold text-amber-300 bg-amber-400/10 border border-amber-400/30 rounded-lg px-2.5 py-1"></div>
         </div>
+
+        <!-- THANH TỰ NHẬN BIẾT VỊ THẾ ĐANG MỞ CỦA CẶP ĐANG XEM (TỪ BOT PC2) -->
+        <div id="spActivePositionBanner" class="hidden"></div>
 
         <!-- TẦNG 2: BUỒNG LÁI CHÍNH 2 CỘT (67% BIỂU ĐỒ TRỰC TIẾP | 33% ĐỒNG HỒ LỰC + CỘT DÒNG TIỀN + THANG SỔ LỆNH BOOKMAP) -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
@@ -1831,10 +1850,10 @@
               <div class="text-xs text-gray-400">Đang tải dữ liệu dòng tiền thực tế...</div>
             </div>
 
-            <!-- KHỐI C: THANG SỔ LỆNH TRỰC QUAN 5 CẤP KIỂU BOOKMAP (DEPTH LADDER) -->
+            <!-- KHỐI C: BẢN ĐỒ TƯỜNG MUA VS TƯỜNG BÁN TÁCH BIỆT 2 CỘT KIỂU CHUYÊN GIA LONG/SHORT -->
             <div id="spOrderbookLadderBox" class="kenzo-card p-3.5 border-white/10 flex-1 space-y-2">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-black text-white uppercase">🧱 THANG SỔ LỆNH &amp; TƯỜNG CÁ MẬP</span>
+                <span class="text-xs font-black text-white uppercase">🧱 TƯỜNG MUA VS TƯỜNG BÁN (TÁCH 2 PHE)</span>
                 <span id="spSpreadPill" class="text-[10px] mono-font text-gray-400">Spread: --</span>
               </div>
               <div id="spOrderbookLadder" class="text-[11px] text-gray-400">Đang kết nối sổ lệnh L20...</div>
@@ -1850,6 +1869,47 @@
         <div id="spDualSidesContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           <div class="kenzo-card p-5 text-center text-xs text-gray-400">Đang tải bảng chấm điểm PHE MUA (LONG)...</div>
           <div class="kenzo-card p-5 text-center text-xs text-gray-400">Đang tải bảng chấm điểm PHE BÁN (SHORT)...</div>
+        </div>
+
+        <!-- TẦNG 4: NHẬT KÝ KIỂM CHỨNG TÍN HIỆU 6/6 (TỰ GHI & TỰ CHẤM THẮNG / THUA THẬT THEO THỜI GIAN THỰC) -->
+        <div class="kenzo-card p-4 border-amber-400/25 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+            <div>
+              <h3 class="text-xs sm:text-sm font-black text-white uppercase flex items-center gap-2">
+                <span>📋 NHẬT KÝ KIỂM CHỨNG TÍN HIỆU 6/6 (CHẤM THẮNG / THUA THỰC TẾ)</span>
+                <span id="spLogSummaryBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/35 mono-font">0 tín hiệu</span>
+              </h3>
+              <div class="text-[11px] text-gray-400 mt-0.5">
+                Mỗi lần một cặp chạm <strong class="text-emerald-300">6/6 Mốc Vàng</strong> (không dính bẫy râu 2 đầu), hệ thống tự ghi lại giá lúc báo, kêu chuông và liên tục chấm xem giá đi đúng <strong class="text-cyan-300">Chốt nhanh / Hòa vốn / TP1</strong> hay bị <strong class="text-rose-300">Cắt lỗ</strong>.
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="spBtnLogManual" title="Ghi nhanh trạng thái hiện tại của cặp đang xem vào nhật ký để theo dõi thử" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-400/35 transition">
+                + Ghi Mẫu Hiện Tại
+              </button>
+              <button id="spBtnClearLog" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white/[0.04] hover:bg-rose-500/20 text-gray-300 hover:text-rose-300 border border-white/10 transition">
+                Xóa Nhật Ký
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="terminal-table text-xs">
+              <thead>
+                <tr>
+                  <th>Thời Gian (VN)</th>
+                  <th>Mã &amp; Phân Lớp</th>
+                  <th>Phe &amp; Điểm</th>
+                  <th>Giá Lúc Báo</th>
+                  <th>Giá Hiện Tại</th>
+                  <th>PnL / Đỉnh Lãi / Đáy Lỗ</th>
+                  <th>Kết Quả Thực Tế</th>
+                </tr>
+              </thead>
+              <tbody id="spVerificationLogBody">
+                <tr><td colspan="7" class="text-center py-5 text-gray-500 text-xs">Chưa có tín hiệu 6/6 nào được ghi nhận. Khi bật "⚡ Tự Canh 6/6", hệ thống sẽ tự ghi và chấm điểm tại đây!</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
       </section>
@@ -1940,8 +2000,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261206_pro_vi_v2_1"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261206_pro_vi_v2_1"></script>
+  <script src="js/signal_pro_terminal.js?v=20261206_pro_vi_v2_2"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261206_pro_vi_v2_2"></script>
   <script>
     lucide.createIcons();
   </script>
