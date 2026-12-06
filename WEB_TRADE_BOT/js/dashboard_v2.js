@@ -2159,6 +2159,7 @@ function listenToBotTelemetry(userId, isAdmin) {
           openPositions: rawPositions,
           autoAdoptEnabled: Boolean(data.auto_adopt_manual_positions),
           botRunning: data.is_running !== false,
+          equity: Number(data.equity ?? data.balance ?? 0),
           signalProAudit: data.signal_pro_audit || null
         });
       }

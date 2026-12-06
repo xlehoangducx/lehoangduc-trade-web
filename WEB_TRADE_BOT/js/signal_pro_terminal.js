@@ -217,6 +217,11 @@
     latestAlertBanner: null,
     hasSyncedPositionsOnce: false,
     lastFillSoundByKey: new Map(),
+    quickLeverage: 10,
+    quickMarginPct: 3,
+    accountEquity: 0,
+    layoutPrefs: { leftPct: 67, mainH: 335, cvdH: 125 },
+    splittersBound: false,
 
     mainWs: null,
     btcWs: null,
@@ -888,6 +893,23 @@
         if (["BOTH", "LONG", "SHORT"].includes(String(savedCfg.autoSide || ""))) state.autoSideFilter = String(savedCfg.autoSide);
       }
     } catch (_) {}
+    try {
+      const savedQ = JSON.parse(localStorage.getItem("tm_sp_quick_order_v1") || "null");
+      if (savedQ && typeof savedQ === "object") {
+        if (Number(savedQ.lev) >= 1 && Number(savedQ.lev) <= 20) state.quickLeverage = Number(savedQ.lev);
+        if (Number(savedQ.marginPct) >= 1 && Number(savedQ.marginPct) <= 25) state.quickMarginPct = Number(savedQ.marginPct);
+      }
+    } catch (_) {}
+    try {
+      const savedL = JSON.parse(localStorage.getItem("tm_sp_layout_v1") || "null");
+      if (savedL && typeof savedL === "object") {
+        state.layoutPrefs = {
+          leftPct: Math.max(45, Math.min(80, Number(savedL.leftPct) || 67)),
+          mainH: Math.max(180, Math.min(680, Number(savedL.mainH) || 335)),
+          cvdH: Math.max(90, Math.min(360, Number(savedL.cvdH) || 125))
+        };
+      }
+    } catch (_) {}
   }
 
   function saveThresholdPrefs() {
@@ -1206,7 +1228,10 @@
       score: meta.score,
       power_pct: meta.powerPct,
       sl_pct: meta.profile?.slPct || 2.0,
-      tp_pct: meta.profile?.tp1Pct || 2.0
+      tp_pct: meta.profile?.tp1Pct || 2.0,
+      leverage: state.quickLeverage || 10,
+      margin_pct: state.quickMarginPct || 3,
+      manual_protect: true
     });
   }
 
@@ -1699,7 +1724,12 @@
       timeScale: { borderColor: "rgba(255,255,255,0.12)", timeVisible: true, secondsVisible: false, rightOffset: 10, barSpacing: 8 }
     };
 
-    state.chart = LWC.createChart(mainEl, { ...commonOpts, width: mainEl.clientWidth || 780, height: 335 });
+    const initMainH = state.layoutPrefs?.mainH || 335;
+    const initCvdH = state.layoutPrefs?.cvdH || 125;
+    mainEl.style.height = `${initMainH}px`;
+    cvdEl.style.height = `${initCvdH}px`;
+
+    state.chart = LWC.createChart(mainEl, { ...commonOpts, width: mainEl.clientWidth || 780, height: initMainH });
     state.candleSeries = state.chart.addCandlestickSeries({
       upColor: "#10b981", downColor: "#f43f5e",
       borderUpColor: "#10b981", borderDownColor: "#f43f5e",
@@ -1715,7 +1745,7 @@
     state.cvdChart = LWC.createChart(cvdEl, {
       ...commonOpts,
       width: cvdEl.clientWidth || 780,
-      height: 125,
+      height: initCvdH,
       rightPriceScale: { borderColor: "rgba(255,255,255,0.12)", minimumWidth: 86, scaleMargins: { top: 0.14, bottom: 0.12 } }
     });
     state.deltaHistSeries = state.cvdChart.addHistogramSeries({
@@ -1749,10 +1779,134 @@
 
     if (window.ResizeObserver) {
       state.resizeObserver = new ResizeObserver(() => {
-        if (state.chart && mainEl.clientWidth > 50) state.chart.applyOptions({ width: mainEl.clientWidth });
-        if (state.cvdChart && cvdEl.clientWidth > 50) state.cvdChart.applyOptions({ width: cvdEl.clientWidth });
+        if (state.chart && mainEl.clientWidth > 50) {
+          state.chart.applyOptions({ width: mainEl.clientWidth, height: mainEl.clientHeight || (state.layoutPrefs?.mainH || 335) });
+        }
+        if (state.cvdChart && cvdEl.clientWidth > 50) {
+          state.cvdChart.applyOptions({ width: cvdEl.clientWidth, height: cvdEl.clientHeight || (state.layoutPrefs?.cvdH || 125) });
+        }
       });
       state.resizeObserver.observe(mainEl);
+      state.resizeObserver.observe(cvdEl);
+    }
+  }
+
+  // ====== 9B. THANH KÉO CO GIÃN BIỂU ĐỒ KIỂU BINANCE FUTURES (V2.9 PRO) ======
+  function saveLayoutPrefs() {
+    try { localStorage.setItem("tm_sp_layout_v1", JSON.stringify(state.layoutPrefs)); } catch (_) {}
+  }
+
+  function applyLayoutPrefs() {
+    const grid = document.getElementById("spCockpitGrid");
+    const mainEl = document.getElementById("spMainChart");
+    const cvdEl = document.getElementById("spCvdChart");
+    const p = state.layoutPrefs || { leftPct: 67, mainH: 335, cvdH: 125 };
+    if (grid) grid.style.setProperty("--sp-left-pct", `${p.leftPct}%`);
+    if (mainEl) mainEl.style.height = `${p.mainH}px`;
+    if (cvdEl) cvdEl.style.height = `${p.cvdH}px`;
+    requestAnimationFrame(() => {
+      if (state.chart && mainEl && mainEl.clientWidth > 50) {
+        state.chart.applyOptions({ width: mainEl.clientWidth, height: p.mainH });
+      }
+      if (state.cvdChart && cvdEl && cvdEl.clientWidth > 50) {
+        state.cvdChart.applyOptions({ width: cvdEl.clientWidth, height: p.cvdH });
+      }
+    });
+  }
+
+  function resetLayoutPrefs() {
+    state.layoutPrefs = { leftPct: 67, mainH: 335, cvdH: 125 };
+    saveLayoutPrefs();
+    applyLayoutPrefs();
+    showPinToast("↺ Đã đặt lại kích thước khung biểu đồ về chuẩn mặc định (67% · 335px / 125px).");
+  }
+
+  function bindSplittersOnce() {
+    applyLayoutPrefs();
+    if (state.splittersBound) return;
+    state.splittersBound = true;
+
+    const grid = document.getElementById("spCockpitGrid");
+    const colSp = document.getElementById("spColSplitter");
+    const rowSp = document.getElementById("spChartRowSplitter");
+    const botSp = document.getElementById("spChartBottomSplitter");
+    const resetBtn = document.getElementById("spBtnResetLayout");
+
+    if (resetBtn) resetBtn.addEventListener("click", resetLayoutPrefs);
+
+    if (colSp && grid) {
+      colSp.addEventListener("dblclick", resetLayoutPrefs);
+      colSp.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        colSp.classList.add("dragging");
+        document.body.style.cursor = "col-resize";
+        const rect = grid.getBoundingClientRect();
+        const onMove = (e) => {
+          if (rect.width < 200) return;
+          const pct = ((e.clientX - rect.left) / rect.width) * 100;
+          state.layoutPrefs.leftPct = Math.round(Math.max(45, Math.min(80, pct)) * 10) / 10;
+          applyLayoutPrefs();
+        };
+        const onUp = () => {
+          colSp.classList.remove("dragging");
+          document.body.style.cursor = "";
+          saveLayoutPrefs();
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+    }
+
+    if (rowSp) {
+      rowSp.addEventListener("dblclick", resetLayoutPrefs);
+      rowSp.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        rowSp.classList.add("dragging");
+        document.body.style.cursor = "row-resize";
+        const startY = ev.clientY;
+        const startMainH = state.layoutPrefs.mainH || 335;
+        const onMove = (e) => {
+          const dy = e.clientY - startY;
+          state.layoutPrefs.mainH = Math.round(Math.max(180, Math.min(680, startMainH + dy)));
+          applyLayoutPrefs();
+        };
+        const onUp = () => {
+          rowSp.classList.remove("dragging");
+          document.body.style.cursor = "";
+          saveLayoutPrefs();
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+    }
+
+    if (botSp) {
+      botSp.addEventListener("dblclick", resetLayoutPrefs);
+      botSp.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        botSp.classList.add("dragging");
+        document.body.style.cursor = "row-resize";
+        const startY = ev.clientY;
+        const startCvdH = state.layoutPrefs.cvdH || 125;
+        const onMove = (e) => {
+          const dy = e.clientY - startY;
+          state.layoutPrefs.cvdH = Math.round(Math.max(90, Math.min(360, startCvdH + dy)));
+          applyLayoutPrefs();
+        };
+        const onUp = () => {
+          botSp.classList.remove("dragging");
+          document.body.style.cursor = "";
+          saveLayoutPrefs();
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
     }
   }
 
@@ -2530,6 +2684,52 @@
     const btnWalls = document.getElementById("spToggleWalls");
     const btnQuickLong = document.getElementById("spBtnQuickLong");
     const btnQuickShort = document.getElementById("spBtnQuickShort");
+    const selQuickLev = document.getElementById("spQuickLevSelect");
+    const selQuickMargin = document.getElementById("spQuickMarginSelect");
+
+    function saveQuickOrderPrefs() {
+      try {
+        localStorage.setItem("tm_sp_quick_order_v1", JSON.stringify({
+          lev: state.quickLeverage,
+          marginPct: state.quickMarginPct
+        }));
+      } catch (_) {}
+    }
+
+    function updateQuickOrderPreview() {
+      const prevEl = document.getElementById("spQuickOrderPreview");
+      if (!prevEl) return;
+      const eq = Number(state.accountEquity || 0);
+      const mPct = Number(state.quickMarginPct || 3);
+      const lev = Number(state.quickLeverage || 10);
+      if (eq > 0) {
+        const marginUsd = eq * (mPct / 100);
+        prevEl.textContent = `~${marginUsd.toFixed(1)}$ × ${lev}x`;
+      } else {
+        prevEl.textContent = `${mPct}% × ${lev}x`;
+      }
+    }
+
+    if (selQuickLev) {
+      selQuickLev.value = String(state.quickLeverage);
+      selQuickLev.addEventListener("change", () => {
+        state.quickLeverage = Math.max(1, Math.min(20, Number(selQuickLev.value) || 10));
+        saveQuickOrderPrefs();
+        updateQuickOrderPreview();
+        showPinToast(`⚙️ Đã đặt Đòn bẩy lệnh nhanh: ${state.quickLeverage}x (Vốn ${state.quickMarginPct}%).`);
+      });
+    }
+    if (selQuickMargin) {
+      selQuickMargin.value = String(state.quickMarginPct);
+      selQuickMargin.addEventListener("change", () => {
+        state.quickMarginPct = Math.max(1, Math.min(25, Number(selQuickMargin.value) || 3));
+        saveQuickOrderPrefs();
+        updateQuickOrderPreview();
+        showPinToast(`⚙️ Đã đặt Vốn ký quỹ lệnh nhanh: ${state.quickMarginPct}% NAV (Đòn bẩy ${state.quickLeverage}x).`);
+      });
+    }
+    updateQuickOrderPreview();
+    bindSplittersOnce();
 
     function handleQuickManualOrder(side) {
       const a = computeFullAnalysis();
@@ -2554,25 +2754,39 @@
       const plan = isLong ? a.longPlan : a.shortPlan;
       const sc = isLong ? a.longScore : a.shortScore;
       const pw = isLong ? a.bullPower : a.bearPower;
+      const effLev = a.assetKey === "TRADFI_ETF_3X" ? Math.min(state.quickLeverage, 3) : (a.assetKey === "TRADFI_1X" ? Math.min(state.quickLeverage, 5) : state.quickLeverage);
+      const effMarginPct = state.quickMarginPct;
+      const eq = Number(state.accountEquity || 0);
+      const estMargin = eq > 0 ? eq * (effMarginPct / 100) : 0;
+      const estNotional = estMargin * effLev;
+      const estRiskUsd = estNotional * (a.profile.slPct / 100);
+      const sizeLine = eq > 0
+        ? `• Ký quỹ: ${effMarginPct}% vốn (~${estMargin.toFixed(2)} USDT) × Đòn bẩy ${effLev}x → Tổng lệnh ~${estNotional.toFixed(1)} USDT\n• Lỗ ước tính nếu dính SL: ~-${estRiskUsd.toFixed(2)} USDT`
+        : `• Ký quỹ: ${effMarginPct}% vốn × Đòn bẩy ${effLev}x`;
+
       const ok = window.confirm(
         `XÁC NHẬN ĐẶT LỆNH ${isLong ? "🟢 MUA (LONG)" : "🔴 BÁN (SHORT)"} ${a.displaySymbol} NGAY TRÊN PC2?\n\n` +
         `• Giá hiện tại: ~${fmtPrice(a.price)} (${sc}/6 Mốc · ${pw}% Lực phe)\n` +
+        `${sizeLine}\n` +
         `• Cắt lỗ Hard SL (-${a.profile.slPct}%): ${fmtPrice(plan.sl)}\n` +
-        `• Mục tiêu TP1 (+${a.profile.tp1Pct}%): ${fmtPrice(plan.tp1)}\n` +
-        `• Vốn vào tự động theo Risk Parity PC2 (≤ 12% NAV) + Tam Tầng SL bảo vệ ngay lập tức!\n\n` +
-        `Bấm OK để vào lệnh ngay trên Binance qua PC2.`
+        `• Chốt lời TP1 sàn (+${a.profile.tp1Pct}%): ${fmtPrice(plan.tp1)}\n` +
+        `• 🛡️ TỰ ĐỘNG BẬT BẢO HỘ LỆNH TAY (SL + TP1 trên Binance + Tam Tầng SL, không tự đóng ngược AI)\n\n` +
+        `Bấm OK để khớp ngay trên Binance qua PC2.`
       );
       if (!ok) return;
-      state.lastAutoAckText = `⏳ Đang gửi lệnh ${side} ${extractBase(a.symbol)} sang PC2...`;
+      state.lastAutoAckText = `⏳ Đang gửi ${side} ${extractBase(a.symbol)} ${effLev}x (${effMarginPct}%) sang PC2...`;
       updateAutoStatusPill();
-      showPinToast(`⚡ Đã gửi lệnh ${isLong ? "MUA" : "BÁN"} ${a.displaySymbol} sang PC2 — chờ PC2 khớp & phát giọng "Order filled"!`);
+      showPinToast(`⚡ Đã gửi ${isLong ? "MUA" : "BÁN"} ${a.displaySymbol} (${effLev}x · ${effMarginPct}% vốn) sang PC2!`);
       window.sendBotCommand("signal_pro_entry", {
         symbol: a.symbol,
         direction: side,
         score: sc,
         power_pct: pw,
         sl_pct: a.profile.slPct,
-        tp_pct: a.profile.tp1Pct
+        tp_pct: a.profile.tp1Pct,
+        leverage: effLev,
+        margin_pct: effMarginPct,
+        manual_protect: true
       }, isLong ? btnQuickLong : btnQuickShort);
     }
 
@@ -2850,6 +3064,14 @@
       }
       if (ctx.autoAdoptEnabled !== undefined) state.autoAdoptEnabled = Boolean(ctx.autoAdoptEnabled);
       if (ctx.botRunning !== undefined) state.botRunning = Boolean(ctx.botRunning);
+      if (Number(ctx.equity) > 0) {
+        state.accountEquity = Number(ctx.equity);
+        const prevEl = document.getElementById("spQuickOrderPreview");
+        if (prevEl) {
+          const marginUsd = state.accountEquity * ((state.quickMarginPct || 3) / 100);
+          prevEl.textContent = `~${marginUsd.toFixed(1)}$ × ${state.quickLeverage || 10}x`;
+        }
+      }
       if (state.activeTab) renderWatchlistBar();
     }
   };

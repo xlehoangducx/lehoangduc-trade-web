@@ -320,6 +320,84 @@
       border-color: #fb7185 !important;
       background: linear-gradient(135deg, rgba(244, 63, 94, 0.38), rgba(136, 19, 55, 0.55)) !important;
     }
+
+    /* Thanh kéo co giãn biểu đồ kiểu Binance Futures V2.9 (sáng vàng khi rê chuột / đang kéo) */
+    .sp-cockpit-flex {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    @media (min-width: 1024px) {
+      .sp-cockpit-flex {
+        flex-direction: row;
+        align-items: stretch;
+        gap: 0;
+      }
+      #spLeftPane {
+        width: var(--sp-left-pct, 67%);
+        min-width: 420px;
+        flex: 0 0 auto;
+      }
+      #spRightPane {
+        flex: 1 1 0%;
+        min-width: 300px;
+      }
+    }
+    .sp-split-col {
+      display: none;
+      width: 10px;
+      cursor: col-resize;
+      position: relative;
+      flex-shrink: 0;
+      user-select: none;
+      touch-action: none;
+    }
+    @media (min-width: 1024px) {
+      .sp-split-col {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+    }
+    .sp-split-col::after {
+      content: "";
+      width: 2px;
+      height: 100%;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      transition: background 0.15s ease, width 0.15s ease, box-shadow 0.15s ease;
+    }
+    .sp-split-col:hover::after,
+    .sp-split-col.dragging::after {
+      width: 3px;
+      background: #f59e0b;
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.75);
+    }
+    .sp-split-row {
+      height: 10px;
+      width: 100%;
+      cursor: row-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      touch-action: none;
+      margin: -2px 0;
+    }
+    .sp-split-row::after {
+      content: "";
+      height: 2px;
+      width: 100%;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      transition: background 0.15s ease, height 0.15s ease, box-shadow 0.15s ease;
+    }
+    .sp-split-row:hover::after,
+    .sp-split-row.dragging::after {
+      height: 3px;
+      background: #f59e0b;
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.75);
+    }
   </style>
 </head>
 <body class="bg-[#07080d] text-gray-100 min-h-screen flex flex-col justify-between selection:bg-amber-400 selection:text-black overflow-x-hidden relative font-['Be_Vietnam_Pro',sans-serif]">
@@ -1797,31 +1875,55 @@
         <!-- THANH TỰ NHẬN BIẾT VỊ THẾ ĐANG MỞ CỦA CẶP ĐANG XEM (TỪ BOT PC2) -->
         <div id="spActivePositionBanner" class="hidden"></div>
 
-        <!-- TẦNG 2: BUỒNG LÁI CHÍNH 2 CỘT (67% BIỂU ĐỒ TRỰC TIẾP | 33% ĐỒNG HỒ LỰC + CỘT DÒNG TIỀN + THANG SỔ LỆNH BOOKMAP) -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+        <!-- TẦNG 2: BUỒNG LÁI CHÍNH 2 CỘT KÉO CO GIÃN ĐƯỢC KIỂU BINANCE FUTURES (TRÁI: BIỂU ĐỒ | PHẢI: ĐỒNG HỒ + DÒNG TIỀN + TƯỜNG) -->
+        <div id="spCockpitGrid" class="sp-cockpit-flex">
 
-          <!-- CỘT TRÁI (8/12 ≈ 67%): BIỂU ĐỒ NẾN TRỰC TIẾP 60FPS + BIỂU ĐỒ CỘT LỰC MUA/BÁN RÒNG & ĐƯỜNG CVD -->
-          <div class="lg:col-span-8 kenzo-card p-3.5 border-white/10 flex flex-col justify-start space-y-2">
-            <!-- Thanh Tiêu Đề Cặp + Giá + Phân Lớp + Khung Nến + Bật/Tắt Đường -->
+          <!-- CỘT TRÁI: BIỂU ĐỒ NẾN TRỰC TIẾP 60FPS + BIỂU ĐỒ CỘT LỰC MUA/BÁN RÒNG & ĐƯỜNG CVD -->
+          <div id="spLeftPane" class="kenzo-card p-3.5 border-white/10 flex flex-col justify-start space-y-2">
+            <!-- Thanh Tiêu Đề Cặp + Giá + Phân Lớp + Bộ Chỉnh Đòn Bẩy/Vốn + MUA/BÁN NGAY -->
             <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
-              <div class="flex flex-wrap items-center gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <span id="spCurrentSymbol" class="text-lg sm:text-xl font-black text-white mono-font">BTC/USDT</span>
                 <span id="spCurrentPrice" class="text-lg sm:text-xl font-black text-amber-400 mono-font">--</span>
                 <span id="spPriceChgBadge" class="px-2 py-0.5 rounded-lg text-[11px] font-black mono-font bg-white/10 text-gray-300">0.00%</span>
-                <span id="spAssetClassBadge" class="px-2.5 py-0.5 rounded-full text-[10px] font-black border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
-                <button id="spBtnQuickLong" type="button" title="Vào ngay lệnh MUA (LONG) trực tiếp qua PC2 theo Risk Parity + Tam Tầng SL bảo vệ"
-                  class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-emerald-500/30 active:scale-95">
-                  <span>🟢 MUA NGAY</span>
-                </button>
-                <button id="spBtnQuickShort" type="button" title="Vào ngay lệnh BÁN (SHORT) trực tiếp qua PC2 theo Risk Parity + Tam Tầng SL bảo vệ"
-                  class="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-rose-500/30 active:scale-95">
-                  <span>🔴 BÁN NGAY</span>
-                </button>
+                <span id="spAssetClassBadge" class="px-2 py-0.5 rounded-full text-[10px] font-black border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
                 <a id="spTopBinanceBtn" href="https://www.binance.com/vi/futures/BTCUSDT" target="_blank" rel="noopener noreferrer"
                   title="Mở ngay cặp này trên sàn Binance Futures"
                   class="px-2 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 text-[11px] font-bold transition inline-flex items-center gap-1">
                   <span>Binance ↗</span>
                 </a>
+              </div>
+
+              <!-- Cụm Đặt Lệnh Nhanh: Chỉnh Đòn Bẩy + % Vốn + 🟢 MUA NGAY + 🔴 BÁN NGAY (Kèm Bảo Hộ Lệnh Tay 100%) -->
+              <div class="flex flex-wrap items-center gap-1.5 bg-black/45 px-2 py-1 rounded-xl border border-white/10">
+                <span class="text-[10px] font-bold text-gray-400">Đòn bẩy:</span>
+                <select id="spQuickLevSelect" title="Chọn đòn bẩy cho lệnh MUA NGAY / BÁN NGAY & Tự Vào Lệnh PC2"
+                  class="bg-black/80 border border-amber-400/40 rounded-md px-1.5 py-0.5 text-[11px] font-black text-amber-300 mono-font">
+                  <option value="3">3x</option>
+                  <option value="5">5x</option>
+                  <option value="10" selected>10x</option>
+                  <option value="15">15x</option>
+                  <option value="20">20x</option>
+                </select>
+                <span class="text-[10px] font-bold text-gray-400">Vốn:</span>
+                <select id="spQuickMarginSelect" title="Chọn % Vốn ký quỹ mỗi lệnh (VD: 3% x 416$ ≈ 12.5 USDT)"
+                  class="bg-black/80 border border-cyan-400/40 rounded-md px-1.5 py-0.5 text-[11px] font-black text-cyan-300 mono-font">
+                  <option value="1">1%</option>
+                  <option value="2">2%</option>
+                  <option value="3" selected>3%</option>
+                  <option value="5">5%</option>
+                  <option value="8">8%</option>
+                  <option value="10">10%</option>
+                </select>
+                <span id="spQuickOrderPreview" class="text-[10px] text-gray-300 mono-font hidden sm:inline">~12.5$ · 10x</span>
+                <button id="spBtnQuickLong" type="button" title="Vào ngay lệnh MUA (LONG) đúng Đòn bẩy & % Vốn anh chọn + tự bật Bảo Hộ Lệnh Tay (SL + TP1)"
+                  class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-emerald-500/30 active:scale-95">
+                  <span>🟢 MUA NGAY</span>
+                </button>
+                <button id="spBtnQuickShort" type="button" title="Vào ngay lệnh BÁN (SHORT) đúng Đòn bẩy & % Vốn anh chọn + tự bật Bảo Hộ Lệnh Tay (SL + TP1)"
+                  class="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-rose-500/30 active:scale-95">
+                  <span>🔴 BÁN NGAY</span>
+                </button>
               </div>
 
               <div class="flex flex-wrap items-center gap-1.5">
@@ -1834,6 +1936,7 @@
                 <button id="spToggleEma" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-sky-400/40 bg-sky-400/15 text-sky-300">EMA ✓</button>
                 <button id="spToggleWalls" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-emerald-400/40 bg-emerald-400/15 text-emerald-300">Tường ✓</button>
                 <button id="spBtnFitLatest" title="Cuộn về nến mới nhất đang nhảy" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/[0.06] hover:bg-white/15 text-white">⏩ Mới nhất</button>
+                <button id="spBtnResetLayout" title="Đặt lại kích thước khung biểu đồ về mặc định (hoặc bấm đúp vào thanh kéo màu vàng)" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-gray-300">↺ Khung</button>
               </div>
             </div>
 
@@ -1846,6 +1949,9 @@
             <div class="relative rounded-xl overflow-hidden border border-white/10 bg-[#090d16]">
               <div id="spMainChart" class="w-full" style="height: 335px;"></div>
             </div>
+
+            <!-- Thanh Kéo Co Giãn Chiều Cao Giữa Biểu Đồ Nến (Trên) & Biểu Đồ CVD (Dưới) Kiểu Binance -->
+            <div id="spChartRowSplitter" class="sp-split-row" title="Kéo lên / xuống để phóng to hoặc thu nhỏ Biểu đồ Nến & Biểu đồ CVD (bấm đúp để đặt lại)"></div>
 
             <!-- Chú thích Biểu Đồ 2 -->
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1">
@@ -1864,14 +1970,20 @@
               <div id="spCvdChart" class="w-full" style="height: 125px;"></div>
             </div>
 
+            <!-- Thanh Kéo Co Giãn Mép Dưới Biểu Đồ CVD -->
+            <div id="spChartBottomSplitter" class="sp-split-row" title="Kéo lên / xuống để giãn chiều cao Biểu đồ CVD (bấm đúp để đặt lại)"></div>
+
             <!-- Ghi chú phân lớp tài sản gọn 1 dòng -->
             <div id="spAssetClassNote" class="text-[11px] text-gray-400 bg-white/[0.02] border border-white/5 px-3 py-1.5 rounded-lg">
               Hệ thống tự động áp dụng Mốc Vàng chuẩn theo đúng phân lớp tài sản.
             </div>
           </div>
 
-          <!-- CỘT PHẢI (4/12 ≈ 33%): ĐỒNG HỒ KIM 2 PHE + 4 CỘT DÒNG TIỀN TRỰC QUAN + THANG SỔ LỆNH BOOKMAP 5 CẤP -->
-          <div class="lg:col-span-4 flex flex-col gap-2.5">
+          <!-- THANH KÉO CO GIÃN DỌC KIỂU BINANCE GIỮA CỘT BIỂU ĐỒ (TRÁI) VÀ CỘT ĐỒNG HỒ / SỔ LỆNH (PHẢI) -->
+          <div id="spColSplitter" class="sp-split-col" title="Kéo trái / phải để nới rộng Biểu đồ hoặc Cột Đồng Hồ & Tường Sổ Lệnh (bấm đúp để đặt lại)"></div>
+
+          <!-- CỘT PHẢI: ĐỒNG HỒ KIM 2 PHE + 4 CỘT DÒNG TIỀN TRỰC QUAN + THANG SỔ LỆNH BOOKMAP 5 CẤP -->
+          <div id="spRightPane" class="flex flex-col gap-2.5">
 
             <!-- KHỐI A: ĐỒNG HỒ KIM SỨC MẠNH 2 PHE (SPEEDOMETER GAUGE) + ĐIỂM MUA / BÁN -->
             <div class="kenzo-card p-3 border-white/10 space-y-2">
@@ -2091,8 +2203,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261207_pro_vi_v2_8"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261207_pro_vi_v2_5"></script>
+  <script src="js/signal_pro_terminal.js?v=20261207_pro_vi_v2_9"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261207_pro_vi_v2_9"></script>
   <script>
     lucide.createIcons();
   </script>
