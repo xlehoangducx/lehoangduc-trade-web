@@ -204,6 +204,8 @@
     lastPriceLineKey: "",
     loadSeq: 0,
     abortCtrl: null,
+    isLoadingSymbol: false,
+    loadedSymbol: "",
 
     btc: { price: 0, chg1m: 0, chg15m: 0, klines1m: [] },
     watchScores: new Map(),
@@ -440,6 +442,7 @@
 
   // ====== 5. BỘ MÁY CHẤM ĐIỂM CHUYÊN SÂU 2 PHE ĐỘC LẬP (LONG vs SHORT) ======
   function computeFullAnalysis() {
+    if (state.isLoadingSymbol || state.loadedSymbol !== state.symbol) return null;
     const k1m = state.klines1m;
     const k15m = state.klines15m;
     const assetKey = classifyAsset(state.symbol);
@@ -789,7 +792,12 @@
     }
     try {
       const savedLog = JSON.parse(localStorage.getItem("tm_sp_verify_log_v2") || "[]");
-      if (Array.isArray(savedLog)) state.verificationLog = savedLog.slice(0, 60);
+      // Tự lọc bỏ bản ghi lỗi giá chéo bất thường (> 45% nhảy trong 1 lần) nếu có từ bản cũ
+      if (Array.isArray(savedLog)) {
+        state.verificationLog = savedLog
+          .filter(r => r && Math.abs(Number(r.pnlPct || 0)) < 45 && Number(r.entryPrice) > 0)
+          .slice(0, 60);
+      }
     } catch (_) {
       state.verificationLog = [];
     }
@@ -999,14 +1007,14 @@
       const o = outMap[r.outcome] || outMap.TRACKING;
       return `
         <tr class="hover:bg-white/[0.02]">
-          <td class="mono-font text-[11px] text-gray-300">${r.timeStr}</td>
-          <td><span class="px-1.5 py-0.5 rounded text-[9px] font-black ${r.source === "PC2 24/7" ? "bg-cyan-500/20 text-cyan-300" : "bg-purple-500/20 text-purple-300"}">${r.source}</span></td>
-          <td>
+          <td class="mono-font text-[11px] text-gray-300 whitespace-nowrap">${r.timeStr}</td>
+          <td class="whitespace-nowrap"><span class="px-1.5 py-0.5 rounded text-[9px] font-black whitespace-nowrap ${r.source === "PC2 24/7" ? "bg-cyan-500/20 text-cyan-300" : "bg-purple-500/20 text-purple-300"}">${r.source}</span></td>
+          <td class="whitespace-nowrap">
             <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${r.symbol}')" class="font-black text-white hover:text-amber-300 mono-font">${r.displaySymbol}</button>
             <span class="ml-1 text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-gray-300">${r.assetBadge}</span>
           </td>
-          <td>
-            <span class="px-2 py-0.5 rounded text-[10px] font-black mono-font ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">
+          <td class="whitespace-nowrap">
+            <span class="px-2 py-0.5 rounded text-[10px] font-black mono-font whitespace-nowrap ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">
               ${isLong ? "MUA" : "BÁN"} ${r.score}/6 · ${r.powerPct}%${r.isManual ? " (Tay)" : ""}
             </span>
           </td>
@@ -1856,9 +1864,11 @@
     if (!el) return;
 
     const topBids = state.orderbook.bids
+      .filter(x => x[0] <= a.price * 1.001)
       .map(x => ({ price: x[0], usd: x[0] * x[1], dist: ((x[0] - a.price) / Math.max(a.price, 1e-12)) * 100 }))
       .sort((x, y) => y.usd - x.usd).slice(0, 5);
     const topAsks = state.orderbook.asks
+      .filter(x => x[0] >= a.price * 0.999)
       .map(x => ({ price: x[0], usd: x[0] * x[1], dist: ((x[0] - a.price) / Math.max(a.price, 1e-12)) * 100 }))
       .sort((x, y) => y.usd - x.usd).slice(0, 5);
     const maxUsd = Math.max(1, ...topBids.map(x => x.usd), ...topAsks.map(x => x.usd));
@@ -2200,6 +2210,12 @@
     const sig = ctrl ? ctrl.signal : undefined;
 
     state.symbol = clean;
+    state.isLoadingSymbol = true;
+    state.loadedSymbol = "";
+    state.klines1m = [];
+    state.klines5m = [];
+    state.klines15m = [];
+    state.klines1h = [];
     state.unsupportedSymbol = false;
     state.trades60s = [];
     state.cvdSeries1m = new Map();
@@ -2237,11 +2253,14 @@
         fetchDeribitOptions(clean, mySeq, sig)
       ]);
       if (mySeq !== state.loadSeq) return;
+      state.loadedSymbol = clean;
+      state.isLoadingSymbol = false;
       connectMainWs(clean, mySeq);
       renderUI(true);
       renderVerificationLog();
     } catch (err) {
       if (mySeq !== state.loadSeq || (err && err.name === "AbortError")) return;
+      state.isLoadingSymbol = false;
       state.unsupportedSymbol = true;
       state.streamStatus = `⚠️ Không có luồng Binance cho ${formatDisplayPair(clean)}`;
       renderUI(false);

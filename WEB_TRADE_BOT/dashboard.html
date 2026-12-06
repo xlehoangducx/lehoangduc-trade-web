@@ -1737,15 +1737,15 @@
 
           <!-- 2 Hàng Tách Biệt: TOP 1..4 BOT PC2 & DANH SÁCH MÃ ANH ĐÃ GHIM (CÓ NÚT BỎ GHIM) -->
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-2 pt-1.5 border-t border-white/10">
-            <div class="flex items-center gap-2 overflow-x-auto pb-0.5">
+            <div class="flex flex-wrap items-center gap-1.5 pb-0.5">
               <span class="text-[10px] font-black text-cyan-300 uppercase shrink-0">📡 TOP BOT PC2:</span>
-              <div id="spWatchlistBar" class="flex items-center gap-1.5">
+              <div id="spWatchlistBar" class="flex flex-wrap items-center gap-1.5">
                 <!-- TOP 1..4 từ Radar PC2 -->
               </div>
             </div>
-            <div class="flex items-center gap-2 overflow-x-auto pb-0.5 lg:border-l lg:border-white/10 lg:pl-3">
+            <div class="flex flex-wrap items-center gap-1.5 pb-0.5 lg:border-l lg:border-white/10 lg:pl-3">
               <span class="text-[10px] font-black text-amber-300 uppercase shrink-0">📌 MÃ ANH ĐÃ GHIM:</span>
-              <div id="spPinnedBar" class="flex items-center gap-1.5">
+              <div id="spPinnedBar" class="flex flex-wrap items-center gap-1.5">
                 <!-- Danh sách mã đã ghim riêng có nút bỏ ghim -->
               </div>
             </div>
@@ -1880,9 +1880,9 @@
 
             <!-- KHỐI C: BẢN ĐỒ TƯỜNG MUA VS TƯỜNG BÁN TÁCH BIỆT 2 CỘT KIỂU CHUYÊN GIA LONG/SHORT -->
             <div id="spOrderbookLadderBox" class="kenzo-card p-3.5 border-white/10 flex-1 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-black text-white uppercase">🧱 TƯỜNG MUA VS TƯỜNG BÁN (TÁCH 2 PHE)</span>
-                <span id="spSpreadPill" class="text-[10px] mono-font text-gray-400">Spread: --</span>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-black text-white uppercase whitespace-nowrap">🧱 TƯỜNG MUA · TƯỜNG BÁN</span>
+                <span id="spSpreadPill" class="text-[10px] mono-font text-gray-400 whitespace-nowrap">Spread: --</span>
               </div>
               <div id="spOrderbookLadder" class="text-[11px] text-gray-400">Đang kết nối sổ lệnh L20...</div>
             </div>
@@ -2040,8 +2040,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261206_pro_vi_v2_3"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261206_pro_vi_v2_3"></script>
+  <script src="js/signal_pro_terminal.js?v=20261206_pro_vi_v2_3_1"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261206_pro_vi_v2_3_1"></script>
   <script>
     lucide.createIcons();
   </script>
