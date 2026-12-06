@@ -164,15 +164,22 @@
     timeframe: "1m",
     soundEnabled: true,
     autoWatchEnabled: true,
+    autoEnterEnabled: false,
+    minScoreThreshold: 5,
+    minPowerThreshold: 70,
+    logFilter: "ALL",
     showVwap: true,
     showEma: true,
     showWalls: true,
     pinnedSymbols: [],
     radarCandidates: [],
     openPositions: [],
+    prevOpenPosKeys: new Set(),
+    pc2Audit: null,
     autoAdoptEnabled: false,
     botRunning: false,
     verificationLog: [],
+    lastAutoEnterTs: new Map(),
     lastKlineMsgTs: 0,
     lastLiveResyncTs: 0,
 
@@ -358,26 +365,75 @@
     return ((c.close - c.open) / Math.max(c.high - c.low, 1e-12)) * (c.quoteVol || c.volume * c.close);
   }
 
-  function playSignalBell(side) {
+  // ====== ÂM THANH CHUYÊN NGHIỆP (2 LOẠI KHÁC BIỆT HOÀN TOÀN) ======
+  // 1. Âm thanh Tín Hiệu Radar (Crystal Sonar Ping kiểu Bloomberg Terminal — thanh, sắc, sang)
+  function playSignalAlertSound(side) {
     if (!state.soundEnabled) return;
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
-      const notes = side === "LONG" ? [659.25, 880, 1046.5] : [587.33, 440, 349.23];
-      notes.forEach((freq, i) => {
+      const now = ctx.currentTime;
+      const freqs = side === "LONG" ? [880, 1318.51] : [739.99, 554.37];
+      freqs.forEach((f, idx) => {
         const osc = ctx.createOscillator();
+        const harmonic = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.value = freq;
-        const start = ctx.currentTime + i * 0.11;
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.exponentialRampToValueAtTime(0.14, start + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+        osc.type = "triangle";
+        harmonic.type = "sine";
+        osc.frequency.setValueAtTime(f, now + idx * 0.14);
+        harmonic.frequency.setValueAtTime(f * 2, now + idx * 0.14);
+        const t0 = now + idx * 0.14;
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(0.16, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.42);
         osc.connect(gain);
+        harmonic.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(start);
-        osc.stop(start + 0.3);
+        osc.start(t0);
+        harmonic.start(t0);
+        osc.stop(t0 + 0.45);
+        harmonic.stop(t0 + 0.45);
+      });
+    } catch (_) {}
+  }
+
+  // 2. Âm thanh Khớp Lệnh Order Fill (Kiểu TradingView / Binance / Prop Desk: Mechanical Click + Warm Ka-Ching Chord)
+  function playOrderFillSound() {
+    if (!state.soundEnabled) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      // Nhịp 1: Tiếng "Click" khớp lệnh giòn (short percussive pop)
+      const popOsc = ctx.createOscillator();
+      const popGain = ctx.createGain();
+      popOsc.type = "sine";
+      popOsc.frequency.setValueAtTime(1400, now);
+      popOsc.frequency.exponentialRampToValueAtTime(420, now + 0.045);
+      popGain.gain.setValueAtTime(0.22, now);
+      popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+      popOsc.connect(popGain);
+      popGain.connect(ctx.destination);
+      popOsc.start(now);
+      popOsc.stop(now + 0.06);
+
+      // Nhịp 2: Hợp âm xác nhận khớp lệnh ấm & sáng (C5 -> E5 -> G5 -> C6 arpeggio chord)
+      const chord = [523.25, 659.25, 783.99, 1046.5];
+      chord.forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        const t0 = now + 0.055 + i * 0.055;
+        osc.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.14, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.48);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.50);
       });
     } catch (_) {}
   }
@@ -689,11 +745,21 @@
       tp1: price * (1 - profile.tp1Pct / 100)
     };
 
+    // Luôn tự ghi log kiểm chứng từ >= 4/6 & >= 60% lực phe (không dính Twin-Wick) để đo xác suất từng bậc!
     if (!isTwinWick) {
-      if (longScore === 6 && shortScore <= 3) {
-        triggerAlertIfNeeded(cleanTarget, "LONG", { price, assetBadge: profile.shortBadge, score: longScore, plan: longPlan, profile });
-      } else if (shortScore === 6 && longScore <= 3) {
-        triggerAlertIfNeeded(cleanTarget, "SHORT", { price, assetBadge: profile.shortBadge, score: shortScore, plan: shortPlan, profile });
+      if (longScore >= 4 && bullPower >= 60 && longScore > shortScore) {
+        recordVerificationSignal(cleanTarget, "LONG", { price, assetBadge: profile.shortBadge, score: longScore, powerPct: bullPower, plan: longPlan, profile }, false);
+      } else if (shortScore >= 4 && bearPower >= 60 && shortScore > longScore) {
+        recordVerificationSignal(cleanTarget, "SHORT", { price, assetBadge: profile.shortBadge, score: shortScore, powerPct: bearPower, plan: shortPlan, profile }, false);
+      }
+
+      // Kiểm tra chạm ĐÚNG NGƯỠNG TÙY CHỈNH của anh (minScoreThreshold & minPowerThreshold) -> Báo chuông Radar + Auto-Entry nếu bật!
+      const needS = state.minScoreThreshold;
+      const needP = state.minPowerThreshold;
+      if (longScore >= needS && bullPower >= needP && shortScore <= 3) {
+        triggerAlertAndAutoEntry(cleanTarget, "LONG", { price, assetBadge: profile.shortBadge, score: longScore, powerPct: bullPower, profile, hasRedTrap: redTraps.length > 0 });
+      } else if (shortScore >= needS && bearPower >= needP && longScore <= 3) {
+        triggerAlertAndAutoEntry(cleanTarget, "SHORT", { price, assetBadge: profile.shortBadge, score: shortScore, powerPct: bearPower, profile, hasRedTrap: redTraps.length > 0 });
       }
     }
 
@@ -723,10 +789,26 @@
     }
     try {
       const savedLog = JSON.parse(localStorage.getItem("tm_sp_verify_log_v2") || "[]");
-      if (Array.isArray(savedLog)) state.verificationLog = savedLog.slice(0, 50);
+      if (Array.isArray(savedLog)) state.verificationLog = savedLog.slice(0, 60);
     } catch (_) {
       state.verificationLog = [];
     }
+    try {
+      const savedCfg = JSON.parse(localStorage.getItem("tm_sp_threshold_cfg_v2") || "null");
+      if (savedCfg && typeof savedCfg === "object") {
+        if ([4, 5, 6].includes(Number(savedCfg.minScore))) state.minScoreThreshold = Number(savedCfg.minScore);
+        if ([60, 65, 70, 75, 80].includes(Number(savedCfg.minPower))) state.minPowerThreshold = Number(savedCfg.minPower);
+      }
+    } catch (_) {}
+  }
+
+  function saveThresholdPrefs() {
+    try {
+      localStorage.setItem("tm_sp_threshold_cfg_v2", JSON.stringify({
+        minScore: state.minScoreThreshold,
+        minPower: state.minPowerThreshold
+      }));
+    } catch (_) {}
   }
 
   function savePinnedSymbols() {
@@ -763,8 +845,10 @@
       symbol: pair,
       displaySymbol: formatDisplayPair(pair),
       assetBadge: meta.assetBadge || "ALTCOIN",
+      source: "Trình duyệt",
       side,
-      score: meta.score || 6,
+      score: meta.score || 5,
+      powerPct: Math.round(meta.powerPct || 65),
       isManual,
       entryPrice: meta.price,
       lastPrice: meta.price,
@@ -811,46 +895,126 @@
   function renderVerificationLog() {
     const tbody = document.getElementById("spVerificationLogBody");
     const badge = document.getElementById("spLogSummaryBadge");
+    const matrixEl = document.getElementById("spProbMatrixGrid");
     if (!tbody) return;
-    const list = state.verificationLog;
-    const wins = list.filter(r => r.outcome === "TP1" || r.outcome === "BE" || r.outcome === "SCALP").length;
-    const losses = list.filter(r => r.outcome === "SL").length;
+
+    // 1. Gộp danh sách tín hiệu từ PC2 24/7 + Trình duyệt (ưu tiên PC2 24/7 vì chạy liên tục)
+    const pc2Recent = (state.pc2Audit && Array.isArray(state.pc2Audit.recent))
+      ? state.pc2Audit.recent.map(r => ({
+          id: r.id,
+          ts: Number(r.ts || 0) * 1000,
+          timeStr: r.time_str || "--",
+          symbol: normalizePair(r.symbol),
+          displaySymbol: formatDisplayPair(r.symbol),
+          assetBadge: r.asset_badge || "ALTCOIN",
+          source: "PC2 24/7",
+          side: r.side || "LONG",
+          score: Number(r.score || 4),
+          powerPct: Number(r.power_pct || 60),
+          entryPrice: Number(r.entry_price || 0),
+          lastPrice: Number(r.last_price || r.entry_price || 0),
+          pnlPct: Number(r.pnl_pct || 0),
+          mfePct: Number(r.mfe_pct || 0),
+          maePct: Number(r.mae_pct || 0),
+          outcome: r.outcome || "TRACKING",
+          isManual: false
+        }))
+      : [];
+
+    const webRecent = (state.verificationLog || []).map(r => ({ ...r, source: r.source || "Trình duyệt", powerPct: Number(r.powerPct || 65) }));
+    const combined = [...pc2Recent, ...webRecent].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+    // 2. Render Ma Trận Xác Suất Theo Từng Ngưỡng (PC2 24/7 hoặc tính trực tiếp trên danh sách gộp)
+    if (matrixEl) {
+      let matrix = (state.pc2Audit && Array.isArray(state.pc2Audit.matrix) && state.pc2Audit.total_logged > 0)
+        ? state.pc2Audit.matrix
+        : null;
+      if (!matrix) {
+        const specs = [
+          ["4/6 · ≥60%", r => r.score === 4 && r.powerPct >= 60],
+          ["5/6 · ≥60%", r => r.score === 5 && r.powerPct >= 60],
+          ["5/6 · ≥65%", r => r.score === 5 && r.powerPct >= 65],
+          ["5/6 · ≥70%", r => r.score === 5 && r.powerPct >= 70],
+          ["6/6 · ≥65%", r => r.score >= 6 && r.powerPct >= 65],
+          ["6/6 · ≥70%", r => r.score >= 6 && r.powerPct >= 70]
+        ];
+        matrix = specs.map(([label, pred]) => {
+          const rows = combined.filter(pred);
+          const n = rows.length;
+          const scalpPlus = rows.filter(r => ["SCALP", "BE", "TP1"].includes(r.outcome)).length;
+          const slN = rows.filter(r => r.outcome === "SL").length;
+          const decided = scalpPlus + slN;
+          const winRate = decided > 0 ? Math.round((scalpPlus / decided) * 1000) / 10 : 0;
+          const avgMfe = n > 0 ? Math.round((rows.reduce((s, r) => s + (r.mfePct || 0), 0) / n) * 100) / 100 : 0;
+          return { label, total: n, scalp_plus: scalpPlus, sl: slN, win_rate: winRate, avg_mfe: avgMfe };
+        });
+      }
+
+      matrixEl.innerHTML = matrix.map(m => {
+        const hi = m.win_rate >= 70 && m.total >= 3;
+        return `
+          <div class="p-2.5 rounded-xl border ${hi ? "border-emerald-400/50 bg-emerald-500/[0.08]" : "border-white/10 bg-black/40"} text-center space-y-0.5">
+            <div class="text-[11px] font-black text-amber-300 mono-font">${m.label}</div>
+            <div class="text-base font-black mono-font ${m.total > 0 ? (m.win_rate >= 65 ? "text-emerald-400" : (m.win_rate >= 50 ? "text-amber-300" : "text-rose-400")) : "text-gray-500"}">
+              ${m.total > 0 ? `${m.win_rate}%` : "--"}
+            </div>
+            <div class="text-[10px] text-gray-300 mono-font">Mẫu: <strong>${m.total}</strong> · Thắng: <strong class="text-emerald-400">${m.scalp_plus}</strong> · SL: <strong class="text-rose-400">${m.sl}</strong></div>
+            <div class="text-[9px] text-cyan-300 mono-font">Đỉnh lãi TB: +${Number(m.avg_mfe || 0).toFixed(2)}%</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // Lọc hiển thị theo nút Tất cả | >=5/6 | 6/6
+    const filtered = combined.filter(r => {
+      if (state.logFilter === "5") return r.score >= 5;
+      if (state.logFilter === "6") return r.score >= 6;
+      return true;
+    });
+
+    const wins = filtered.filter(r => ["TP1", "BE", "SCALP"].includes(r.outcome)).length;
+    const losses = filtered.filter(r => r.outcome === "SL").length;
     const decided = wins + losses;
     if (badge) {
+      const pc2Count = Number(state.pc2Audit?.total_logged || 0);
       const wr = decided > 0 ? ` · Đúng ${wins}/${decided} (${Math.round((wins / decided) * 100)}%)` : "";
-      badge.textContent = `${list.length} tín hiệu${wr}`;
+      badge.textContent = `PC2: ${pc2Count} mẫu · Web: ${webRecent.length}${wr}`;
     }
-    if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-5 text-gray-500 text-xs">Chưa có tín hiệu 6/6 nào được ghi nhận. Hệ thống sẽ tự ghi lại ngay khi có cặp chạm 6/6 (hoặc anh bấm "+ Ghi Mẫu Hiện Tại" để thử).</td></tr>`;
+
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-gray-500 text-xs">Hệ thống đang tự ghi các tín hiệu ≥ 4/6 &amp; ≥ 58% trên PC2 24/7 và trình duyệt. Bấm "+ Ghi Mẫu Hiện Tại" nếu muốn ghi thử ngay!</td></tr>`;
       return;
     }
-    tbody.innerHTML = list.slice(0, 25).map(r => {
+
+    tbody.innerHTML = filtered.slice(0, 30).map(r => {
       const isLong = r.side === "LONG";
       const outMap = {
-        TP1: { txt: "🎯 CHẠM TP1 (THẮNG LỚN)", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-400/40" },
-        BE: { txt: "🛡️ ĐẠT HÒA VỐN (+0.85%)", cls: "bg-amber-500/20 text-amber-300 border-amber-400/40" },
-        SCALP: { txt: "⚡ ĐẠT CHỐT NHANH", cls: "bg-cyan-500/20 text-cyan-300 border-cyan-400/40" },
-        SL: { txt: "❌ CHẠM CẮT LỖ", cls: "bg-rose-500/20 text-rose-300 border-rose-400/40" },
-        TRACKING: { txt: "⏳ ĐANG THEO DÕI", cls: "bg-white/10 text-gray-300 border-white/15" }
+        TP1: { txt: "🎯 CHẠM TP1", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-400/40" },
+        BE: { txt: "🛡️ HÒA VỐN +0.85%", cls: "bg-amber-500/20 text-amber-300 border-amber-400/40" },
+        SCALP: { txt: "⚡ CHỐT NHANH", cls: "bg-cyan-500/20 text-cyan-300 border-cyan-400/40" },
+        SL: { txt: "❌ CẮT LỖ", cls: "bg-rose-500/20 text-rose-300 border-rose-400/40" },
+        EXPIRED: { txt: "⏱ HẾT 60 PHÚT", cls: "bg-white/5 text-gray-400 border-white/10" },
+        TRACKING: { txt: "⏳ ĐANG CHẤM", cls: "bg-white/10 text-gray-200 border-white/15" }
       };
       const o = outMap[r.outcome] || outMap.TRACKING;
       return `
         <tr class="hover:bg-white/[0.02]">
           <td class="mono-font text-[11px] text-gray-300">${r.timeStr}</td>
+          <td><span class="px-1.5 py-0.5 rounded text-[9px] font-black ${r.source === "PC2 24/7" ? "bg-cyan-500/20 text-cyan-300" : "bg-purple-500/20 text-purple-300"}">${r.source}</span></td>
           <td>
             <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${r.symbol}')" class="font-black text-white hover:text-amber-300 mono-font">${r.displaySymbol}</button>
             <span class="ml-1 text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-gray-300">${r.assetBadge}</span>
           </td>
           <td>
-            <span class="px-2 py-0.5 rounded text-[10px] font-black ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">
-              ${isLong ? "MUA" : "BÁN"} ${r.score}/6${r.isManual ? " (Thủ công)" : ""}
+            <span class="px-2 py-0.5 rounded text-[10px] font-black mono-font ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">
+              ${isLong ? "MUA" : "BÁN"} ${r.score}/6 · ${r.powerPct}%${r.isManual ? " (Tay)" : ""}
             </span>
           </td>
           <td class="mono-font text-gray-200">${fmtPrice(r.entryPrice)}</td>
           <td class="mono-font text-white font-bold">${fmtPrice(r.lastPrice)}</td>
           <td class="mono-font text-[11px]">
             <span class="${r.pnlPct >= 0 ? "text-emerald-400" : "text-rose-400"} font-bold">${r.pnlPct >= 0 ? "+" : ""}${r.pnlPct.toFixed(2)}%</span>
-            <span class="text-gray-500 ml-1">(Đỉnh +${r.mfePct.toFixed(2)}% · Đáy ${r.maePct.toFixed(2)}%)</span>
+            <span class="text-gray-500 ml-1">(+${r.mfePct.toFixed(2)}% / ${r.maePct.toFixed(2)}%)</span>
           </td>
           <td><span class="px-2 py-0.5 rounded-full text-[10px] font-black border ${o.cls}">${o.txt}</span></td>
         </tr>
@@ -858,14 +1022,34 @@
     }).join("");
   }
 
-  function triggerAlertIfNeeded(pair, side, meta) {
-    // Luôn ghi Nhật ký kiểm chứng khi đạt 6/6 thật!
-    if (meta) recordVerificationSignal(pair, side, meta, false);
+  function triggerAlertAndAutoEntry(pair, side, meta) {
     const key = `${pair}:${side}`;
     const now = Date.now();
-    if (now - (state.lastAlertTs.get(key) || 0) < 45000) return;
-    state.lastAlertTs.set(key, now);
-    playSignalBell(side);
+    // 1. Âm thanh Tín Hiệu Radar (giãn cách 45s/cặp/chiều)
+    if (now - (state.lastAlertTs.get(key) || 0) >= 45000) {
+      state.lastAlertTs.set(key, now);
+      playSignalAlertSound(side);
+    }
+
+    // 2. Tự Động Gửi Lệnh Sang PC2 (CHỈ khi anh chủ động bật công tắc Auto-Enter + sạch bẫy + chưa có vị thế mở!)
+    if (!state.autoEnterEnabled || !meta || meta.hasRedTrap) return;
+    if (!state.botRunning) return;
+    const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === pair);
+    if (alreadyOpen) return;
+    if (now - (state.lastAutoEnterTs.get(key) || 0) < 180000) return; // Giãn cách 3 phút chống bắn lặp
+    if (typeof window.sendBotCommand !== "function") return;
+
+    state.lastAutoEnterTs.set(key, now);
+    playOrderFillSound();
+    showPinToast(`🤖 Đang gửi lệnh tự động ${side} ${formatDisplayPair(pair)} (${meta.score}/6 · ${meta.powerPct}%) sang PC2...`);
+    window.sendBotCommand("signal_pro_entry", {
+      symbol: pair,
+      direction: side,
+      score: meta.score,
+      power_pct: meta.powerPct,
+      sl_pct: meta.profile?.slPct || 2.0,
+      tp_pct: meta.profile?.tp1Pct || 2.0
+    });
   }
 
   // ====== 6. TẢI DỮ LIỆU CÔNG KHAI TRÊN TRÌNH DUYỆT (0% TẢI PC2 · CÓ ABORT & SEQ GUARD CHỐNG GHI ĐÈ KHI ĐỔI MÃ NHANH) ======
@@ -1250,10 +1434,20 @@
         // Cập nhật kết quả Nhật ký kiểm chứng cho mã này
         updateVerificationOutcomesForSymbol(pair, last.close);
 
-        // Nếu mã chạy ngầm đạt 6/6 sạch -> kêu chuông & ghi nhật ký luôn!
+        // Ước lượng % Lực Phe cho mã quét ngầm
+        const estBull = Math.max(5, Math.min(95, Math.round(50 + (lPts - sPts) * 8 + (last.close > last.open ? 6 : -6))));
+        const estBear = 100 - estBull;
         if (!isTwinWick) {
-          if (lPts === 6 && sPts <= 3) triggerAlertIfNeeded(pair, "LONG", { price: last.close, assetBadge: prof.shortBadge, score: 6, profile: prof });
-          else if (sPts === 6 && lPts <= 3) triggerAlertIfNeeded(pair, "SHORT", { price: last.close, assetBadge: prof.shortBadge, score: 6, profile: prof });
+          if (lPts >= 4 && estBull >= 60 && lPts > sPts) {
+            recordVerificationSignal(pair, "LONG", { price: last.close, assetBadge: prof.shortBadge, score: lPts, powerPct: estBull, profile: prof }, false);
+          } else if (sPts >= 4 && estBear >= 60 && sPts > lPts) {
+            recordVerificationSignal(pair, "SHORT", { price: last.close, assetBadge: prof.shortBadge, score: sPts, powerPct: estBear, profile: prof }, false);
+          }
+          if (lPts >= state.minScoreThreshold && estBull >= state.minPowerThreshold && sPts <= 3) {
+            triggerAlertAndAutoEntry(pair, "LONG", { price: last.close, assetBadge: prof.shortBadge, score: lPts, powerPct: estBull, profile: prof, hasRedTrap: false });
+          } else if (sPts >= state.minScoreThreshold && estBear >= state.minPowerThreshold && lPts <= 3) {
+            triggerAlertAndAutoEntry(pair, "SHORT", { price: last.close, assetBadge: prof.shortBadge, score: sPts, powerPct: estBear, profile: prof, hasRedTrap: false });
+          }
         }
       } catch (_) {}
     }
@@ -2097,13 +2291,74 @@
     const btnPin = document.getElementById("spBtnPinWatch");
     const btnSound = document.getElementById("spBtnSoundToggle");
     const btnTestBell = document.getElementById("spBtnTestBell");
+    const btnTestFill = document.getElementById("spBtnTestFill");
+    const selMinScore = document.getElementById("spMinScoreSelect");
+    const selMinPower = document.getElementById("spMinPowerSelect");
     const chkAutoWatch = document.getElementById("spAutoWatchToggle");
+    const chkAutoEnter = document.getElementById("spAutoEnterToggle");
+    const autoStatusPill = document.getElementById("spAutoEntryStatusPill");
     const btnLogManual = document.getElementById("spBtnLogManual");
     const btnClearLog = document.getElementById("spBtnClearLog");
     const btnFit = document.getElementById("spBtnFitLatest");
     const btnVwap = document.getElementById("spToggleVwap");
     const btnEma = document.getElementById("spToggleEma");
     const btnWalls = document.getElementById("spToggleWalls");
+
+    if (selMinScore) {
+      selMinScore.value = String(state.minScoreThreshold);
+      selMinScore.addEventListener("change", () => {
+        state.minScoreThreshold = Number(selMinScore.value) || 5;
+        saveThresholdPrefs();
+        showPinToast(`⚙️ Đã đổi ngưỡng tự canh sang: ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe.`);
+      });
+    }
+    if (selMinPower) {
+      selMinPower.value = String(state.minPowerThreshold);
+      selMinPower.addEventListener("change", () => {
+        state.minPowerThreshold = Number(selMinPower.value) || 70;
+        saveThresholdPrefs();
+        showPinToast(`⚙️ Đã đổi ngưỡng tự canh sang: ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe.`);
+      });
+    }
+    if (chkAutoEnter) {
+      chkAutoEnter.addEventListener("change", () => {
+        if (chkAutoEnter.checked) {
+          const ok = window.confirm(
+            `XÁC NHẬN BẬT TỰ ĐỘNG VÀO LỆNH SANG PC2?\n\n` +
+            `• Ngưỡng đang chọn: ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe (sạch bẫy).\n` +
+            `• Bot PC2 sẽ tự vào theo đúng Risk Parity (≤ 12% NAV), chống trùng vị thế, và lập tức gắn Tam Tầng SL bảo vệ.\n\n` +
+            `Bấm OK để bật, hoặc Hủy để giữ chế độ chỉ ghi log & báo chuông.`
+          );
+          if (!ok) {
+            chkAutoEnter.checked = false;
+            return;
+          }
+          state.autoEnterEnabled = true;
+          if (autoStatusPill) {
+            autoStatusPill.textContent = `🤖 ĐANG BẬT TỰ VÀO LỆNH PC2 (≥${state.minScoreThreshold}/6 & ≥${state.minPowerThreshold}%)`;
+            autoStatusPill.className = "text-[10px] font-black text-amber-300 animate-pulse";
+          }
+          playOrderFillSound();
+        } else {
+          state.autoEnterEnabled = false;
+          if (autoStatusPill) {
+            autoStatusPill.textContent = "Chế độ an toàn: Chỉ ghi log & báo chuông (chưa tự đặt tiền thật)";
+            autoStatusPill.className = "text-[10px] font-bold text-gray-400";
+          }
+        }
+      });
+    }
+
+    document.querySelectorAll(".sp-log-filter").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.logFilter = btn.getAttribute("data-logfilter") || "ALL";
+        document.querySelectorAll(".sp-log-filter").forEach(b => {
+          const act = b.getAttribute("data-logfilter") === state.logFilter;
+          b.className = act ? "sp-log-filter px-2 py-1 rounded font-black bg-amber-400 text-black" : "sp-log-filter px-2 py-1 rounded font-bold text-gray-300";
+        });
+        renderVerificationLog();
+      });
+    });
 
     if (btnSearch && inputEl) {
       btnSearch.addEventListener("click", () => { if (inputEl.value.trim()) loadSymbol(inputEl.value.trim()); });
@@ -2127,27 +2382,36 @@
     if (btnSound) {
       btnSound.addEventListener("click", () => {
         state.soundEnabled = !state.soundEnabled;
-        btnSound.textContent = state.soundEnabled ? "🔊 Chuông 6/6: BẬT" : "🔇 Chuông 6/6: TẮT";
+        btnSound.textContent = state.soundEnabled ? "🔊 Âm Thanh: BẬT" : "🔇 Âm Thanh: TẮT";
         btnSound.className = state.soundEnabled
           ? "px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 transition shrink-0"
           : "px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-white/15 bg-white/[0.04] text-gray-400 transition shrink-0";
-        if (state.soundEnabled) playSignalBell("LONG");
+        if (state.soundEnabled) playSignalAlertSound("LONG");
       });
     }
     if (btnTestBell) {
       btnTestBell.addEventListener("click", () => {
         const prev = state.soundEnabled;
         state.soundEnabled = true;
-        playSignalBell("LONG");
+        playSignalAlertSound("LONG");
         state.soundEnabled = prev;
-        showPinToast("🔔 Chuông báo hoạt động bình thường! Sẽ tự kêu khi có mã đạt 6/6 Mốc Vàng (sạch bẫy râu 2 đầu).");
+        showPinToast(`🔔 Âm thanh Tín Hiệu Radar: Tự kêu khi chạm ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe!`);
+      });
+    }
+    if (btnTestFill) {
+      btnTestFill.addEventListener("click", () => {
+        const prev = state.soundEnabled;
+        state.soundEnabled = true;
+        playOrderFillSound();
+        state.soundEnabled = prev;
+        showPinToast("💰 Âm thanh Order Fill: Tự kêu ngay khi lệnh tự động gửi sang PC2 hoặc khi anh vừa khớp 1 vị thế mới trên Binance!");
       });
     }
     if (chkAutoWatch) {
       chkAutoWatch.addEventListener("change", () => {
         state.autoWatchEnabled = Boolean(chkAutoWatch.checked);
         if (state.autoWatchEnabled) {
-          showPinToast("⚡ Đã BẬT Tự Canh 6/6 ngầm cho toàn bộ TOP 1..4 và Mã Anh Đã Ghim!");
+          showPinToast(`⚡ Đã BẬT Tự Canh ngầm (≥${state.minScoreThreshold}/6 & ≥${state.minPowerThreshold}%) cho TOP 1..4 và Mã Đã Ghim!`);
           scanWatchlistOnce();
         } else {
           showPinToast("Đã tạm tắt canh ngầm các mã khác (vẫn đo trực tiếp mã đang mở).");
@@ -2160,8 +2424,9 @@
         if (!a) return;
         const side = a.longScore >= a.shortScore ? "LONG" : "SHORT";
         const sc = side === "LONG" ? a.longScore : a.shortScore;
-        recordVerificationSignal(a.symbol, side, { price: a.price, assetBadge: a.profile.shortBadge, score: sc, profile: a.profile }, true);
-        showPinToast(`📋 Đã ghi mẫu ${a.displaySymbol} (${side} ${sc}/6 @ ${fmtPrice(a.price)}) vào Nhật Ký Kiểm Chứng!`);
+        const pw = side === "LONG" ? a.bullPower : a.bearPower;
+        recordVerificationSignal(a.symbol, side, { price: a.price, assetBadge: a.profile.shortBadge, score: sc, powerPct: pw, profile: a.profile }, true);
+        showPinToast(`📋 Đã ghi mẫu ${a.displaySymbol} (${side} ${sc}/6 · ${pw}% @ ${fmtPrice(a.price)}) vào Nhật Ký Kiểm Chứng!`);
       });
     }
     if (btnClearLog) {
@@ -2257,7 +2522,25 @@
     updateCloudContext(ctx) {
       if (!ctx || typeof ctx !== "object") return;
       if (Array.isArray(ctx.radarCandidates)) state.radarCandidates = ctx.radarCandidates;
-      if (Array.isArray(ctx.openPositions)) state.openPositions = ctx.openPositions;
+      if (Array.isArray(ctx.openPositions)) {
+        // Phát hiện ngay khi có vị thế mới vừa khớp trên Binance/PC2 -> phát âm thanh Order Fill!
+        const newKeys = new Set(ctx.openPositions.map(p => `${normalizePair(p.symbol)}:${String(p.side || "").toUpperCase()}`));
+        if (state.prevOpenPosKeys.size > 0 || state.initialized) {
+          for (const k of newKeys) {
+            if (!state.prevOpenPosKeys.has(k) && state.activeTab) {
+              playOrderFillSound();
+              showPinToast(`💰 ĐÃ KHỚP VỊ THẾ MỚI: ${k.replace(":", " ")} — Bot PC2 đang bảo hộ Tam Tầng SL!`);
+              break;
+            }
+          }
+        }
+        state.prevOpenPosKeys = newKeys;
+        state.openPositions = ctx.openPositions;
+      }
+      if (ctx.signalProAudit && typeof ctx.signalProAudit === "object") {
+        state.pc2Audit = ctx.signalProAudit;
+        if (state.activeTab) renderVerificationLog();
+      }
       if (ctx.autoAdoptEnabled !== undefined) state.autoAdoptEnabled = Boolean(ctx.autoAdoptEnabled);
       if (ctx.botRunning !== undefined) state.botRunning = Boolean(ctx.botRunning);
       if (state.activeTab) renderWatchlistBar();
