@@ -213,6 +213,8 @@
     btc: { price: 0, chg1m: 0, chg15m: 0, klines1m: [] },
     watchScores: new Map(),
     lastAlertTs: new Map(),
+    hasSyncedPositionsOnce: false,
+    lastFillSoundByKey: new Map(),
 
     mainWs: null,
     btcWs: null,
@@ -458,6 +460,18 @@
         window.speechSynthesis.speak(utter);
       }
     } catch (_) {}
+  }
+
+  // Tải sẵn file MP3 33KB vào RAM ngay khi người dùng chạm màn hình lần đầu -> phát tức thì 0ms kể cả khi tab đang chạy nền
+  if (typeof window !== "undefined") {
+    const _unlockOrderAudio = () => {
+      try {
+        const a = getOrderFillAudio();
+        if (a && a.readyState < 2) a.load();
+      } catch (_) {}
+      window.removeEventListener("pointerdown", _unlockOrderAudio);
+    };
+    window.addEventListener("pointerdown", _unlockOrderAudio, { passive: true });
   }
 
   function playOrderFillSound() {
@@ -2677,6 +2691,8 @@
     onAutoEntryAck(ack) {
       if (!ack) return;
       if (ack.status === "completed") {
+        const ackKey = `${normalizePair(ack.symbol)}:${String(ack.direction || "").toUpperCase()}`;
+        state.lastFillSoundByKey.set(ackKey, Date.now());
         playOrderFillSound();
         state.lastAutoAckText = `✅ PC2 KHỚP: ${ack.direction || ""} ${ack.symbol || ""} (${ack.executedAt || "vừa xong"})`;
         showPinToast(`💰 PC2 XÁC NHẬN KHỚP LỆNH: ${ack.message || ""}`);
@@ -2690,17 +2706,25 @@
       if (!ctx || typeof ctx !== "object") return;
       if (Array.isArray(ctx.radarCandidates)) state.radarCandidates = ctx.radarCandidates;
       if (Array.isArray(ctx.openPositions)) {
-        // Phát hiện ngay khi có vị thế mới vừa khớp trên Binance/PC2 -> phát âm thanh Order Fill!
+        // Phát hiện ngay khi có vị thế mới vừa khớp trên Binance/PC2 -> phát âm thanh Order Filled trên MỌI tab!
         const newKeys = new Set(ctx.openPositions.map(p => `${normalizePair(p.symbol)}:${String(p.side || "").toUpperCase()}`));
-        if (state.prevOpenPosKeys.size > 0 || state.initialized) {
+        if (state.hasSyncedPositionsOnce) {
+          const nowMs = Date.now();
           for (const k of newKeys) {
-            if (!state.prevOpenPosKeys.has(k) && state.activeTab) {
-              playOrderFillSound();
-              showPinToast(`💰 ĐÃ KHỚP VỊ THẾ MỚI: ${k.replace(":", " ")} — Bot PC2 đang bảo hộ Tam Tầng SL!`);
+            if (!state.prevOpenPosKeys.has(k)) {
+              const lastPlayed = state.lastFillSoundByKey.get(k) || 0;
+              if (nowMs - lastPlayed > 12000) {
+                state.lastFillSoundByKey.set(k, nowMs);
+                playOrderFillSound();
+                if (state.activeTab) {
+                  showPinToast(`💰 ĐÃ KHỚP VỊ THẾ MỚI: ${k.replace(":", " ")} — Bot PC2 đang bảo hộ Tam Tầng SL!`);
+                }
+              }
               break;
             }
           }
         }
+        state.hasSyncedPositionsOnce = true;
         state.prevOpenPosKeys = newKeys;
         state.openPositions = ctx.openPositions;
       }
