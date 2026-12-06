@@ -1153,27 +1153,32 @@
     if (!el) return;
     const b = state.latestAlertBanner;
     if (!b || (Date.now() - b.ts) > 120000) {
-      el.className = "hidden";
-      el.innerHTML = "";
+      if (!el.classList.contains("hidden")) {
+        el.className = "hidden";
+        el.innerHTML = "";
+        state.domCache.delete("spAlertBanner");
+      }
       return;
     }
     const isLong = b.side === "LONG";
     const timeStr = new Date(b.ts).toLocaleTimeString("vi-VN", { hour12: false });
-    el.className = `flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-[11px] font-black transition ${
+    const nextCls = `flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] font-black transition ${
       isLong
-        ? "bg-emerald-500/20 border-emerald-400/70 text-emerald-200"
-        : "bg-rose-500/20 border-rose-400/70 text-rose-200"
+        ? "sp-chip-alert-long text-emerald-100"
+        : "sp-chip-alert-short text-rose-100"
     }`;
-    el.innerHTML = `
+    if (el.className !== nextCls) el.className = nextCls;
+    const html = `
       <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${b.pair}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
-        <span class="animate-bounce inline-block">🔔</span>
+        <span class="animate-bounce inline-block text-sm">🔔</span>
         <span>VỪA BÁO CHUÔNG (${timeStr}):</span>
-        <span class="px-2 py-0.5 rounded bg-black/40 text-white mono-font">${formatDisplayPair(b.pair)}</span>
+        <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(b.pair)}</span>
         <span>${isLong ? "🟢 MUA (LONG)" : "🔴 BÁN (SHORT)"} ${b.score}/6 · ${b.powerPct}%</span>
-        <span class="text-[10px] font-bold opacity-85">→ Bấm xem ngay ↗</span>
+        <span class="text-[10px] font-bold opacity-90">→ Bấm xem ngay ↗</span>
       </button>
       <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Ẩn thông báo" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
     `;
+    setHtmlIfChanged("spAlertBanner", html);
   }
 
   function triggerAlertAndAutoEntry(pair, side, meta) {
@@ -2120,14 +2125,16 @@
 
     if (radarBar) {
       const tops = (state.radarCandidates || []).slice(0, 4).map(c => normalizePair(c.symbol));
-      radarBar.innerHTML = tops.length
+      const radarHtml = tops.length
         ? tops.map(p => renderChip(p, false, true)).join("")
         : `<span class="text-[10px] text-gray-500">Bot đang quét TOP 1..4...</span>`;
+      setHtmlIfChanged("spWatchlistBar", radarHtml);
     }
     if (pinBar) {
-      pinBar.innerHTML = state.pinnedSymbols.length
+      const pinHtml = state.pinnedSymbols.length
         ? state.pinnedSymbols.map(p => renderChip(p, true, false)).join("")
         : `<span class="text-[10px] text-gray-500">Chưa ghim mã nào — bấm "📌 Ghim Mã Này" để theo dõi riêng!</span>`;
+      setHtmlIfChanged("spPinnedBar", pinHtml);
     }
   }
 
@@ -2456,6 +2463,22 @@
     if (elBigS) elBigS.textContent = String(a.shortScore);
     if (elBullPct) elBullPct.textContent = `${a.bullPower}%`;
     if (elBearPct) elBearPct.textContent = `${a.bearPower}%`;
+
+    // [V2.9.1 FIX]: Tỏa sáng luôn ô điểm PHE MUA / PHE BÁN nếu chính cặp đang mở vừa chạm ngưỡng báo chuông!
+    const cardL = document.getElementById("spScoreCardLong");
+    const cardS = document.getElementById("spScoreCardShort");
+    const curAlertInfo = state.activeAlertChips.get(a.symbol);
+    const curAlertFresh = Boolean(curAlertInfo && (Date.now() - curAlertInfo.ts) <= 120000);
+    if (cardL) {
+      cardL.className = (curAlertFresh && curAlertInfo.side === "LONG")
+        ? "p-2.5 rounded-xl border text-center sp-chip-alert-long"
+        : "p-2.5 rounded-xl bg-emerald-500/[0.08] border border-emerald-500/30 text-center";
+    }
+    if (cardS) {
+      cardS.className = (curAlertFresh && curAlertInfo.side === "SHORT")
+        ? "p-2.5 rounded-xl border text-center sp-chip-alert-short"
+        : "p-2.5 rounded-xl bg-rose-500/[0.08] border border-rose-500/30 text-center";
+    }
 
     if (elVerdict && elPill) {
       if (a.longScore >= 6 && a.shortScore <= 3) {
