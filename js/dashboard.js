@@ -823,6 +823,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
     else if (command === 'run_cycle') label = "QUÉT 1 CHU KỲ";
     else if (command === 'toggle_tradfi') label = extraData.only_tradfi ? 'CHỈ CỔ PHIẾU' : (extraData.enabled ? 'CẢ HAI (CRYPTO + CỔ PHIẾU)' : 'TẮT CỔ PHIẾU');
     else if (command === 'update_config') label = `ĐÒN BẨY ${extraData.max_leverage || ''}X & ${extraData.max_open_trades || ''} LỆNH`;
+    else if (command === 'signal_pro_entry') label = `TỰ ĐỘNG VÀO ${extraData.direction || ''} ${extraData.symbol || ''} (${extraData.score || ''}/6 · ${extraData.power_pct || ''}%)`;
 
     showToast(`⚡ Đã gửi lệnh [${label}]! PC2 đang xử lý...`, "info");
 
@@ -871,6 +872,9 @@ function listenToBotCommands(userId) {
         if (data.status === 'completed') {
           const cmdLabel = (data.command || '').toUpperCase();
           showToast(`✅ Đã thi hành thành công [${cmdLabel}] trên PC2!`, "success");
+          if (data.command === 'signal_pro_entry' && window.SignalProTerminal && typeof window.SignalProTerminal.onAutoEntryAck === 'function') {
+            window.SignalProTerminal.onAutoEntryAck({ status: 'completed', symbol: data.symbol, direction: data.direction, message: data.result_message || 'PC2 đã mở vị thế thành công!', executedAt: data.executed_at || '' });
+          }
           if (currentPendingBtn) {
             currentPendingBtn.innerHTML = currentPendingOriginalHtml;
             currentPendingBtn.disabled = false;
@@ -882,6 +886,9 @@ function listenToBotCommands(userId) {
         } else if (data.status === 'failed') {
           const cmdLabel = (data.command || '').toUpperCase();
           showToast(`❌ Lệnh [${cmdLabel}] thất bại: ${data.result_message || 'Thất bại'}`, "error");
+          if (data.command === 'signal_pro_entry' && window.SignalProTerminal && typeof window.SignalProTerminal.onAutoEntryAck === 'function') {
+            window.SignalProTerminal.onAutoEntryAck({ status: 'failed', symbol: data.symbol, direction: data.direction, message: data.result_message || 'PC2 từ chối mở lệnh.', executedAt: data.executed_at || '' });
+          }
           if (currentPendingBtn) {
             currentPendingBtn.innerHTML = currentPendingOriginalHtml;
             currentPendingBtn.disabled = false;

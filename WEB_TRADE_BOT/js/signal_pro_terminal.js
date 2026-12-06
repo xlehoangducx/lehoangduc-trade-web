@@ -165,8 +165,11 @@
     soundEnabled: true,
     autoWatchEnabled: true,
     autoEnterEnabled: false,
+    autoSideFilter: "BOTH", // BOTH | LONG | SHORT
     minScoreThreshold: 5,
     minPowerThreshold: 70,
+    lastAutoAckText: "",
+    lastHtmlCache: new Map(),
     logFilter: "ALL",
     showVwap: true,
     showEma: true,
@@ -367,75 +370,103 @@
     return ((c.close - c.open) / Math.max(c.high - c.low, 1e-12)) * (c.quoteVol || c.volume * c.close);
   }
 
-  // ====== ÂM THANH CHUYÊN NGHIỆP (2 LOẠI KHÁC BIỆT HOÀN TOÀN) ======
-  // 1. Âm thanh Tín Hiệu Radar (Crystal Sonar Ping kiểu Bloomberg Terminal — thanh, sắc, sang)
+  // ====== ÂM THANH CHUẨN TRADINGVIEW & SÀN GIAO DỊCH (STUDIO WEB AUDIO SYNTHESIS) ======
+  let _sharedAudioCtx = null;
+  function getAudioCtx() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!_sharedAudioCtx || _sharedAudioCtx.state === "closed") _sharedAudioCtx = new AudioCtx();
+    if (_sharedAudioCtx.state === "suspended") { try { _sharedAudioCtx.resume(); } catch (_) {} }
+    return _sharedAudioCtx;
+  }
+
+  function setHtmlIfChanged(id, html) {
+    if (state.lastHtmlCache.get(id) === html) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    state.lastHtmlCache.set(id, html);
+    el.innerHTML = html;
+  }
+
+  // 1. Tiếng Chuông Báo Tín Hiệu Chuẩn TradingView ("Thin / Handbell Alert": Ding-Dong trong trẻo, sắc nét!)
   function playSignalAlertSound(side) {
     if (!state.soundEnabled) return;
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      const ctx = getAudioCtx();
+      if (!ctx) return;
       const now = ctx.currentTime;
-      const freqs = side === "LONG" ? [880, 1318.51] : [739.99, 554.37];
-      freqs.forEach((f, idx) => {
-        const osc = ctx.createOscillator();
-        const harmonic = ctx.createOscillator();
+      // LONG = Ding-Dong lên (B5 -> E6 sáng); SHORT = Ding-Dong xuống (E5 -> B4 rõ rệt)
+      const notes = side === "LONG"
+        ? [{ f: 987.77, t: 0, d: 0.22 }, { f: 1318.51, t: 0.13, d: 0.42 }]
+        : [{ f: 783.99, t: 0, d: 0.22 }, { f: 523.25, t: 0.13, d: 0.42 }];
+
+      notes.forEach(n => {
+        const t0 = now + n.t;
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
         const gain = ctx.createGain();
-        osc.type = "triangle";
-        harmonic.type = "sine";
-        osc.frequency.setValueAtTime(f, now + idx * 0.14);
-        harmonic.frequency.setValueAtTime(f * 2, now + idx * 0.14);
-        const t0 = now + idx * 0.14;
+        osc1.type = "sine";
+        osc2.type = "sine";
+        osc1.frequency.setValueAtTime(n.f, t0);
+        osc2.frequency.setValueAtTime(n.f * 2.0, t0); // Bội âm chuông kim loại sạch
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(4200, t0);
         gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.exponentialRampToValueAtTime(0.16, t0 + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.42);
-        osc.connect(gain);
-        harmonic.connect(gain);
+        gain.gain.linearRampToValueAtTime(0.24, t0 + 0.004); // Attack cực nhanh 4ms đúng chất chuông TV
+        gain.gain.exponentialRampToValueAtTime(0.0008, t0 + n.d);
+
+        const g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.32, t0);
+        osc1.connect(filter);
+        osc2.connect(g2);
+        g2.connect(filter);
+        filter.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(t0);
-        harmonic.start(t0);
-        osc.stop(t0 + 0.45);
-        harmonic.stop(t0 + 0.45);
+        osc1.start(t0);
+        osc2.start(t0);
+        osc1.stop(t0 + n.d + 0.03);
+        osc2.stop(t0 + n.d + 0.03);
       });
     } catch (_) {}
   }
 
-  // 2. Âm thanh Khớp Lệnh Order Fill (Kiểu TradingView / Binance / Prop Desk: Mechanical Click + Warm Ka-Ching Chord)
+  // 2. Tiếng Khớp Lệnh Order Fill Chuẩn Sàn / TradingView ("Klick-Ching!" cực gọn < 260ms, đanh & dứt khoát!)
   function playOrderFillSound() {
     if (!state.soundEnabled) return;
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      const ctx = getAudioCtx();
+      if (!ctx) return;
       const now = ctx.currentTime;
-      // Nhịp 1: Tiếng "Click" khớp lệnh giòn (short percussive pop)
-      const popOsc = ctx.createOscillator();
-      const popGain = ctx.createGain();
-      popOsc.type = "sine";
-      popOsc.frequency.setValueAtTime(1400, now);
-      popOsc.frequency.exponentialRampToValueAtTime(420, now + 0.045);
-      popGain.gain.setValueAtTime(0.22, now);
-      popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
-      popOsc.connect(popGain);
-      popGain.connect(ctx.destination);
-      popOsc.start(now);
-      popOsc.stop(now + 0.06);
 
-      // Nhịp 2: Hợp âm xác nhận khớp lệnh ấm & sáng (C5 -> E5 -> G5 -> C6 arpeggio chord)
-      const chord = [523.25, 659.25, 783.99, 1046.5];
-      chord.forEach((f, i) => {
+      // Pha 1 (0–18ms): Cú "Klick" chốt lệnh cơ khí sắc gọn (high-frequency transient)
+      const clickOsc = ctx.createOscillator();
+      const clickGain = ctx.createGain();
+      clickOsc.type = "triangle";
+      clickOsc.frequency.setValueAtTime(2900, now);
+      clickOsc.frequency.exponentialRampToValueAtTime(850, now + 0.018);
+      clickGain.gain.setValueAtTime(0.28, now);
+      clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+      clickOsc.connect(clickGain);
+      clickGain.connect(ctx.destination);
+      clickOsc.start(now);
+      clickOsc.stop(now + 0.025);
+
+      // Pha 2 (18–260ms): Tiếng "Ching!" kim loại khớp lệnh đồng thời (G6 + C7 + G7 gọn sắc)
+      const t1 = now + 0.018;
+      [1567.98, 2093.0, 3135.96].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = "sine";
-        const t0 = now + 0.055 + i * 0.055;
-        osc.frequency.setValueAtTime(f, t0);
-        g.gain.setValueAtTime(0.0001, t0);
-        g.gain.exponentialRampToValueAtTime(0.14, t0 + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.48);
+        osc.frequency.setValueAtTime(freq, t1);
+        const peak = idx === 0 ? 0.18 : (idx === 1 ? 0.14 : 0.07);
+        g.gain.setValueAtTime(0.0001, t1);
+        g.gain.linearRampToValueAtTime(peak, t1 + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0005, t1 + 0.24);
         osc.connect(g);
         g.connect(ctx.destination);
-        osc.start(t0);
-        osc.stop(t0 + 0.50);
+        osc.start(t1);
+        osc.stop(t1 + 0.26);
       });
     } catch (_) {}
   }
@@ -756,12 +787,14 @@
         recordVerificationSignal(cleanTarget, "SHORT", { price, assetBadge: profile.shortBadge, score: shortScore, powerPct: bearPower, plan: shortPlan, profile }, false);
       }
 
-      // Kiểm tra chạm ĐÚNG NGƯỠNG TÙY CHỈNH của anh (minScoreThreshold & minPowerThreshold) -> Báo chuông Radar + Auto-Entry nếu bật!
+      // Kiểm tra chạm ĐÚNG NGƯỠNG TÙY CHỈNH + CHIỀU CHO PHÉP (BOTH / LONG / SHORT)
       const needS = state.minScoreThreshold;
       const needP = state.minPowerThreshold;
-      if (longScore >= needS && bullPower >= needP && shortScore <= 3) {
+      const allowLong = state.autoSideFilter === "BOTH" || state.autoSideFilter === "LONG";
+      const allowShort = state.autoSideFilter === "BOTH" || state.autoSideFilter === "SHORT";
+      if (allowLong && longScore >= needS && bullPower >= needP && shortScore <= 3) {
         triggerAlertAndAutoEntry(cleanTarget, "LONG", { price, assetBadge: profile.shortBadge, score: longScore, powerPct: bullPower, profile, hasRedTrap: redTraps.length > 0 });
-      } else if (shortScore >= needS && bearPower >= needP && longScore <= 3) {
+      } else if (allowShort && shortScore >= needS && bearPower >= needP && longScore <= 3) {
         triggerAlertAndAutoEntry(cleanTarget, "SHORT", { price, assetBadge: profile.shortBadge, score: shortScore, powerPct: bearPower, profile, hasRedTrap: redTraps.length > 0 });
       }
     }
@@ -806,6 +839,7 @@
       if (savedCfg && typeof savedCfg === "object") {
         if ([4, 5, 6].includes(Number(savedCfg.minScore))) state.minScoreThreshold = Number(savedCfg.minScore);
         if ([60, 65, 70, 75, 80].includes(Number(savedCfg.minPower))) state.minPowerThreshold = Number(savedCfg.minPower);
+        if (["BOTH", "LONG", "SHORT"].includes(String(savedCfg.autoSide || ""))) state.autoSideFilter = String(savedCfg.autoSide);
       }
     } catch (_) {}
   }
@@ -814,9 +848,25 @@
     try {
       localStorage.setItem("tm_sp_threshold_cfg_v2", JSON.stringify({
         minScore: state.minScoreThreshold,
-        minPower: state.minPowerThreshold
+        minPower: state.minPowerThreshold,
+        autoSide: state.autoSideFilter
       }));
     } catch (_) {}
+  }
+
+  function updateAutoStatusPill() {
+    const pill = document.getElementById("spAutoEntryStatusPill");
+    if (!pill) return;
+    const sideTxt = state.autoSideFilter === "LONG" ? "Chỉ MUA" : (state.autoSideFilter === "SHORT" ? "Chỉ BÁN" : "Cả 2 chiều");
+    if (state.autoEnterEnabled) {
+      const scanCount = getAllScanPairs().length;
+      const ackPart = state.lastAutoAckText ? ` · ${state.lastAutoAckText}` : "";
+      pill.textContent = `🤖 ĐANG CANH TỰ VÀO PC2 (${sideTxt} · ≥${state.minScoreThreshold}/6 & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
+      pill.className = "text-[10px] font-black text-amber-300";
+    } else {
+      pill.textContent = `Chế độ xem & đánh tay: Chỉ báo chuông (${sideTxt} · ≥${state.minScoreThreshold}/6 & ≥${state.minPowerThreshold}%)`;
+      pill.className = "text-[10px] font-bold text-gray-400";
+    }
   }
 
   function savePinnedSymbols() {
@@ -1033,23 +1083,29 @@
   function triggerAlertAndAutoEntry(pair, side, meta) {
     const key = `${pair}:${side}`;
     const now = Date.now();
-    // 1. Âm thanh Tín Hiệu Radar (giãn cách 45s/cặp/chiều)
+    // 1. Âm thanh Chuông TradingView (giãn cách 45s/cặp/chiều)
     if (now - (state.lastAlertTs.get(key) || 0) >= 45000) {
       state.lastAlertTs.set(key, now);
       playSignalAlertSound(side);
     }
 
-    // 2. Tự Động Gửi Lệnh Sang PC2 (CHỈ khi anh chủ động bật công tắc Auto-Enter + sạch bẫy + chưa có vị thế mở!)
+    // 2. Tự Động Gửi Lệnh Sang PC2 (CHỈ khi bật công tắc + đúng chiều cho phép + sạch bẫy + chưa có vị thế mở!)
     if (!state.autoEnterEnabled || !meta || meta.hasRedTrap) return;
-    if (!state.botRunning) return;
+    if (state.autoSideFilter !== "BOTH" && state.autoSideFilter !== side) return;
+    if (!state.botRunning) {
+      state.lastAutoAckText = "⚠️ Bot PC2 đang tạm dừng";
+      updateAutoStatusPill();
+      return;
+    }
     const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === pair);
     if (alreadyOpen) return;
     if (now - (state.lastAutoEnterTs.get(key) || 0) < 180000) return; // Giãn cách 3 phút chống bắn lặp
     if (typeof window.sendBotCommand !== "function") return;
 
     state.lastAutoEnterTs.set(key, now);
-    playOrderFillSound();
-    showPinToast(`🤖 Đang gửi lệnh tự động ${side} ${formatDisplayPair(pair)} (${meta.score}/6 · ${meta.powerPct}%) sang PC2...`);
+    state.lastAutoAckText = `⏳ Đã gửi ${side} ${extractBase(pair)} sang PC2...`;
+    updateAutoStatusPill();
+    showPinToast(`🤖 Đã gửi lệnh TỰ ĐỘNG ${side} ${formatDisplayPair(pair)} (${meta.score}/6 · ${meta.powerPct}%) sang PC2 — đang chờ PC2 xác nhận khớp...`);
     window.sendBotCommand("signal_pro_entry", {
       symbol: pair,
       direction: side,
@@ -1451,10 +1507,14 @@
           } else if (sPts >= 4 && estBear >= 60 && sPts > lPts) {
             recordVerificationSignal(pair, "SHORT", { price: last.close, assetBadge: prof.shortBadge, score: sPts, powerPct: estBear, profile: prof }, false);
           }
-          if (lPts >= state.minScoreThreshold && estBull >= state.minPowerThreshold && sPts <= 3) {
-            triggerAlertAndAutoEntry(pair, "LONG", { price: last.close, assetBadge: prof.shortBadge, score: lPts, powerPct: estBull, profile: prof, hasRedTrap: false });
-          } else if (sPts >= state.minScoreThreshold && estBear >= state.minPowerThreshold && lPts <= 3) {
-            triggerAlertAndAutoEntry(pair, "SHORT", { price: last.close, assetBadge: prof.shortBadge, score: sPts, powerPct: estBear, profile: prof, hasRedTrap: false });
+          const allowLong = state.autoSideFilter === "BOTH" || state.autoSideFilter === "LONG";
+          const allowShort = state.autoSideFilter === "BOTH" || state.autoSideFilter === "SHORT";
+          const bgBtcDump = !pair.startsWith("BTC") && assetKey !== "TRADFI_1X" && assetKey !== "TRADFI_ETF_3X" && (state.btc.chg1m <= -0.25 || state.btc.chg15m <= -0.95);
+          const bgBtcPump = !pair.startsWith("BTC") && assetKey !== "TRADFI_1X" && assetKey !== "TRADFI_ETF_3X" && (state.btc.chg1m >= 0.25 || state.btc.chg15m >= 0.95);
+          if (allowLong && lPts >= state.minScoreThreshold && estBull >= state.minPowerThreshold && sPts <= 3) {
+            triggerAlertAndAutoEntry(pair, "LONG", { price: last.close, assetBadge: prof.shortBadge, score: lPts, powerPct: estBull, profile: prof, hasRedTrap: bgBtcDump });
+          } else if (allowShort && sPts >= state.minScoreThreshold && estBear >= state.minPowerThreshold && lPts <= 3) {
+            triggerAlertAndAutoEntry(pair, "SHORT", { price: last.close, assetBadge: prof.shortBadge, score: sPts, powerPct: estBear, profile: prof, hasRedTrap: bgBtcPump });
           }
         }
       } catch (_) {}
@@ -2058,8 +2118,10 @@
     const elChg = document.getElementById("spPriceChgBadge");
     const elAssetBadge = document.getElementById("spAssetClassBadge");
     const elAssetNote = document.getElementById("spAssetClassNote");
+    const elTopBin = document.getElementById("spTopBinanceBtn");
     if (elSym) elSym.textContent = a.displaySymbol;
     if (elPrice) elPrice.textContent = fmtPrice(a.price);
+    if (elTopBin) elTopBin.href = `https://www.binance.com/vi/futures/${a.symbol}`;
     if (elChg) {
       elChg.textContent = `${a.symChg15m >= 0 ? "+" : ""}${a.symChg15m.toFixed(2)}% (15p)`;
       elChg.className = a.symChg15m >= 0
@@ -2182,16 +2244,15 @@
           </div>
         `);
       }
-      trapEl.innerHTML = `<div class="space-y-2">${blocks.join("")}</div>`;
+      setHtmlIfChanged("spRedTrapsBox", `<div class="space-y-2">${blocks.join("")}</div>`);
     }
 
-    // 2 Cột Song Song Mốc Vàng Gọn Sắc Nét (LONG | SHORT)
-    const dualEl = document.getElementById("spDualSidesContainer");
-    if (dualEl) {
-      dualEl.innerHTML =
-        renderCompactSideCard("LONG", a.longScore, a.longChecks, a.longPlan, a.profile, a.symbol) +
-        renderCompactSideCard("SHORT", a.shortScore, a.shortChecks, a.shortPlan, a.profile, a.symbol);
-    }
+    // 2 Cột Song Song Mốc Vàng Gọn Sắc Nét (LONG | SHORT) — dùng diff cache tránh nháy DOM
+    setHtmlIfChanged(
+      "spDualSidesContainer",
+      renderCompactSideCard("LONG", a.longScore, a.longChecks, a.longPlan, a.profile, a.symbol) +
+      renderCompactSideCard("SHORT", a.shortScore, a.shortChecks, a.shortPlan, a.profile, a.symbol)
+    );
 
     initChartsIfNeeded();
     applyChartData(a, forceChartFull);
@@ -2313,10 +2374,9 @@
     const btnTestFill = document.getElementById("spBtnTestFill");
     const selMinScore = document.getElementById("spMinScoreSelect");
     const selMinPower = document.getElementById("spMinPowerSelect");
+    const selAutoSide = document.getElementById("spAutoSideSelect");
     const chkAutoWatch = document.getElementById("spAutoWatchToggle");
     const chkAutoEnter = document.getElementById("spAutoEnterToggle");
-    const autoStatusPill = document.getElementById("spAutoEntryStatusPill");
-    const btnLogManual = document.getElementById("spBtnLogManual");
     const btnClearLog = document.getElementById("spBtnClearLog");
     const btnFit = document.getElementById("spBtnFitLatest");
     const btnVwap = document.getElementById("spToggleVwap");
@@ -2328,6 +2388,7 @@
       selMinScore.addEventListener("change", () => {
         state.minScoreThreshold = Number(selMinScore.value) || 5;
         saveThresholdPrefs();
+        updateAutoStatusPill();
         showPinToast(`⚙️ Đã đổi ngưỡng tự canh sang: ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe.`);
       });
     }
@@ -2336,34 +2397,48 @@
       selMinPower.addEventListener("change", () => {
         state.minPowerThreshold = Number(selMinPower.value) || 70;
         saveThresholdPrefs();
+        updateAutoStatusPill();
         showPinToast(`⚙️ Đã đổi ngưỡng tự canh sang: ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe.`);
       });
     }
+    if (selAutoSide) {
+      selAutoSide.value = state.autoSideFilter;
+      selAutoSide.addEventListener("change", () => {
+        state.autoSideFilter = selAutoSide.value || "BOTH";
+        saveThresholdPrefs();
+        updateAutoStatusPill();
+        const txt = state.autoSideFilter === "LONG" ? "CHỈ canh vào MUA (LONG)" : (state.autoSideFilter === "SHORT" ? "CHỈ canh vào BÁN (SHORT)" : "Cả 2 chiều (phe nào chạm ngưỡng trước vào phe đó)");
+        showPinToast(`↕️ Đã chọn chế độ chiều: ${txt}.`);
+      });
+    }
+    updateAutoStatusPill();
+
     if (chkAutoEnter) {
       chkAutoEnter.addEventListener("change", () => {
         if (chkAutoEnter.checked) {
+          const sideDesc = state.autoSideFilter === "LONG"
+            ? "CHỈ VÀO MUA (LONG)"
+            : (state.autoSideFilter === "SHORT" ? "CHỈ VÀO BÁN (SHORT)" : "CẢ 2 CHIỀU (phe nào đạt ngưỡng trước & phe ngược ≤ 3/6 sẽ tự vào đúng phe đó)");
           const ok = window.confirm(
             `XÁC NHẬN BẬT TỰ ĐỘNG VÀO LỆNH SANG PC2?\n\n` +
-            `• Ngưỡng đang chọn: ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe (sạch bẫy).\n` +
-            `• Bot PC2 sẽ tự vào theo đúng Risk Parity (≤ 12% NAV), chống trùng vị thế, và lập tức gắn Tam Tầng SL bảo vệ.\n\n` +
-            `Bấm OK để bật, hoặc Hủy để giữ chế độ chỉ ghi log & báo chuông.`
+            `• Chiều cho phép: ${sideDesc}\n` +
+            `• Điều kiện kích hoạt: ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe + 0 đèn đỏ bẫy.\n` +
+            `• Phạm vi canh: Cặp đang mở + Mã anh đã ghim + TOP 1..4 Bot (khi tab Web đang mở).\n` +
+            `• Quản trị rủi ro trên PC2: Risk Parity ≤ 12% NAV, chống trùng vị thế, tự cài Hard SL & Tam Tầng SL bảo vệ.\n\n` +
+            `Bấm OK để bật, hoặc Hủy để giữ chế độ đánh tay.`
           );
           if (!ok) {
             chkAutoEnter.checked = false;
             return;
           }
           state.autoEnterEnabled = true;
-          if (autoStatusPill) {
-            autoStatusPill.textContent = `🤖 ĐANG BẬT TỰ VÀO LỆNH PC2 (≥${state.minScoreThreshold}/6 & ≥${state.minPowerThreshold}%)`;
-            autoStatusPill.className = "text-[10px] font-black text-amber-300 animate-pulse";
-          }
-          playOrderFillSound();
+          state.lastAutoAckText = "Sẵn sàng chờ tín hiệu";
+          updateAutoStatusPill();
+          showPinToast(`🤖 ĐÃ BẬT TỰ VÀO LỆNH PC2 (${sideDesc})! Khi PC2 khớp lệnh sẽ kêu tiếng Order Fill và hiện xác nhận ngay trên thanh trạng thái.`);
         } else {
           state.autoEnterEnabled = false;
-          if (autoStatusPill) {
-            autoStatusPill.textContent = "Chế độ an toàn: Chỉ ghi log & báo chuông (chưa tự đặt tiền thật)";
-            autoStatusPill.className = "text-[10px] font-bold text-gray-400";
-          }
+          state.lastAutoAckText = "";
+          updateAutoStatusPill();
         }
       });
     }
@@ -2414,7 +2489,7 @@
         state.soundEnabled = true;
         playSignalAlertSound("LONG");
         state.soundEnabled = prev;
-        showPinToast(`🔔 Âm thanh Tín Hiệu Radar: Tự kêu khi chạm ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe!`);
+        showPinToast(`🔔 Chuông TradingView Alert: Kêu "Ding-Dong" khi có mã chạm ≥ ${state.minScoreThreshold}/6 Mốc & ≥ ${state.minPowerThreshold}% Lực phe!`);
       });
     }
     if (btnTestFill) {
@@ -2423,7 +2498,7 @@
         state.soundEnabled = true;
         playOrderFillSound();
         state.soundEnabled = prev;
-        showPinToast("💰 Âm thanh Order Fill: Tự kêu ngay khi lệnh tự động gửi sang PC2 hoặc khi anh vừa khớp 1 vị thế mới trên Binance!");
+        showPinToast(`💰 Âm thanh Order Fill ("Klick-Ching!" chuẩn sàn): Kêu ngay khi PC2 xác nhận đã khớp lệnh hoặc khi nhận diện vị thế tay mới mở!`);
       });
     }
     if (chkAutoWatch) {
@@ -2435,17 +2510,6 @@
         } else {
           showPinToast("Đã tạm tắt canh ngầm các mã khác (vẫn đo trực tiếp mã đang mở).");
         }
-      });
-    }
-    if (btnLogManual) {
-      btnLogManual.addEventListener("click", () => {
-        const a = computeFullAnalysis();
-        if (!a) return;
-        const side = a.longScore >= a.shortScore ? "LONG" : "SHORT";
-        const sc = side === "LONG" ? a.longScore : a.shortScore;
-        const pw = side === "LONG" ? a.bullPower : a.bearPower;
-        recordVerificationSignal(a.symbol, side, { price: a.price, assetBadge: a.profile.shortBadge, score: sc, powerPct: pw, profile: a.profile }, true);
-        showPinToast(`📋 Đã ghi mẫu ${a.displaySymbol} (${side} ${sc}/6 · ${pw}% @ ${fmtPrice(a.price)}) vào Nhật Ký Kiểm Chứng!`);
       });
     }
     if (btnClearLog) {
@@ -2537,6 +2601,18 @@
       savePinnedSymbols();
       renderWatchlistBar();
       showPinToast(`Đã bỏ ghim ${formatDisplayPair(val)}.`);
+    },
+    onAutoEntryAck(ack) {
+      if (!ack) return;
+      if (ack.status === "completed") {
+        playOrderFillSound();
+        state.lastAutoAckText = `✅ PC2 KHỚP: ${ack.direction || ""} ${ack.symbol || ""} (${ack.executedAt || "vừa xong"})`;
+        showPinToast(`💰 PC2 XÁC NHẬN KHỚP LỆNH: ${ack.message || ""}`);
+      } else {
+        state.lastAutoAckText = `⚠️ PC2 từ chối: ${String(ack.message || "").slice(0, 60)}`;
+        showPinToast(`⚠️ PC2 chưa mở lệnh: ${ack.message || "Vui lòng kiểm tra số vị thế tối đa / trạng thái Bot."}`);
+      }
+      updateAutoStatusPill();
     },
     updateCloudContext(ctx) {
       if (!ctx || typeof ctx !== "object") return;
