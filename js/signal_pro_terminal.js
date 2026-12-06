@@ -432,42 +432,50 @@
     } catch (_) {}
   }
 
-  // 2. Âm thanh Khớp Lệnh Order Filled — Click chốt lệnh sắc gọn + GIỌNG NÓI THẬT "Order filled!" (chuẩn NinjaTrader / Sierra / Quantower)
-  function playOrderFillSound() {
-    if (!state.soundEnabled) return;
-    try {
-      const ctx = getAudioCtx();
-      if (ctx) {
-        const now = ctx.currentTime;
-        const clickOsc = ctx.createOscillator();
-        const clickGain = ctx.createGain();
-        clickOsc.type = "triangle";
-        clickOsc.frequency.setValueAtTime(2600, now);
-        clickOsc.frequency.exponentialRampToValueAtTime(900, now + 0.02);
-        clickGain.gain.setValueAtTime(0.22, now);
-        clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
-        clickOsc.connect(clickGain);
-        clickGain.connect(ctx.destination);
-        clickOsc.start(now);
-        clickOsc.stop(now + 0.03);
-      }
-    } catch (_) {}
-    // Phát giọng nói thật "Order filled" bằng Web Speech API (có sẵn 100% trên Chrome/Edge)
+  // 2. Âm thanh Khớp Lệnh Order Filled — File phòng thu chuẩn Mẫu #10 (Ting-Ting + Giọng Nam Anh UK Ryan 0.9x "Order filled")
+  const ORDER_FILL_AUDIO_SRC = "assets/audio/order_filled.mp3?v=20261207_ryan09";
+  let _orderFillAudio = null;
+  function getOrderFillAudio() {
+    if (!_orderFillAudio && typeof Audio !== "undefined") {
+      try {
+        _orderFillAudio = new Audio(ORDER_FILL_AUDIO_SRC);
+        _orderFillAudio.preload = "auto";
+        _orderFillAudio.volume = 1.0;
+      } catch (_) {}
+    }
+    return _orderFillAudio;
+  }
+
+  function _playOrderFillFallback() {
     try {
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance("Order filled");
-        utter.lang = "en-US";
-        utter.rate = 1.06;
+        utter.lang = "en-GB";
+        utter.rate = 0.9;
         utter.pitch = 1.0;
         utter.volume = 1.0;
-        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-        const enVoice = voices.find(v => /en[-_]US/i.test(v.lang) && /Google|Microsoft|Natural|Aria|Guy|Zira|David/i.test(v.name))
-          || voices.find(v => /^en/i.test(v.lang));
-        if (enVoice) utter.voice = enVoice;
         window.speechSynthesis.speak(utter);
       }
     } catch (_) {}
+  }
+
+  function playOrderFillSound() {
+    if (!state.soundEnabled) return;
+    try {
+      const audio = getOrderFillAudio();
+      if (audio) {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.volume = 1.0;
+        const p = audio.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => _playOrderFillFallback());
+        }
+        return;
+      }
+    } catch (_) {}
+    _playOrderFillFallback();
   }
 
   // ====== 5. BỘ MÁY CHẤM ĐIỂM CHUYÊN SÂU 2 PHE ĐỘC LẬP (LONG vs SHORT) ======
