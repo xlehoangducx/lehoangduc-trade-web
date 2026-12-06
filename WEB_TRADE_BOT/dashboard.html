@@ -339,72 +339,72 @@
   <div id="dashboardApp" class="hidden flex-1 flex flex-col justify-between relative z-10">
 
     <!-- Header Nav -->
-    <header class="border-b border-white/10 backdrop-blur-xl bg-[#07080d]/85 sticky top-0 z-40">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+    <header class="border-b border-white/10 backdrop-blur-xl bg-[#07080d]/90 sticky top-0 z-40">
+      <div class="max-w-[1680px] mx-auto px-3 sm:px-5 h-16 sm:h-18 flex items-center justify-between gap-2">
         
         <!-- Brand Logo & Top-Left Status -->
         <div class="flex flex-col justify-center shrink-0">
           <!-- Top-Left Bot Status Badge -->
-          <div class="mb-1">
-            <span id="botHeartbeatBadge" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-400 text-[10px] mono-font font-bold shadow-sm shadow-amber-400/10">
+          <div class="mb-0.5">
+            <span id="botHeartbeatBadge" class="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-400 text-[9px] mono-font font-bold shadow-sm shadow-amber-400/10">
               <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>
               <span id="botHeartbeatText">OFFLINE (CHỜ KẾT NỐI)</span>
             </span>
           </div>
 
           <!-- Brand & 3D Sharp Gear Logo -->
-          <div class="flex items-center space-x-2.5">
-            <a href="index.html" class="relative w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center shrink-0 group">
+          <div class="flex items-center space-x-2">
+            <a href="index.html" class="relative w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center shrink-0 group">
               <div class="absolute inset-0 bg-gradient-to-tr from-amber-400 via-yellow-500 to-cyan-500 rounded-xl blur-md opacity-35 group-hover:opacity-70 transition-opacity"></div>
-              <div class="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#0b0e17] border border-amber-400/40 p-0.5 flex items-center justify-center shadow-lg shadow-black/80 group-hover:scale-105 transition-transform overflow-hidden">
+              <div class="relative w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#0b0e17] border border-amber-400/40 p-0.5 flex items-center justify-center shadow-lg shadow-black/80 group-hover:scale-105 transition-transform overflow-hidden">
                 <!-- 3D Realistic Mechanical Gear Logo -->
                 <img src="assets/img/gear-gold-3d.png" class="w-full h-full object-contain animate-spin-cw drop-shadow-[0_2px_6px_rgba(245,158,11,0.7)]" alt="TradeMatrix 3D Gear Logo">
               </div>
             </a>
             <div>
-              <span class="text-base sm:text-lg font-black tracking-wider text-white">Trade<span class="text-amber-400">Matrix</span></span>
+              <span class="text-sm sm:text-base font-black tracking-wider text-white">Trade<span class="text-amber-400">Matrix</span></span>
             </div>
           </div>
         </div>
 
-        <!-- Navigation Tabs -->
-        <nav class="hidden md:flex items-center space-x-1 bg-white/[0.04] p-1 rounded-full border border-white/10 shrink-0">
-          <button data-tab="tab-control" class="nav-tab active px-3.5 py-1.5 rounded-full text-xs font-bold transition text-black bg-amber-400 uppercase tracking-wider">
-            <i data-lucide="terminal" class="w-3.5 h-3.5 inline mr-1"></i>Điều Khiển
+        <!-- Navigation Tabs (Gọn gàng, tương phản cao, không bao giờ tràn viền ở 1024px–1920px) -->
+        <nav class="hidden md:flex items-center space-x-1 bg-white/[0.04] p-1 rounded-full border border-white/10 min-w-0">
+          <button data-tab="tab-control" data-idle-class="text-gray-300 hover:text-white" class="nav-tab active px-3 py-1.5 rounded-full text-[11px] font-black transition bg-amber-400 text-black uppercase tracking-wide whitespace-nowrap flex items-center">
+            <i data-lucide="terminal" class="w-3.5 h-3.5 inline mr-1 shrink-0"></i>Điều Khiển
           </button>
-          <button data-tab="tab-signal-pro" class="nav-tab px-3.5 py-1.5 rounded-full text-xs font-bold transition text-cyan-300 hover:text-cyan-200 uppercase tracking-wider border border-cyan-500/35 hover:bg-cyan-500/10 flex items-center">
-            <i data-lucide="activity" class="w-3.5 h-3.5 inline mr-1"></i>Phân Tích Tín Hiệu Chuyên Sâu
+          <button data-tab="tab-signal-pro" data-idle-class="text-cyan-300 hover:text-cyan-200 border border-cyan-500/35 hover:bg-cyan-500/10" class="nav-tab px-3 py-1.5 rounded-full text-[11px] font-black transition text-cyan-300 hover:text-cyan-200 uppercase tracking-wide border border-cyan-500/35 hover:bg-cyan-500/10 whitespace-nowrap flex items-center">
+            <i data-lucide="activity" class="w-3.5 h-3.5 inline mr-1 shrink-0"></i>Phân Tích Tín Hiệu
           </button>
-          <button data-tab="tab-portfolio" class="nav-tab px-3.5 py-1.5 rounded-full text-xs font-bold transition text-emerald-400 hover:text-emerald-300 uppercase tracking-wider border border-emerald-500/30 hover:bg-emerald-500/10 flex items-center">
-            <i data-lucide="briefcase" class="w-3.5 h-3.5 inline mr-1"></i>Quản Lý Đầu Tư Chuẩn Quỹ
+          <button data-tab="tab-portfolio" data-idle-class="text-emerald-400 hover:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/10" class="nav-tab px-3 py-1.5 rounded-full text-[11px] font-black transition text-emerald-400 hover:text-emerald-300 uppercase tracking-wide border border-emerald-500/30 hover:bg-emerald-500/10 whitespace-nowrap flex items-center">
+            <i data-lucide="briefcase" class="w-3.5 h-3.5 inline mr-1 shrink-0"></i>Quản Lý Quỹ
           </button>
-          <button data-tab="tab-download" class="nav-tab px-3.5 py-1.5 rounded-full text-xs font-bold transition text-gray-400 hover:text-white uppercase tracking-wider">
-            <i data-lucide="download" class="w-3.5 h-3.5 inline mr-1"></i>Tải Tool & Hướng Dẫn
+          <button data-tab="tab-download" data-idle-class="text-gray-400 hover:text-white" class="nav-tab px-3 py-1.5 rounded-full text-[11px] font-black transition text-gray-400 hover:text-white uppercase tracking-wide whitespace-nowrap flex items-center">
+            <i data-lucide="download" class="w-3.5 h-3.5 inline mr-1 shrink-0"></i>Tải Tool
           </button>
-          <button id="adminNavTab" data-tab="tab-admin" class="hidden nav-tab px-3.5 py-1.5 rounded-full text-xs font-bold transition text-amber-400 hover:text-amber-300 uppercase tracking-wider">
-            <i data-lucide="users" class="w-3.5 h-3.5 inline mr-1"></i>Quản Lý Thành Viên
+          <button id="adminNavTab" data-tab="tab-admin" data-idle-class="text-amber-400 hover:text-amber-300" class="hidden nav-tab px-3 py-1.5 rounded-full text-[11px] font-black transition text-amber-400 hover:text-amber-300 uppercase tracking-wide whitespace-nowrap flex items-center">
+            <i data-lucide="users" class="w-3.5 h-3.5 inline mr-1 shrink-0"></i>Thành Viên
           </button>
         </nav>
 
         <!-- User Menu & Contact Gear Action -->
-        <div class="flex items-center space-x-2.5 sm:space-x-3 shrink-0">
+        <div class="flex items-center space-x-2 shrink-0">
           
           <!-- Gear Contact Button to Author Section -->
-          <a href="https://lehoangduc.pages.dev/#author" target="_blank" title="Xem hồ sơ kiến trúc sư Lê Hoàng Đức & liên hệ" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 text-amber-400 text-xs font-bold transition group shadow-sm shadow-amber-400/10">
+          <a href="https://lehoangduc.pages.dev/#author" target="_blank" title="Xem hồ sơ kiến trúc sư Lê Hoàng Đức & liên hệ" class="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-full bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 text-amber-400 text-[11px] font-bold transition group shadow-sm shadow-amber-400/10">
             <img src="assets/img/gear-gold-3d.png" class="w-3.5 h-3.5 object-contain animate-spin-cw group-hover:scale-110 transition-transform" alt="Gear">
-            <span class="hidden sm:inline">Liên Hệ Tác Giả</span>
+            <span class="hidden xl:inline">Liên Hệ</span>
           </a>
 
           <!-- User Profile Capsule -->
-          <div class="flex items-center space-x-2.5 bg-white/[0.04] border border-white/10 px-3 py-1.5 rounded-2xl shrink-0">
-            <img id="dashUserAvatar" src="https://ui-avatars.com/api/?name=User" class="w-8 h-8 rounded-full border border-amber-400/60 shrink-0 object-cover" alt="Avatar">
-            <div class="text-left flex flex-col justify-center min-w-0 max-w-[120px] sm:max-w-[150px]">
-              <div id="dashUserName" class="text-xs font-bold text-white whitespace-nowrap truncate leading-tight">Trader</div>
+          <div class="flex items-center space-x-2 bg-white/[0.04] border border-white/10 px-2.5 py-1 rounded-2xl shrink-0">
+            <img id="dashUserAvatar" src="https://ui-avatars.com/api/?name=User" class="w-7 h-7 rounded-full border border-amber-400/60 shrink-0 object-cover" alt="Avatar">
+            <div class="text-left flex flex-col justify-center min-w-0 max-w-[95px] sm:max-w-[120px]">
+              <div id="dashUserName" class="text-[11px] font-bold text-white whitespace-nowrap truncate leading-tight">Trader</div>
               <div class="mt-0.5">
-                <span id="dashUserRoleBadge" class="text-[9px] px-2 py-0.5 rounded-full badge-live mono-font uppercase font-bold whitespace-nowrap inline-block">MEMBER</span>
+                <span id="dashUserRoleBadge" class="text-[9px] px-1.5 py-0.5 rounded-full badge-live mono-font uppercase font-bold whitespace-nowrap inline-block">MEMBER</span>
               </div>
             </div>
-            <button id="btnDashLogout" title="Đăng xuất" class="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition shrink-0 ml-1">
+            <button id="btnDashLogout" title="Đăng xuất" class="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition shrink-0">
               <i data-lucide="log-out" class="w-4 h-4"></i>
             </button>
           </div>
@@ -1665,130 +1665,193 @@
         </div>
       </section>
 
-      <!-- ================= TAB MỚI: PHÂN TÍCH TÍN HIỆU CHUYÊN SÂU (2 PHE LONG / SHORT · 100% TIẾNG VIỆT) ================= -->
-      <section id="tab-signal-pro" class="tab-content hidden space-y-4 max-w-[1650px] mx-auto">
+      <!-- ================= TAB MỚI: PHÂN TÍCH TÍN HIỆU CHUYÊN SÂU V2 PRO (BUỒNG LÁI 3 TẦNG CHUẨN TRADINGVIEW / COINGLASS / BOOKMAP) ================= -->
+      <section id="tab-signal-pro" class="tab-content hidden space-y-3.5 max-w-[1680px] mx-auto">
 
-        <!-- Thanh Điều Khiển Trên Cùng: Tìm cặp + Khay Canh Nhanh TOP 1..4 + 3 Đồng Hồ + Chuông -->
-        <div class="kenzo-card p-3.5 sm:p-4 border-cyan-500/30 space-y-3">
-          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-              <div class="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center text-cyan-300 shrink-0">
-                <i data-lucide="activity" class="w-5 h-5"></i>
+        <!-- TẦNG 1: THANH QUÉT NHANH ĐA CẶP + TÌM MÃ + 3 ĐỒNG HỒ + CHUÔNG -->
+        <div class="kenzo-card px-3.5 py-2.5 border-cyan-500/30 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="flex items-center bg-black/60 border border-white/15 rounded-xl px-2 py-1 shrink-0">
+                <input id="spSymbolInput" type="text" value="BTCUSDT" placeholder="Nhập mã VD: SOLUSDT"
+                  class="bg-transparent text-xs font-black text-white mono-font w-24 sm:w-28 focus:outline-none uppercase">
+                <button id="spBtnAnalyze" class="px-2.5 py-1 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-black text-[11px] font-black transition">
+                  Soi Mã
+                </button>
               </div>
-              <div>
-                <h2 class="text-sm sm:text-base font-black text-white tracking-wide">
-                  PHÂN TÍCH TÍN HIỆU CHUYÊN SÂU · TÁCH BẠCH PHE MUA &amp; PHE BÁN
-                </h2>
-                <div class="flex flex-wrap items-center gap-2 text-[11px] text-gray-400 mt-0.5">
-                  <span id="spStreamStatus" class="text-emerald-300 font-semibold">⏳ Đang kết nối luồng đo trực tiếp...</span>
-                  <span>•</span>
-                  <span>Chạy độc lập trên trình duyệt (0% tải máy PC2)</span>
+              <button id="spBtnPinWatch" title="Ghim cặp này vào khay theo dõi liên tục" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-gray-200 transition shrink-0">
+                📌 Ghim
+              </button>
+              <button id="spBtnSoundToggle" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 transition shrink-0">
+                🔊 Chuông: BẬT
+              </button>
+              <span id="spStreamStatus" class="text-[11px] text-emerald-300 font-semibold whitespace-nowrap hidden md:inline">⏳ Đang nối Binance...</span>
+            </div>
+
+            <!-- 3 Đồng hồ đếm ngược gọn 1 dòng -->
+            <div class="flex flex-wrap items-center gap-2.5 text-[11px] bg-black/50 border border-white/10 px-3 py-1.5 rounded-xl shrink-0">
+              <span class="text-gray-400">Nến 1p: <strong id="spClock1m" class="text-amber-300 mono-font">00:--</strong></span>
+              <span class="text-gray-600">|</span>
+              <span class="text-gray-400">Nến 15p: <strong id="spClock15m" class="text-cyan-300 mono-font">--:--</strong></span>
+              <span class="text-gray-600">|</span>
+              <span class="text-gray-400">Funding: <strong id="spClockFunding" class="text-gray-200 mono-font">--:--:--</strong></span>
+              <span class="text-gray-600 hidden sm:inline">|</span>
+              <span class="text-gray-400 hidden sm:inline">Giờ VN: <strong class="text-emerald-300 mono-font">UTC+7</strong></span>
+            </div>
+          </div>
+
+          <!-- Khay Canh Nhanh 6 mã (TOP 1..4 Bot + Mã tự chọn) -->
+          <div class="flex items-center gap-2 overflow-x-auto pt-1.5 border-t border-white/10">
+            <span class="text-[10px] font-black text-amber-300 uppercase shrink-0">📡 CANH NHANH:</span>
+            <div id="spWatchlistBar" class="flex items-center gap-1.5">
+              <!-- Rendered by signal_pro_terminal.js -->
+            </div>
+          </div>
+        </div>
+
+        <!-- TẦNG 2: BUỒNG LÁI CHÍNH 2 CỘT (68% BIỂU ĐỒ TRỰC TIẾP | 32% ĐỒNG HỒ LỰC + CỘT DÒNG TIỀN + THANG SỔ LỆNH BOOKMAP) -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-stretch">
+
+          <!-- CỘT TRÁI (8/12 ≈ 67%): BIỂU ĐỒ NẾN TRỰC TIẾP 60FPS + BIỂU ĐỒ CỘT LỰC MUA/BÁN RÒNG & ĐƯỜNG CVD -->
+          <div class="xl:col-span-8 kenzo-card p-3.5 border-white/10 flex flex-col justify-between space-y-2.5">
+            <!-- Thanh Tiêu Đề Cặp + Giá + Phân Lớp + Khung Nến + Bật/Tắt Đường -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="spCurrentSymbol" class="text-lg sm:text-xl font-black text-white mono-font">BTC/USDT</span>
+                <span id="spCurrentPrice" class="text-lg sm:text-xl font-black text-amber-400 mono-font">--</span>
+                <span id="spPriceChgBadge" class="px-2 py-0.5 rounded-lg text-[11px] font-black mono-font bg-white/10 text-gray-300">0.00%</span>
+                <span id="spAssetClassBadge" class="px-2.5 py-0.5 rounded-full text-[10px] font-black border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                <div class="flex items-center bg-black/50 p-0.5 rounded-lg border border-white/10">
+                  <button data-tf="1m" class="sp-tf-btn px-2.5 py-1 rounded-md text-[11px] font-black bg-amber-400 text-black">1p</button>
+                  <button data-tf="5m" class="sp-tf-btn px-2.5 py-1 rounded-md text-[11px] font-bold text-gray-300 hover:text-white">5p</button>
+                  <button data-tf="15m" class="sp-tf-btn px-2.5 py-1 rounded-md text-[11px] font-bold text-gray-300 hover:text-white">15p</button>
+                </div>
+                <button id="spToggleVwap" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-amber-400/40 bg-amber-400/15 text-amber-300">VWAP ✓</button>
+                <button id="spToggleEma" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-sky-400/40 bg-sky-400/15 text-sky-300">EMA ✓</button>
+                <button id="spToggleWalls" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-emerald-400/40 bg-emerald-400/15 text-emerald-300">Tường ✓</button>
+                <button id="spBtnFitLatest" title="Cuộn về nến mới nhất đang nhảy" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/[0.06] hover:bg-white/15 text-white">⏩ Mới nhất</button>
+              </div>
+            </div>
+
+            <!-- Thanh Legend Trực Tiếp Kiểu TradingView (Không đè lên nến!) -->
+            <div id="spChartLegend" class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/5 text-[11px] mono-font text-gray-300">
+              <span>Đang tải nến trực tiếp Binance (Giờ Việt Nam UTC+7)...</span>
+            </div>
+
+            <!-- Biểu Đồ 1: Nến Giá Thực Tế (Đồng bộ 100% UTC+7, thập phân chuẩn theo từng coin) -->
+            <div class="relative rounded-xl overflow-hidden border border-white/10 bg-[#090d16]">
+              <div id="spMainChart" class="w-full" style="height: 390px;"></div>
+            </div>
+
+            <!-- Chú thích Biểu Đồ 2 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1">
+              <div class="font-bold text-cyan-300 flex items-center gap-2">
+                <span>📊 Cột Lực Mua / Bán Ròng Từng Nến</span>
+                <span class="text-gray-500">·</span>
+                <span class="text-emerald-400">▮ Cột Xanh = Tiền Mua Đè</span>
+                <span class="text-rose-400">▮ Cột Đỏ = Tiền Bán Xả</span>
+                <span class="text-cyan-300">━ Đường Dòng Tiền Cá Mập (CVD)</span>
+              </div>
+              <span id="spCvdDivergencePill" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/5 text-gray-300 border border-white/10">Đang quét phân kỳ...</span>
+            </div>
+
+            <!-- Biểu Đồ 2: Cột Lực Mua/Bán Ròng (Histogram) + Đường CVD (Thẳng mép phải 100% với Biểu Đồ 1) -->
+            <div class="relative rounded-xl overflow-hidden border border-white/10 bg-[#090d16]">
+              <div id="spCvdChart" class="w-full" style="height: 145px;"></div>
+            </div>
+
+            <!-- Ghi chú phân lớp tài sản gọn 1 dòng -->
+            <div id="spAssetClassNote" class="text-[11px] text-gray-400 bg-white/[0.02] border border-white/5 px-3 py-1.5 rounded-lg">
+              Hệ thống tự động áp dụng Mốc Vàng chuẩn theo đúng phân lớp tài sản.
+            </div>
+          </div>
+
+          <!-- CỘT PHẢI (4/12 ≈ 33%): ĐỒNG HỒ KIM 2 PHE + 4 CỘT DÒNG TIỀN TRỰC QUAN + THANG SỔ LỆNH BOOKMAP 5 CẤP -->
+          <div class="xl:col-span-4 flex flex-col gap-3">
+
+            <!-- KHỐI A: ĐỒNG HỒ KIM SỨC MẠNH 2 PHE (SPEEDOMETER GAUGE) + ĐIỂM MUA / BÁN -->
+            <div class="kenzo-card p-3.5 border-white/10 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-black text-white uppercase tracking-wide">⚡ ĐỒNG HỒ LỰC 2 PHE (TRỰC TIẾP)</span>
+                <span id="spGaugeVerdictPill" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/10 text-gray-300">ĐANG ĐO</span>
+              </div>
+
+              <!-- SVG Speedometer Bán Nguyệt Chuẩn TradingView Technicals -->
+              <div class="flex flex-col items-center">
+                <svg viewBox="0 0 220 122" class="w-52 h-28 overflow-visible">
+                  <defs>
+                    <linearGradient id="spGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#f43f5e"/>
+                      <stop offset="32%" stop-color="#fb7185"/>
+                      <stop offset="50%" stop-color="#64748b"/>
+                      <stop offset="68%" stop-color="#34d399"/>
+                      <stop offset="100%" stop-color="#10b981"/>
+                    </linearGradient>
+                  </defs>
+                  <path d="M 20 105 A 90 90 0 0 1 200 105" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="16" stroke-linecap="round"/>
+                  <path d="M 20 105 A 90 90 0 0 1 200 105" fill="none" stroke="url(#spGaugeGrad)" stroke-width="12" stroke-linecap="round"/>
+                  <!-- Vạch chia -->
+                  <text x="12" y="118" fill="#fb7185" font-size="9" font-weight="800" font-family="monospace">BÁN MẠNH</text>
+                  <text x="93" y="10" fill="#9ca3af" font-size="9" font-weight="700" font-family="monospace">CHỜ</text>
+                  <text x="158" y="118" fill="#34d399" font-size="9" font-weight="800" font-family="monospace">MUA MẠNH</text>
+                  <!-- Kim đồng hồ xoay từ -90deg (Bán 0%) -> 0deg (50%) -> +90deg (Mua 100%) -->
+                  <g id="spGaugeNeedle" transform="rotate(0 110 105)" style="transition: transform 0.45s cubic-bezier(0.22,1,0.36,1);">
+                    <line x1="110" y1="105" x2="110" y2="28" stroke="#fbbf24" stroke-width="3.5" stroke-linecap="round"/>
+                    <circle cx="110" cy="105" r="7" fill="#fbbf24" stroke="#090d16" stroke-width="2.5"/>
+                  </g>
+                </svg>
+                <div id="spGaugeVerdict" class="text-xs font-black text-gray-300 text-center -mt-1">Đang đo cân bằng 2 phe...</div>
+              </div>
+
+              <!-- 2 Ô Điểm Lớn Đặt Cạnh Nhau: PHE MUA vs PHE BÁN -->
+              <div class="grid grid-cols-2 gap-2">
+                <div id="spScoreCardLong" class="p-2.5 rounded-xl bg-emerald-500/[0.08] border border-emerald-500/30 text-center">
+                  <div class="text-[10px] font-black text-emerald-300 uppercase">🟢 PHE MUA (LONG)</div>
+                  <div class="flex items-baseline justify-center gap-1 mt-0.5">
+                    <span id="spBigLongScore" class="text-2xl font-black text-emerald-400 mono-font">0</span>
+                    <span class="text-xs text-gray-400 mono-font">/6</span>
+                    <span id="spGaugeBullPct" class="text-[11px] font-bold text-emerald-300 ml-1">50%</span>
+                  </div>
+                </div>
+                <div id="spScoreCardShort" class="p-2.5 rounded-xl bg-rose-500/[0.08] border border-rose-500/30 text-center">
+                  <div class="text-[10px] font-black text-rose-300 uppercase">🔴 PHE BÁN (SHORT)</div>
+                  <div class="flex items-baseline justify-center gap-1 mt-0.5">
+                    <span id="spBigShortScore" class="text-2xl font-black text-rose-400 mono-font">0</span>
+                    <span class="text-xs text-gray-400 mono-font">/6</span>
+                    <span id="spGaugeBearPct" class="text-[11px] font-bold text-rose-300 ml-1">50%</span>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- Ô nhập cặp + Ghim + Chuông -->
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="flex items-center bg-black/50 border border-white/15 rounded-xl px-2.5 py-1">
-                <input id="spSymbolInput" type="text" value="BTCUSDT" placeholder="Nhập mã VD: SOLUSDT"
-                  class="bg-transparent text-xs font-bold text-white mono-font w-28 sm:w-32 focus:outline-none uppercase">
-                <button id="spBtnAnalyze" class="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-black transition">
-                  Phân Tích
-                </button>
-              </div>
-              <button id="spBtnPinWatch" title="Ghim cặp này vào khay theo dõi liên tục" class="px-2.5 py-1.5 rounded-xl text-xs font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-gray-200 transition">
-                📌 Ghim Canh
-              </button>
-              <button id="spBtnSoundToggle" class="px-3 py-1.5 rounded-xl text-xs font-bold border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 transition">
-                🔊 Chuông Báo: BẬT
-              </button>
-            </div>
-          </div>
-
-          <!-- Khay Canh Nhanh 4-6 Mã (TOP 1..4 + Mã Tự Chọn) & 3 Đồng Hồ Đếm Ngược -->
-          <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pt-2.5 border-t border-white/10">
-            <div class="flex items-center gap-2 overflow-x-auto pb-1">
-              <span class="text-[10px] font-black text-amber-300 uppercase shrink-0">📡 CANH NHANH:</span>
-              <div id="spWatchlistBar" class="flex items-center gap-2">
-                <!-- Rendered by signal_pro_terminal.js -->
-              </div>
+            <!-- KHỐI B: 4 BIỂU ĐỒ CỘT NGANG DÒNG TIỀN & NHIÊN LIỆU (NHÌN CỘT LÀ HIỂU NGAY) -->
+            <div id="spVisualMetersBox" class="kenzo-card p-3.5 border-white/10 space-y-2.5">
+              <div class="text-xs font-black text-white uppercase">📊 CỘT ĐO DÒNG TIỀN &amp; NHIÊN LIỆU</div>
+              <div class="text-xs text-gray-400">Đang tải dữ liệu dòng tiền thực tế...</div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-3 text-[11px] bg-black/40 border border-white/10 px-3 py-1.5 rounded-xl shrink-0">
-              <span class="text-gray-400">Đóng nến 1p: <strong id="spClock1m" class="text-amber-300 mono-font">00:--</strong></span>
-              <span class="text-gray-600">|</span>
-              <span class="text-gray-400">Đóng nến 15p: <strong id="spClock15m" class="text-cyan-300 mono-font">--:--</strong></span>
-              <span class="text-gray-600">|</span>
-              <span class="text-gray-400">Giờ trả Funding: <strong id="spClockFunding" class="text-gray-200 mono-font">--:--:--</strong></span>
+            <!-- KHỐI C: THANG SỔ LỆNH TRỰC QUAN 5 CẤP KIỂU BOOKMAP (DEPTH LADDER) -->
+            <div id="spOrderbookLadderBox" class="kenzo-card p-3.5 border-white/10 flex-1 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-black text-white uppercase">🧱 THANG SỔ LỆNH &amp; TƯỜNG CÁ MẬP</span>
+                <span id="spSpreadPill" class="text-[10px] mono-font text-gray-400">Spread: --</span>
+              </div>
+              <div id="spOrderbookLadder" class="text-[11px] text-gray-400">Đang kết nối sổ lệnh L20...</div>
             </div>
+
           </div>
         </div>
 
-        <!-- Thanh Nhận Diện Cặp + Phân Lớp Tài Sản + Cán Cân Lực PHE MUA <-> PHE BÁN -->
-        <div class="kenzo-card p-4 border-white/10 space-y-3">
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2.5">
-              <span id="spCurrentSymbol" class="text-xl sm:text-2xl font-black text-white mono-font">BTC/USDT</span>
-              <span id="spCurrentPrice" class="text-xl sm:text-2xl font-black text-amber-400 mono-font">--</span>
-              <span id="spAssetClassBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <span class="text-[11px] text-gray-400 mr-1">Khung biểu đồ:</span>
-              <button data-tf="1m" class="sp-tf-btn px-2.5 py-1 rounded-lg text-xs font-black bg-amber-400 text-black">1 phút</button>
-              <button data-tf="5m" class="sp-tf-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-white/[0.05] text-gray-300 hover:bg-white/10">5 phút</button>
-              <button data-tf="15m" class="sp-tf-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-white/[0.05] text-gray-300 hover:bg-white/10">15 phút</button>
-            </div>
-          </div>
-
-          <div id="spAssetClassNote" class="text-xs text-gray-300 bg-white/[0.03] border border-white/5 px-3 py-2 rounded-xl leading-relaxed">
-            Hệ thống tự động áp dụng bộ Mốc Vàng riêng theo đúng loại tài sản từ lịch sử lệnh thắng chạy nhanh.
-          </div>
-
-          <!-- Thước Cán Cân Lực PHE MUA (LONG) <-> PHE BÁN (SHORT) -->
-          <div class="p-3 rounded-2xl bg-black/45 border border-white/10 space-y-2">
-            <div class="flex items-center justify-between text-xs font-black">
-              <span id="spGaugeBullPct" class="text-emerald-400">PHE MUA (LONG): 50%</span>
-              <span id="spGaugeVerdict" class="text-xs sm:text-sm font-bold text-gray-300 text-center">Đang đo cân bằng 2 phe...</span>
-              <span id="spGaugeBearPct" class="text-rose-400">PHE BÁN (SHORT): 50%</span>
-            </div>
-            <div class="w-full h-3.5 rounded-full overflow-hidden flex bg-white/10">
-              <div id="spGaugeBullBar" class="h-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all duration-500" style="width: 50%;"></div>
-              <div id="spGaugeBearBar" class="h-full bg-gradient-to-r from-rose-400 to-rose-600 transition-all duration-500" style="width: 50%;"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Cảnh Báo Đèn Đỏ Bẫy Nguy Hiểm + Góc Nhìn Từ Bot PC2 -->
+        <!-- DẢI CẢNH BÁO ĐÈN ĐỎ & GÓC NHÌN BOT PC2 -->
         <div id="spRedTrapsBox"></div>
 
-        <!-- HAI CỘT SONG SONG CHẤM ĐIỂM ĐỘC LẬP: PHE MUA (LONG) vs PHE BÁN (SHORT) -->
-        <div id="spDualSidesContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div class="kenzo-card p-6 text-center text-xs text-gray-400">Đang tải bảng chấm điểm PHE MUA (LONG)...</div>
-          <div class="kenzo-card p-6 text-center text-xs text-gray-400">Đang tải bảng chấm điểm PHE BÁN (SHORT)...</div>
-        </div>
-
-        <!-- Biểu Đồ Chiến Thuật Thời Gian Thực + Dòng Tiền Tích Lũy (CVD) -->
-        <div class="kenzo-card p-4 border-white/10 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
-            <div>
-              <h3 class="text-xs sm:text-sm font-black text-white uppercase">📈 Biểu Đồ Giá Trực Tiếp · Giá Trung Bình (VWAP) · Xu Hướng &amp; Tường Thanh Khoản</h3>
-              <div class="text-[11px] text-gray-400 mt-0.5">
-                <span class="text-amber-300 font-bold">━ Vàng: Giá TB (VWAP)</span> ·
-                <span class="text-sky-400 font-bold">━ Xanh dương: EMA20</span> ·
-                <span class="text-purple-400 font-bold">━ Tím: EMA50</span> ·
-                <span class="text-emerald-400 font-bold">┅ Xanh lá: Vùng đỡ / Tường Mua</span> ·
-                <span class="text-rose-400 font-bold">┅ Đỏ: Vùng cản / Tường Bán</span>
-              </div>
-            </div>
-          </div>
-          <div id="spMainChart" class="w-full rounded-xl overflow-hidden border border-white/10" style="height: 360px;"></div>
-          <div class="text-[11px] text-cyan-300 font-bold">📊 Khối Lượng Nến &amp; Đường Dòng Tiền Tích Lũy (Xanh ngọc — tăng khi tiền mua gom, giảm khi tiền bán xả):</div>
-          <div id="spCvdChart" class="w-full rounded-xl overflow-hidden border border-white/10" style="height: 130px;"></div>
-        </div>
-
-        <!-- 4 Ô Thông Số Dòng Tiền Chuyên Sâu (Tiếng Việt) -->
-        <div id="spFlowSummaryGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-          <!-- Rendered by signal_pro_terminal.js -->
+        <!-- TẦNG 3: BẢNG 6 MỐC VÀNG DẠNG THANH CỘT GỌN + THƯỚC KẾ HOẠCH GIÁ CHO 2 PHE (LONG | SHORT) -->
+        <div id="spDualSidesContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          <div class="kenzo-card p-5 text-center text-xs text-gray-400">Đang tải bảng chấm điểm PHE MUA (LONG)...</div>
+          <div class="kenzo-card p-5 text-center text-xs text-gray-400">Đang tải bảng chấm điểm PHE BÁN (SHORT)...</div>
         </div>
 
       </section>
@@ -1879,8 +1942,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261206_pro_vi_v1"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261206_pro_vi_v1"></script>
+  <script src="js/signal_pro_terminal.js?v=20261206_pro_vi_v2"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261206_pro_vi_v2"></script>
   <script>
     lucide.createIcons();
   </script>

@@ -125,12 +125,15 @@ navTabs.forEach(tab => {
 
     navTabs.forEach(t => {
       const isMatch = t.getAttribute("data-tab") === targetTab;
+      const idleClasses = (t.getAttribute("data-idle-class") || "text-gray-400").split(/\s+/).filter(Boolean);
+      t.classList.remove(
+        "active", "bg-amber-400", "text-black",
+        "text-gray-400", "text-gray-300", "text-cyan-300", "text-emerald-400", "text-amber-400"
+      );
       if (isMatch) {
         t.classList.add("active", "bg-amber-400", "text-black");
-        t.classList.remove("text-gray-400");
       } else {
-        t.classList.remove("active", "bg-amber-400", "text-black");
-        t.classList.add("text-gray-400");
+        idleClasses.forEach(cls => t.classList.add(cls));
       }
     });
 
