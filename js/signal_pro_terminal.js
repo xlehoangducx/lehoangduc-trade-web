@@ -1081,7 +1081,7 @@
       if (movePct > row.mfePct) row.mfePct = movePct;
       if (movePct < row.maePct) row.maePct = movePct;
       if (row.mfePct >= row.tp1Pct) row.outcome = "TP1";
-      else if (row.maePct <= -row.slPct && row.outcome !== "BE" && row.outcome !== "SCALP") row.outcome = "SL";
+      else if (row.maePct <= -row.slPct && row.outcome !== "BE") row.outcome = "SL";
       else if (row.mfePct >= row.bePct) row.outcome = "BE";
       else if (row.mfePct >= row.scalpPct) row.outcome = "SCALP";
       dirty = true;
@@ -1417,17 +1417,17 @@
       updateAutoStatusPill();
       return;
     }
-    const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === pair);
+    const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === clean);
     if (alreadyOpen) return;
     if (now - (state.lastAutoEnterTs.get(key) || 0) < 180000) return; // Giãn cách 3 phút chống bắn lặp
     if (typeof window.sendBotCommand !== "function") return;
 
     state.lastAutoEnterTs.set(key, now);
-    state.lastAutoAckText = `⏳ Đã gửi ${side} ${extractBase(pair)} sang PC2...`;
+    state.lastAutoAckText = `⏳ Đã gửi ${side} ${extractBase(clean)} sang PC2...`;
     updateAutoStatusPill();
-    showPinToast(`🤖 Đã gửi lệnh TỰ ĐỘNG ${side} ${formatDisplayPair(pair)} (${meta.score}/6 · ${meta.powerPct}%) sang PC2 — đang chờ PC2 xác nhận khớp...`);
+    showPinToast(`🤖 Đã gửi lệnh TỰ ĐỘNG ${side} ${formatDisplayPair(clean)} (${meta.score}/6 · ${meta.powerPct}%) sang PC2 — đang chờ PC2 xác nhận khớp...`);
     window.sendBotCommand("signal_pro_entry", {
-      symbol: pair,
+      symbol: clean,
       direction: side,
       score: meta.score,
       power_pct: meta.powerPct,
@@ -1435,7 +1435,7 @@
       tp_pct: meta.profile?.tp1Pct || 2.0,
       leverage: state.quickLeverage || 10,
       margin_pct: state.quickMarginPct || 3,
-      manual_protect: true
+      manual_protect: false
     });
   }
 
@@ -1731,11 +1731,18 @@
     } catch (_) {}
   }
 
-  function ensureBtcLeaderStream() {
-    if (state.btcWs && state.btcWs.readyState <= 1) return;
+  function ensureBtcLeaderStream(forceReconnect = false) {
+    if (!forceReconnect && state.btcWs && state.btcWs.readyState <= 1) return;
+    if (state.btcWs) {
+      try { state.btcWs.onclose = null; state.btcWs.onerror = null; state.btcWs.close(); } catch (_) {}
+      state.btcWs = null;
+    }
     fetchKlines("BTCUSDT", "1m", 20).then(arr => {
-      state.btc.klines1m = arr;
-      updateBtcStats();
+      if (Array.isArray(arr) && arr.length) {
+        state.btc.klines1m = arr;
+        state.btc.lastMsgTs = Date.now();
+        updateBtcStats();
+      }
     }).catch(() => {});
     try {
       const ws = new WebSocket(`${WS_BASE}btcusdt@kline_1m`);
@@ -1749,9 +1756,24 @@
           const arr = state.btc.klines1m;
           if (arr.length && arr[arr.length - 1].time === candle.time) arr[arr.length - 1] = candle;
           else { arr.push(candle); if (arr.length > 30) arr.shift(); }
+          state.btc.lastMsgTs = Date.now();
+          state.btcReconnectDelayMs = 2500;
           updateBtcStats();
         } catch (_) {}
       };
+      const scheduleBtcReconnect = () => {
+        if (state.btcWs !== ws) return;
+        state.btcWs = null;
+        const delay = Math.min(20000, Number(state.btcReconnectDelayMs || 2500));
+        state.btcReconnectDelayMs = Math.min(20000, Math.round(delay * 1.6));
+        if (state.btcReconnectTimer) clearTimeout(state.btcReconnectTimer);
+        state.btcReconnectTimer = setTimeout(() => {
+          state.btcReconnectTimer = null;
+          ensureBtcLeaderStream(true);
+        }, delay);
+      };
+      ws.onerror = () => { try { ws.close(); } catch (_) {} };
+      ws.onclose = scheduleBtcReconnect;
     } catch (_) {}
   }
 
@@ -1907,6 +1929,11 @@
   async function resyncStaleCandlesIfNeeded(forceNow = false) {
     if (!state.activeTab || state.unsupportedSymbol) return;
     const now = Date.now();
+    // [V3.0.3 PRO WATCHDOG]: Luôn hồi sinh luồng BTC 1m nếu đóng băng > 15s hoặc rớt WS (chống treo khiên BTC Flash!)
+    const btcStaleMs = now - Number(state.btc.lastMsgTs || 0);
+    if (!state.btcWs || state.btcWs.readyState !== 1 || btcStaleMs > 15000) {
+      ensureBtcLeaderStream(true);
+    }
     const staleMs = now - (state.lastKlineMsgTs || 0);
     if (!forceNow && staleMs < 4500) return;
     if (now - (state.lastLiveResyncTs || 0) < 2500) return;
@@ -3065,7 +3092,7 @@
       const plan = isLong ? a.longPlan : a.shortPlan;
       const sc = isLong ? a.longScore : a.shortScore;
       const pw = isLong ? a.bullPower : a.bearPower;
-      const effLev = a.assetKey === "TRADFI_ETF_3X" ? Math.min(state.quickLeverage, 3) : (a.assetKey === "TRADFI_1X" ? Math.min(state.quickLeverage, 5) : state.quickLeverage);
+      const effLev = a.assetKey === "TRADFI_ETF_3X" ? Math.min(state.quickLeverage, 2) : (a.assetKey === "TRADFI_1X" ? Math.min(state.quickLeverage, 4) : state.quickLeverage);
       const effMarginPct = state.quickMarginPct;
       const eq = Number(state.accountEquity || 0);
       const estMargin = eq > 0 ? eq * (effMarginPct / 100) : 0;
