@@ -1841,9 +1841,10 @@
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="text-[10px] font-black text-purple-300 uppercase">⚙️ NGƯỠNG CANH:</span>
               <select id="spMinScoreSelect" class="bg-black/70 border border-purple-400/40 rounded-lg px-2 py-1 text-[11px] font-black text-white mono-font focus:outline-none">
-                <option value="4">≥ 4/6 Mốc</option>
-                <option value="5" selected>≥ 5/6 Mốc</option>
-                <option value="6">6/6 Tuyệt đối</option>
+                <option value="5">≥ 5/8 Trụ</option>
+                <option value="6" selected>≥ 6/8 Trụ</option>
+                <option value="7">≥ 7/8 Trụ</option>
+                <option value="8">8/8 Tuyệt đối</option>
               </select>
               <select id="spMinPowerSelect" class="bg-black/70 border border-purple-400/40 rounded-lg px-2 py-1 text-[11px] font-black text-white mono-font focus:outline-none">
                 <option value="60">≥ 60% Lực</option>
@@ -1951,12 +1952,26 @@
                   <button data-tf="5m" class="sp-tf-btn px-2.5 py-1 rounded-md text-[11px] font-bold text-gray-300 hover:text-white">5p</button>
                   <button data-tf="15m" class="sp-tf-btn px-2.5 py-1 rounded-md text-[11px] font-bold text-gray-300 hover:text-white">15p</button>
                 </div>
-                <button id="spToggleVwap" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-amber-400/40 bg-amber-400/15 text-amber-300">VWAP ✓</button>
-                <button id="spToggleEma" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-sky-400/40 bg-sky-400/15 text-sky-300">EMA ✓</button>
-                <button id="spToggleWalls" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-emerald-400/40 bg-emerald-400/15 text-emerald-300">Tường ✓</button>
+                <button id="spToggleVwap" title="Bật/tắt đường VWAP vàng (giá vốn cá mập 24h) + dải ±1σ / ±2σ" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-amber-400/40 bg-amber-400/15 text-amber-300">VWAP ±σ ✓</button>
+                <button id="spToggleEma" title="Bật/tắt EMA20 & EMA50" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-sky-400/40 bg-sky-400/15 text-sky-300">EMA ✓</button>
+                <button id="spToggleST" title="Bật/tắt SuperTrend (10,3) & Nhãn phá cấu trúc BOS / Quét thanh khoản SWEEP" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-fuchsia-400/40 bg-fuchsia-400/15 text-fuchsia-300">ST/BOS ✓</button>
+                <button id="spToggleVP" title="Bật/tắt Volume Profile 24h (POC vàng · VAH đỏ · VAL xanh)" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-cyan-400/40 bg-cyan-400/15 text-cyan-300">VP 24h ✓</button>
+                <button id="spToggleWalls" title="Bật/tắt Tường thanh khoản Sổ lệnh & Options" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-emerald-400/40 bg-emerald-400/15 text-emerald-300">Tường ✓</button>
                 <button id="spBtnFitLatest" title="Cuộn về nến mới nhất đang nhảy" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/[0.06] hover:bg-white/15 text-white">⏩ Mới nhất</button>
                 <button id="spBtnResetLayout" title="Đặt lại kích thước khung biểu đồ về mặc định (hoặc bấm đúp vào thanh kéo màu vàng)" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-gray-300">↺ Khung</button>
               </div>
+            </div>
+
+            <!-- [V4.0 INSTITUTIONAL PRO]: DẢI HỢP LƯU ĐA KHUNG MTF (1p · 5p · 15p · 1H) + CHẾ ĐỘ THỊ TRƯỜNG + CHỈ DẪN VWAP -->
+            <div id="spMtfConfluenceBar" class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0d1322] border border-cyan-500/20 text-[10px] mono-font">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-black text-cyan-300">🧭 MTF:</span>
+                <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">1p --</span>
+                <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">5p --</span>
+                <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">15p --</span>
+                <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">1H --</span>
+              </div>
+              <span class="text-gray-400">Đang tính hợp lưu đa khung chuẩn quỹ V4.0...</span>
             </div>
 
             <!-- Thanh Legend Trực Tiếp Kiểu TradingView (Không đè lên nến!) -->
@@ -1972,16 +1987,19 @@
             <!-- Thanh Kéo Co Giãn Chiều Cao Giữa Biểu Đồ Nến (Trên) & Biểu Đồ CVD (Dưới) Kiểu Binance -->
             <div id="spChartRowSplitter" class="sp-split-row" title="Kéo lên / xuống để phóng to hoặc thu nhỏ Biểu đồ Nến & Biểu đồ CVD (bấm đúp để đặt lại)"></div>
 
-            <!-- Chú thích Biểu Đồ 2 -->
+            <!-- Chú thích Biểu Đồ 2 + Chuyển nhanh Tab CVD Đa Nến vs RS Sức Mạnh Tương Đối vs BTC (V4.0) -->
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1">
-              <div class="font-bold text-cyan-300 flex items-center gap-2">
-                <span>📊 Cột Lực Mua / Bán Ròng Từng Nến</span>
-                <span class="text-gray-500">·</span>
-                <span class="text-emerald-400">▮ Xanh = Mua Đè</span>
-                <span class="text-rose-400">▮ Đỏ = Bán Xả</span>
-                <span class="text-cyan-300">━ Dòng Tiền Cá Mập (CVD)</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <div class="flex items-center bg-black/60 p-0.5 rounded-lg border border-white/10 text-[10px]">
+                  <button data-submode="cvd" class="sp-subpane-btn px-2 py-0.5 rounded font-black bg-cyan-400 text-black">📊 CVD Đa Nến &amp; CMF</button>
+                  <button data-submode="rs" class="sp-subpane-btn px-2 py-0.5 rounded font-bold text-gray-300 hover:text-white">⚡ Sức Mạnh vs BTC (RS)</button>
+                </div>
+                <span id="spSubpaneLegendText" class="text-[10px] text-gray-300 mono-font">▮ Xanh=Mua · ▮ Đỏ=Bán · ━ CVD Cá Mập</span>
               </div>
-              <span id="spCvdDivergencePill" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/5 text-gray-300 border border-white/10">Đang quét phân kỳ...</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span id="spCvdConflictPill" class="hidden text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/50"></span>
+                <span id="spCvdDivergencePill" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/5 text-gray-300 border border-white/10">Đang quét phân kỳ...</span>
+              </div>
             </div>
 
             <!-- Biểu Đồ 2: Cột Lực Mua/Bán Ròng (Histogram) + Đường CVD (Thẳng mép phải 100% với Biểu Đồ 1) -->
@@ -2004,11 +2022,16 @@
           <!-- CỘT PHẢI: ĐỒNG HỒ KIM 2 PHE + 4 CỘT DÒNG TIỀN TRỰC QUAN + THANG SỔ LỆNH BOOKMAP 5 CẤP -->
           <div id="spRightPane" class="flex flex-col gap-2.5">
 
-            <!-- KHỐI A: ĐỒNG HỒ KIM SỨC MẠNH 2 PHE (SPEEDOMETER GAUGE) + ĐIỂM MUA / BÁN -->
+            <!-- KHỐI A: ĐỒNG HỒ KIM SỨC MẠNH 2 PHE V4.0 (GẮN 4 KHIÊN VETO CỨNG & CHẾ ĐỘ THỊ TRƯỜNG) -->
             <div class="kenzo-card p-3 border-white/10 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-black text-white uppercase tracking-wide">⚡ ĐỒNG HỒ LỰC 2 PHE (TRỰC TIẾP)</span>
+              <div class="flex items-center justify-between gap-1.5">
+                <span class="text-xs font-black text-white uppercase tracking-wide">⚡ ĐỒNG HỒ LỰC V4.0 (8 TRỤ + 4 VETO)</span>
                 <span id="spGaugeVerdictPill" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/10 text-gray-300">ĐANG ĐO</span>
+              </div>
+
+              <!-- Huy hiệu Chế Độ Giao Dịch (Thuận Sóng / Đảo Chiều Xác Nhận / Cấm Dao Rơi) + 4 Khiên Veto Cứng -->
+              <div id="spV4VetoStrip" class="flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-lg bg-black/45 border border-white/10 text-[10px] mono-font">
+                <span class="text-gray-400">⏳ Đang quét 4 Khiên Veto chuẩn quỹ...</span>
               </div>
 
               <!-- SVG Speedometer Bán Nguyệt Chuẩn TradingView Technicals -->
@@ -2036,13 +2059,13 @@
                 <div id="spGaugeVerdict" class="text-xs font-black text-gray-300 text-center mt-1.5">Đang đo cân bằng 2 phe...</div>
               </div>
 
-              <!-- 2 Ô Điểm Lớn Đặt Cạnh Nhau: PHE MUA vs PHE BÁN -->
+              <!-- 2 Ô Điểm Lớn Đặt Cạnh Nhau: PHE MUA vs PHE BÁN (8 TRỤ CHUẨN QUỸ V4.0) -->
               <div class="grid grid-cols-2 gap-2">
                 <div id="spScoreCardLong" class="p-2.5 rounded-xl bg-emerald-500/[0.08] border border-emerald-500/30 text-center">
                   <div class="text-[10px] font-black text-emerald-300 uppercase">🟢 PHE MUA (LONG)</div>
                   <div class="flex items-baseline justify-center gap-1 mt-0.5">
                     <span id="spBigLongScore" class="text-2xl font-black text-emerald-400 mono-font">0</span>
-                    <span class="text-xs text-gray-400 mono-font">/6</span>
+                    <span class="text-xs text-gray-400 mono-font">/8</span>
                     <span id="spGaugeBullPct" class="text-[11px] font-bold text-emerald-300 ml-1">50%</span>
                   </div>
                 </div>
@@ -2050,7 +2073,7 @@
                   <div class="text-[10px] font-black text-rose-300 uppercase">🔴 PHE BÁN (SHORT)</div>
                   <div class="flex items-baseline justify-center gap-1 mt-0.5">
                     <span id="spBigShortScore" class="text-2xl font-black text-rose-400 mono-font">0</span>
-                    <span class="text-xs text-gray-400 mono-font">/6</span>
+                    <span class="text-xs text-gray-400 mono-font">/8</span>
                     <span id="spGaugeBearPct" class="text-[11px] font-bold text-rose-300 ml-1">50%</span>
                   </div>
                 </div>
@@ -2103,9 +2126,9 @@
                 <button data-auditwin="ALL" class="sp-audit-win px-2 py-1 rounded font-bold text-gray-300">Tất cả</button>
               </div>
               <div class="flex items-center bg-black/50 p-0.5 rounded-lg border border-white/10 text-[10px]">
-                <button data-logfilter="ALL" class="sp-log-filter px-2 py-1 rounded font-black bg-amber-400 text-black">Mọi mốc</button>
-                <button data-logfilter="5" class="sp-log-filter px-2 py-1 rounded font-bold text-gray-300">≥ 5/6</button>
-                <button data-logfilter="6" class="sp-log-filter px-2 py-1 rounded font-bold text-gray-300">6/6</button>
+                <button data-logfilter="ALL" class="sp-log-filter px-2 py-1 rounded font-black bg-amber-400 text-black">Mọi trụ</button>
+                <button data-logfilter="6" class="sp-log-filter px-2 py-1 rounded font-bold text-gray-300">≥ 6/8</button>
+                <button data-logfilter="7" class="sp-log-filter px-2 py-1 rounded font-bold text-gray-300">≥ 7/8</button>
               </div>
               <button id="spBtnClearLog" title="Bảo lưu toàn bộ log cũ trên PC2 vào data/signal_pro_archive/ rồi làm mới sạch cả PC2 + Trình duyệt về phiên mới tinh" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 transition">
                 📦 Lưu Trữ &amp; Làm Mới (PC2 + Web)
@@ -2232,7 +2255,7 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261208_pro_vi_v3_0_3"></script>
+  <script src="js/signal_pro_terminal.js?v=20261208_pro_vi_v4_0_0"></script>
   <script type="module" src="js/dashboard_v2.js?v=20261207_pro_vi_v3_0_0"></script>
   <script>
     lucide.createIcons();
