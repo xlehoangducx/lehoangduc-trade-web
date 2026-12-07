@@ -743,7 +743,11 @@
     const ema20_15 = calcEMA(closes15, 20);
     const ema50_15 = calcEMA(closes15, 50);
     const vwap15Arr = calcRollingVWAP(k15m, 48);
-    const vwap15Cur = vwap15Arr[vwap15Arr.length - 1] || { vwap: price, z: 0 };
+    const vwap15Raw = vwap15Arr[vwap15Arr.length - 1] || { vwap: price, std: 0, z: 0 };
+    const vwap15Cur = {
+      ...vwap15Raw,
+      z: (vwap15Raw.std > 1e-12 && price > 0) ? (price - vwap15Raw.vwap) / vwap15Raw.std : (vwap15Raw.z || 0)
+    };
 
     const closes1m = k1m.map(c => c.close);
     const ema20_1m = calcEMA(closes1m, 20);
@@ -1720,7 +1724,7 @@
       if (!el.classList.contains("hidden")) {
         el.className = "hidden";
         el.innerHTML = "";
-        state.domCache.delete("spAlertBanner");
+        state.lastHtmlCache.delete("spAlertBanner");
       }
       return;
     }
@@ -3224,8 +3228,8 @@
     if (mtfBar && a.mtf) {
       const aboveVw = a.price >= a.vwap15;
       const vwGuide = aboveVw
-        ? `<span class="text-emerald-300 font-bold" title="VWAP màu vàng là giá vốn trung bình cá mập 24h. Giá TRÊN VWAP -> phe Mua có lãi -> ưu tiên LONG thuận sóng!">🟡 TRÊN VWAP (${a.vwapZ >= 0 ? "+" : ""}${a.vwapZ.toFixed(1)}σ) → Ưu tiên LONG thuận sóng</span>`
-        : `<span class="text-rose-300 font-bold" title="VWAP màu vàng là giá vốn trung bình cá mập 24h. Giá DƯỚI VWAP -> phe Mua đang kẹp lỗ -> ưu tiên SHORT, cấm bắt dao LONG!">🟡 DƯỚI VWAP (${a.vwapZ.toFixed(1)}σ) → Ưu tiên SHORT, cấm bắt dao</span>`;
+        ? `<span class="text-emerald-300 font-bold" title="VWAP màu vàng là giá vốn trung bình cá mập 24h. Giá TRÊN VWAP → phe Mua đang lãi → ưu tiên LONG thuận sóng!">🟡 TRÊN VWAP (${a.vwapZ >= 0 ? "+" : ""}${a.vwapZ.toFixed(1)}σ) → Ưu tiên LONG thuận sóng</span>`
+        : `<span class="text-rose-300 font-bold" title="VWAP màu vàng là giá vốn trung bình cá mập 24h. Giá DƯỚI VWAP → phe Mua đang kẹp lỗ → ưu tiên SHORT, cấm bắt dao LONG!">🟡 DƯỚI VWAP (${a.vwapZ.toFixed(1)}σ) → Ưu tiên SHORT, cấm bắt dao</span>`;
       const mtfHtml = `
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="font-black text-cyan-300">🧭 MTF:</span>
