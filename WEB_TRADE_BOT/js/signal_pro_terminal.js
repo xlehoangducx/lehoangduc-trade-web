@@ -170,6 +170,8 @@
     minPowerThreshold: 70,
     lastAutoAckText: "",
     lastHtmlCache: new Map(),
+    watchK1hCache: new Map(),
+    watchFundingCache: new Map(),
     logFilter: "ALL",
     auditWindow: "2h", // [V3.0 PRO]: Mặc định cửa sổ trượt 2 Giờ (+23.8% Edge thực nghiệm!)
     lastWarnSig: "",
@@ -768,7 +770,7 @@
       },
       {
         title: "3. Vị trí giá & Xu hướng",
-        pass: vwap15Cur.z >= pS.z15Min && vwap15Cur.z <= pS.z15Max && rsi15 >= pS.rsiMin && rsi15 <= pS.rsiMax && (assetKey !== "MAJOR" || (price <= vwap15Cur.vwap && rsi15 <= 52 && w15.uw <= 38)) && (assetKey !== "TRADFI_1X" || price <= vwap15Cur.vwap * 1.001),
+        pass: vwap15Cur.z >= pS.z15Min && vwap15Cur.z <= pS.z15Max && rsi15 >= pS.rsiMin && rsi15 <= pS.rsiMax && (assetKey !== "MAJOR" || (price <= vwap15Cur.vwap && rsi15 <= 52 && w15.uw <= (pS.maxUpperWick || 35))) && (assetKey !== "TRADFI_1X" || price <= vwap15Cur.vwap * 1.001),
         pct: (price <= vwap15Cur.vwap && rsi15 <= pS.rsiMax) ? 100 : 45,
         curText: `${price <= vwap15Cur.vwap ? "Dưới" : "Trên"} VWAP · RSI ${rsi15.toFixed(0)}`,
         reqText: assetKey === "MAJOR" ? "Dưới VWAP · RSI ≤ 52" : `RSI ${pS.rsiMin}–${pS.rsiMax}`,
@@ -904,11 +906,11 @@
     });
     if (!a) return null;
 
-    // Luôn tự ghi log kiểm chứng từ >= 4/6 & >= 60% lực phe (không dính Twin-Wick) để đo xác suất từng bậc!
+    // [V3.0.2 PRO]: Không ghi log & không báo chuông khi kèo đang ngược cú giật tức thời BTC 1p/3p/5p/15p!
     if (!a.isTwinWick) {
-      if (a.longScore >= 4 && a.bullPower >= 60 && a.longScore > a.shortScore) {
+      if (a.longScore >= 4 && a.bullPower >= 60 && a.longScore > a.shortScore && !isCounterBtcFlashBlocked(a.symbol, "LONG")) {
         recordVerificationSignal(a.symbol, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, profile: a.profile }, false);
-      } else if (a.shortScore >= 4 && a.bearPower >= 60 && a.shortScore > a.longScore) {
+      } else if (a.shortScore >= 4 && a.bearPower >= 60 && a.shortScore > a.longScore && !isCounterBtcFlashBlocked(a.symbol, "SHORT")) {
         recordVerificationSignal(a.symbol, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, profile: a.profile }, false);
       }
 
@@ -1060,9 +1062,17 @@
   function updateVerificationOutcomesForSymbol(pair, livePrice) {
     if (!livePrice || !state.verificationLog.length) return;
     let dirty = false;
+    const nowMs = Date.now();
     for (const row of state.verificationLog) {
       if (row.symbol !== pair) continue;
-      if (row.outcome === "TP1" || row.outcome === "SL") continue;
+      if (row.outcome === "TP1" || row.outcome === "SL" || row.outcome === "EXPIRED") continue;
+      if (row.ts && (nowMs - Number(row.ts)) > 60 * 60 * 1000) {
+        if (row.outcome === "TRACKING") {
+          row.outcome = "EXPIRED";
+          dirty = true;
+        }
+        continue;
+      }
       const movePct = row.side === "LONG"
         ? ((livePrice - row.entryPrice) / row.entryPrice) * 100
         : ((row.entryPrice - livePrice) / row.entryPrice) * 100;
@@ -1071,7 +1081,7 @@
       if (movePct > row.mfePct) row.mfePct = movePct;
       if (movePct < row.maePct) row.maePct = movePct;
       if (row.mfePct >= row.tp1Pct) row.outcome = "TP1";
-      else if (row.maePct <= -row.slPct) row.outcome = "SL";
+      else if (row.maePct <= -row.slPct && row.outcome !== "BE" && row.outcome !== "SCALP") row.outcome = "SL";
       else if (row.mfePct >= row.bePct) row.outcome = "BE";
       else if (row.mfePct >= row.scalpPct) row.outcome = "SCALP";
       dirty = true;
@@ -1353,10 +1363,27 @@
     setHtmlIfChanged("spAlertBanner", html);
   }
 
+  function isCounterBtcFlashBlocked(pair, side) {
+    const clean = normalizePair(pair);
+    if (!clean || extractBase(clean) === "BTC") return false;
+    const ac = classifyAsset(clean);
+    if (ac === "TRADFI_1X" || ac === "TRADFI_ETF_3X") return false;
+    if (side === "SHORT") {
+      return state.btc.chg1m >= 0.25 || state.btc.chg3m >= 0.28 || state.btc.chg5m >= 0.40 || state.btc.chg15m >= 0.95;
+    }
+    if (side === "LONG") {
+      return state.btc.chg1m <= -0.25 || state.btc.chg3m <= -0.28 || state.btc.chg5m <= -0.40 || state.btc.chg15m <= -0.95;
+    }
+    return false;
+  }
+
   function triggerAlertAndAutoEntry(pair, side, meta) {
     const clean = normalizePair(pair);
     const key = `${clean}:${side}`;
     const now = Date.now();
+    // [V3.0.2 PRO]: Chặn TUYỆT ĐỐI kèo ngược bão BTC 1p/3p/5p/15p TRƯỚC KHI nhấp nháy chip, hiện banner chuông, phát âm thanh hay gửi lệnh Auto!
+    if (isCounterBtcFlashBlocked(clean, side)) return;
+
     // 0. Tỏa sáng nhấp nháy ĐÚNG chip vừa đạt chuông trong 120s + hiện thanh bấm nhảy tới ngay!
     state.activeAlertChips.set(clean, {
       side,
@@ -1376,17 +1403,8 @@
     renderWatchlistBar();
     renderAlertBanner();
 
-    // 1. Âm thanh Chuông TradingView (giãn cách 45s/cặp/chiều — V3.0 PRO tự im lặng nếu ngược bão BTC 3p/5p!)
-    const isBtcOppBlocked = (
-      extractBase(clean) !== "BTC"
-      && classifyAsset(clean) !== "TRADFI_1X"
-      && classifyAsset(clean) !== "TRADFI_ETF_3X"
-      && (
-        (side === "SHORT" && (state.btc.chg1m >= 0.25 || state.btc.chg3m >= 0.28 || state.btc.chg5m >= 0.40 || state.btc.chg15m >= 0.95))
-        || (side === "LONG" && (state.btc.chg1m <= -0.25 || state.btc.chg3m <= -0.28 || state.btc.chg5m <= -0.40 || state.btc.chg15m <= -0.95))
-      )
-    );
-    if (!isBtcOppBlocked && now - (state.lastAlertTs.get(key) || 0) >= 45000) {
+    // 1. Âm thanh Chuông TradingView (giãn cách 45s/cặp/chiều)
+    if (now - (state.lastAlertTs.get(key) || 0) >= 45000) {
       state.lastAlertTs.set(key, now);
       playSignalAlertSound(side);
     }
@@ -1784,37 +1802,74 @@
     }
   }
 
+  async function fetchCached1hKlines(pair) {
+    const now = Date.now();
+    const cached = state.watchK1hCache.get(pair);
+    if (cached && (now - cached.ts) < 300000 && Array.isArray(cached.data) && cached.data.length >= 25) {
+      return cached.data;
+    }
+    const k1h = await fetchKlines(pair, "1h", 60);
+    if (Array.isArray(k1h) && k1h.length) {
+      state.watchK1hCache.set(pair, { ts: now, data: k1h });
+    }
+    return k1h || [];
+  }
+
+  async function fetchCachedFunding(pair) {
+    const now = Date.now();
+    const cached = state.watchFundingCache.get(pair);
+    if (cached && (now - cached.ts) < 60000) {
+      return cached;
+    }
+    try {
+      const res = await fetch(`${FAPI_BASE}/fapi/v1/premiumIndex?symbol=${encodeURIComponent(pair)}`);
+      if (!res.ok) return cached || { fundingRate: 0, nextFundingTime: 0 };
+      const d = await res.json();
+      const item = {
+        ts: now,
+        fundingRate: Number(d?.lastFundingRate || 0),
+        nextFundingTime: Number(d?.nextFundingTime || 0)
+      };
+      state.watchFundingCache.set(pair, item);
+      return item;
+    } catch (_) {
+      return cached || { fundingRate: 0, nextFundingTime: 0 };
+    }
+  }
+
   async function scanWatchlistOnce() {
     if (!state.activeTab || !state.autoWatchEnabled) return;
     for (const pair of getAllScanPairs()) {
       if (pair === state.symbol) continue;
       try {
-        // [V2.8 SSOT FIX]: Quét ngầm dùng ĐÚNG CÙNG bộ dữ liệu (15m + 1m + sổ lệnh Depth20) & ĐÚNG CÙNG hàm evaluateSixPointCore()
-        // như màn hình chính -> Chip TOP/Ghim hiển thị M/B và % KHỚP 100% khi bấm vào!
-        const [k15, k1, obSnap] = await Promise.all([
+        // [V3.0.2 PRO SSOT FIX]: Quét ngầm dùng ĐÚNG CÙNG bộ dữ liệu (15m + 1m + 1h cache 5p + Funding cache 60s + sổ lệnh Depth20)
+        // như màn hình chính -> Auto-Entry ngầm thấy ĐỦ Bẫy Đỏ 1H & Funding, Chip khớp 100% khi bấm vào!
+        const [k15, k1, obSnap, k1h, fundSnap] = await Promise.all([
           fetchKlines(pair, "15m", 60),
           fetchKlines(pair, "1m", 25),
-          fetchOrderbookRaw(pair)
+          fetchOrderbookRaw(pair),
+          fetchCached1hKlines(pair),
+          fetchCachedFunding(pair)
         ]);
         if (!k15.length || !k1.length) continue;
         const a = evaluateSixPointCore({
           symbol: pair,
           k1m: k1,
           k15m: k15,
-          k1h: [],
+          k1h: k1h,
           orderbook: obSnap,
           trades60s: [],
           markPrice: k1[k1.length - 1].close,
           oiChange5mPct: 0,
           oiPrice5mPct: 0,
-          fundingRate: 0,
-          nextFundingTime: 0
+          fundingRate: fundSnap?.fundingRate || 0,
+          nextFundingTime: fundSnap?.nextFundingTime || 0
         });
         if (!a) continue;
 
-        const readySide = (a.longScore >= state.minScoreThreshold && a.bullPower >= state.minPowerThreshold && a.shortScore <= 3)
+        const readySide = (a.longScore >= state.minScoreThreshold && a.bullPower >= state.minPowerThreshold && a.shortScore <= 3 && !isCounterBtcFlashBlocked(pair, "LONG"))
           ? "LONG"
-          : ((a.shortScore >= state.minScoreThreshold && a.bearPower >= state.minPowerThreshold && a.longScore <= 3) ? "SHORT" : "WAIT");
+          : ((a.shortScore >= state.minScoreThreshold && a.bearPower >= state.minPowerThreshold && a.longScore <= 3 && !isCounterBtcFlashBlocked(pair, "SHORT")) ? "SHORT" : "WAIT");
 
         state.watchScores.set(pair, {
           price: a.price,
@@ -1830,9 +1885,9 @@
         updateVerificationOutcomesForSymbol(pair, a.price);
 
         if (!a.isTwinWick) {
-          if (a.longScore >= 4 && a.bullPower >= 60 && a.longScore > a.shortScore) {
+          if (a.longScore >= 4 && a.bullPower >= 60 && a.longScore > a.shortScore && !isCounterBtcFlashBlocked(pair, "LONG")) {
             recordVerificationSignal(pair, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, profile: a.profile }, false);
-          } else if (a.shortScore >= 4 && a.bearPower >= 60 && a.shortScore > a.longScore) {
+          } else if (a.shortScore >= 4 && a.bearPower >= 60 && a.shortScore > a.longScore && !isCounterBtcFlashBlocked(pair, "SHORT")) {
             recordVerificationSignal(pair, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, profile: a.profile }, false);
           }
           const allowLong = state.autoSideFilter === "BOTH" || state.autoSideFilter === "LONG";
