@@ -613,8 +613,8 @@
     let h1Class = "bg-white/5 text-gray-300 border-white/15";
     if (k1hList.length >= 25) {
       const c1h = k1hList.map(c => c.close);
-      const e20_1h = calcEma(c1h, 20);
-      const e50_1h = calcEma(c1h, Math.min(50, c1h.length));
+      const e20_1h = calcEMA(c1h, 20);
+      const e50_1h = calcEMA(c1h, Math.min(50, c1h.length));
       const le20 = e20_1h[e20_1h.length - 1] || price;
       const le50 = e50_1h[e50_1h.length - 1] || price;
       if (price > le20 && le20 >= le50 * 0.999) {
@@ -2868,14 +2868,19 @@
       state.loadedSymbol = clean;
       state.isLoadingSymbol = false;
       connectMainWs(clean, mySeq);
-      renderUI(true);
-      renderVerificationLog();
     } catch (err) {
       if (mySeq !== state.loadSeq || (err && err.name === "AbortError")) return;
       state.isLoadingSymbol = false;
       state.unsupportedSymbol = true;
       state.streamStatus = `⚠️ Không có luồng Binance cho ${formatDisplayPair(clean)}`;
       renderUI(false);
+      return;
+    }
+    try {
+      renderUI(true);
+      renderVerificationLog();
+    } catch (uiErr) {
+      console.error("[SignalPro] renderUI error:", uiErr);
     }
   }
 
