@@ -320,6 +320,22 @@
       border-color: #fb7185 !important;
       background: linear-gradient(135deg, rgba(244, 63, 94, 0.38), rgba(136, 19, 55, 0.55)) !important;
     }
+    @keyframes spWarnPulseDanger {
+      0%, 100% { box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.75), 0 0 16px rgba(244, 63, 94, 0.40); }
+      50% { box-shadow: 0 0 0 2px rgba(251, 113, 133, 1), 0 0 26px rgba(244, 63, 94, 0.78); }
+    }
+    @keyframes spWarnPulseAmber {
+      0%, 100% { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.70), 0 0 14px rgba(245, 158, 11, 0.35); }
+      50% { box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.95), 0 0 22px rgba(245, 158, 11, 0.65); }
+    }
+    .sp-warn-pulse-danger {
+      animation: spWarnPulseDanger 1.25s ease-in-out infinite;
+      border-color: #fb7185 !important;
+    }
+    .sp-warn-pulse-amber {
+      animation: spWarnPulseAmber 1.4s ease-in-out infinite;
+      border-color: #fbbf24 !important;
+    }
 
     /* Thanh kéo co giãn biểu đồ kiểu Binance Futures V2.9 (sáng vàng khi rê chuột / đang kéo) */
     .sp-cockpit-flex {
@@ -1869,6 +1885,8 @@
             </div>
           </div>
           <div id="spAlertBanner" class="hidden"></div>
+          <!-- [V3.0 PRO]: DẢI CẢNH BÁO BIẾN ĐỘNG & GÓC NHÌN BOT PC2 ĐẶT NGAY DƯỚI CHUÔNG BÁO (CHUẨN TẦM NHÌN, PHÁT SÁNG KHI CÓ BIẾN ĐỘNG!) -->
+          <div id="spRedTrapsBox"></div>
           <div id="spPinToast" class="hidden text-[11px] font-bold text-amber-300 bg-amber-400/10 border border-amber-400/30 rounded-lg px-2.5 py-1"></div>
         </div>
 
@@ -1887,6 +1905,7 @@
                 <span id="spCurrentPrice" class="text-lg sm:text-xl font-black text-amber-400 mono-font">--</span>
                 <span id="spPriceChgBadge" class="px-2 py-0.5 rounded-lg text-[11px] font-black mono-font bg-white/10 text-gray-300">0.00%</span>
                 <span id="spAssetClassBadge" class="px-2 py-0.5 rounded-full text-[10px] font-black border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
+                <span id="spH1TrendBadge" class="px-2 py-0.5 rounded-full text-[10px] font-black border bg-white/5 text-gray-300 border-white/15" title="Xu hướng khung lớn 1H (EMA20/EMA50 + VWAP 1H) chống vào ngược sóng chính">1H: --</span>
                 <a id="spTopBinanceBtn" href="https://www.binance.com/vi/futures/BTCUSDT" target="_blank" rel="noopener noreferrer"
                   title="Mở ngay cặp này trên sàn Binance Futures"
                   class="px-2 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 text-[11px] font-bold transition inline-flex items-center gap-1">
@@ -2056,9 +2075,6 @@
           </div>
         </div>
 
-        <!-- DẢI CẢNH BÁO ĐÈN ĐỎ & GÓC NHÌN BOT PC2 -->
-        <div id="spRedTrapsBox"></div>
-
         <!-- TẦNG 3: BẢNG 6 MỐC VÀNG DẠNG THANH CỘT GỌN + THƯỚC KẾ HOẠCH GIÁ CHO 2 PHE (LONG | SHORT) -->
         <div id="spDualSidesContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           <div class="kenzo-card p-5 text-center text-xs text-gray-400">Đang tải bảng chấm điểm PHE MUA (LONG)...</div>
@@ -2078,15 +2094,28 @@
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
+              <!-- [V3.0 PRO]: Thanh cửa sổ trượt thời gian thực (2h mặc định = +23.8% Edge thực nghiệm!) -->
+              <div id="spAuditWinBar" class="flex items-center bg-black/50 p-0.5 rounded-lg border border-cyan-400/30 text-[10px]" title="Chọn cửa sổ trượt thời gian thực để biết phe nào đang dễ thắng nhất mà không cần xóa dữ liệu">
+                <button data-auditwin="2h" class="sp-audit-win px-2 py-1 rounded font-black bg-cyan-400 text-black">⚡ 2 Giờ</button>
+                <button data-auditwin="4h" class="sp-audit-win px-2 py-1 rounded font-bold text-gray-300">4 Giờ</button>
+                <button data-auditwin="6h" class="sp-audit-win px-2 py-1 rounded font-bold text-gray-300">6 Giờ</button>
+                <button data-auditwin="24h" class="sp-audit-win px-2 py-1 rounded font-bold text-gray-300">24 Giờ</button>
+                <button data-auditwin="ALL" class="sp-audit-win px-2 py-1 rounded font-bold text-gray-300">Tất cả</button>
+              </div>
               <div class="flex items-center bg-black/50 p-0.5 rounded-lg border border-white/10 text-[10px]">
-                <button data-logfilter="ALL" class="sp-log-filter px-2 py-1 rounded font-black bg-amber-400 text-black">Tất cả</button>
+                <button data-logfilter="ALL" class="sp-log-filter px-2 py-1 rounded font-black bg-amber-400 text-black">Mọi mốc</button>
                 <button data-logfilter="5" class="sp-log-filter px-2 py-1 rounded font-bold text-gray-300">≥ 5/6</button>
                 <button data-logfilter="6" class="sp-log-filter px-2 py-1 rounded font-bold text-gray-300">6/6</button>
               </div>
-              <button id="spBtnClearLog" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white/[0.04] hover:bg-rose-500/20 text-gray-300 hover:text-rose-300 border border-white/10 transition">
-                Xóa Log Trình Duyệt
+              <button id="spBtnClearLog" title="Bảo lưu toàn bộ log cũ trên PC2 vào data/signal_pro_archive/ rồi làm mới sạch cả PC2 + Trình duyệt về phiên mới tinh" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 transition">
+                📦 Lưu Trữ &amp; Làm Mới (PC2 + Web)
               </button>
             </div>
+          </div>
+
+          <!-- [V3.0 PRO]: LA BÀN PHE THẮNG THEO CỬA SỔ TRƯỢT (TỰ ĐỘNG CẬP NHẬT LIÊN TỤC) -->
+          <div id="spCompassBanner" class="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-[11px] text-gray-300">
+            🧭 Đang tính La Bàn Phe Thắng 2 Giờ gần nhất từ PC2...
           </div>
 
           <!-- Bảng Ma Trận Xác Suất Từng Ngưỡng Từ PC2 24/7 -->
@@ -2203,8 +2232,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261207_pro_vi_v2_9_1"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261207_pro_vi_v2_9"></script>
+  <script src="js/signal_pro_terminal.js?v=20261207_pro_vi_v3_0_0"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261207_pro_vi_v3_0_0"></script>
   <script>
     lucide.createIcons();
   </script>

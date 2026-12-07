@@ -171,6 +171,11 @@
     lastAutoAckText: "",
     lastHtmlCache: new Map(),
     logFilter: "ALL",
+    auditWindow: "2h", // [V3.0 PRO]: Mặc định cửa sổ trượt 2 Giờ (+23.8% Edge thực nghiệm!)
+    lastWarnSig: "",
+    lastWarnSoundTs: 0,
+    lastCompass2hSide: "",
+    compassFlipNotice: null,
     showVwap: true,
     showEma: true,
     showWalls: true,
@@ -210,7 +215,7 @@
     isLoadingSymbol: false,
     loadedSymbol: "",
 
-    btc: { price: 0, chg1m: 0, chg15m: 0, klines1m: [] },
+    btc: { price: 0, chg1m: 0, chg3m: 0, chg5m: 0, chg15m: 0, klines1m: [] },
     watchScores: new Map(),
     lastAlertTs: new Map(),
     activeAlertChips: new Map(),
@@ -602,6 +607,26 @@
     const look1h = k1hList.slice(-24);
     const pdh = look1h.length ? Math.max(...look1h.map(c => c.high)) : swingHigh20;
     const pdl = look1h.length ? Math.min(...look1h.map(c => c.low)) : swingLow20;
+    // [V3.0 PRO]: Chấm xu hướng khung lớn 1H (EMA20/EMA50 + VWAP 1H) chống vào ngược sóng chính kiểu ca AAVE!
+    let h1Trend = "NEUTRAL";
+    let h1Label = "1H: ĐI NGANG";
+    let h1Class = "bg-white/5 text-gray-300 border-white/15";
+    if (k1hList.length >= 25) {
+      const c1h = k1hList.map(c => c.close);
+      const e20_1h = calcEma(c1h, 20);
+      const e50_1h = calcEma(c1h, Math.min(50, c1h.length));
+      const le20 = e20_1h[e20_1h.length - 1] || price;
+      const le50 = e50_1h[e50_1h.length - 1] || price;
+      if (price > le20 && le20 >= le50 * 0.999) {
+        h1Trend = "BULL";
+        h1Label = "1H TĂNG 🟢";
+        h1Class = "bg-emerald-500/15 text-emerald-300 border-emerald-400/40";
+      } else if (price < le20 && le20 <= le50 * 1.001) {
+        h1Trend = "BEAR";
+        h1Label = "1H GIẢM 🔴";
+        h1Class = "bg-rose-500/15 text-rose-300 border-rose-400/40";
+      }
+    }
 
     // Orderbook L20 (lọc chuẩn: Tường Bán >= giá hiện tại, Tường Mua <= giá hiện tại -> không bao giờ lệch!)
     const bidSum = (ob.bids || []).reduce((s, x) => s + x[0] * x[1], 0);
@@ -630,11 +655,15 @@
     }
 
     const symChg15m = k15m.length >= 2 ? ((price - prev15m.open) / Math.max(prev15m.open, 1e-12)) * 100 : 0;
-    const btc1m = state.btc.chg1m;
-    const btc15m = state.btc.chg15m;
+    const btc1m = Number(state.btc.chg1m || 0);
+    const btc3m = Number(state.btc.chg3m || 0);
+    const btc5m = Number(state.btc.chg5m || 0);
+    const btc15m = Number(state.btc.chg15m || 0);
     const isBtcPair = extractBase(cleanTarget) === "BTC";
-    const btcDumpDanger = !isBtcPair && assetKey !== "TRADFI_1X" && assetKey !== "TRADFI_ETF_3X" && (btc1m <= -0.25 || btc15m <= -0.95);
-    const btcPumpDanger = !isBtcPair && assetKey !== "TRADFI_1X" && assetKey !== "TRADFI_ETF_3X" && (btc1m >= 0.25 || btc15m >= 0.95);
+    const isTradfiAsset = assetKey === "TRADFI_1X" || assetKey === "TRADFI_ETF_3X";
+    // [V3.0 PRO]: Vá mù BTC 3p/5p (chặn ca AAVE khi BTC 15p vẫn âm nhưng 3p/5p đã quay đầu dựng cột xanh!)
+    const btcDumpDanger = !isBtcPair && !isTradfiAsset && (btc1m <= -0.25 || btc3m <= -0.28 || btc5m <= -0.40 || btc15m <= -0.95);
+    const btcPumpDanger = !isBtcPair && !isTradfiAsset && (btc1m >= 0.25 || btc3m >= 0.28 || btc5m >= 0.40 || btc15m >= 0.95);
 
     const chaseLongPct = ((price - Math.min(lastEma20_1m, vwap15Cur.vwap)) / Math.max(price, 1e-12)) * 100;
     const chaseShortPct = ((Math.max(lastEma20_1m, vwap15Cur.vwap) - price) / Math.max(price, 1e-12)) * 100;
@@ -697,9 +726,9 @@
         title: "5. Tiền OI & Nhịp BTC",
         pass: !btcDumpDanger && !fundingTooHotLong && oiQuadrant.code !== "SHORT_COVER",
         pct: (!btcDumpDanger && oiQuadrant.code !== "SHORT_COVER") ? 100 : 25,
-        curText: isBtcPair ? oiQuadrant.label : `BTC ${btc15m >= 0 ? "+" : ""}${btc15m.toFixed(2)}%`,
-        reqText: "BTC êm · OI thật",
-        explain: btcDumpDanger ? "BTC đang xả mạnh — cấm Mua ngược!" : (oiQuadrant.code === "SHORT_COVER" ? "Đà tăng rỗng do đóng Short." : "Bối cảnh BTC & phái sinh an toàn.")
+        curText: isTradfiAsset ? "Phiên TradFi" : (isBtcPair ? oiQuadrant.label : `BTC 3p:${btc3m >= 0 ? "+" : ""}${btc3m.toFixed(2)}% · 5p:${btc5m >= 0 ? "+" : ""}${btc5m.toFixed(2)}%`),
+        reqText: isTradfiAsset ? "Không ngược phiên" : "BTC 3p/5p êm",
+        explain: btcDumpDanger ? `BTC đang xả mạnh (3p:${btc3m.toFixed(2)}%, 5p:${btc5m.toFixed(2)}%) — cấm Mua ngược!` : (oiQuadrant.code === "SHORT_COVER" ? "Đà tăng rỗng do đóng Short." : "Bối cảnh BTC & phái sinh an toàn.")
       },
       {
         title: "6. Cò nến 1p & Không đuổi",
@@ -757,9 +786,9 @@
         title: "5. Tiền OI & Nhịp BTC",
         pass: !btcPumpDanger && !fundingTooHotShort && oiQuadrant.code !== "LONG_FLUSH",
         pct: (!btcPumpDanger && oiQuadrant.code !== "LONG_FLUSH") ? 100 : 25,
-        curText: isBtcPair ? oiQuadrant.label : `BTC ${btc15m >= 0 ? "+" : ""}${btc15m.toFixed(2)}%`,
-        reqText: "BTC không bơm · OI êm",
-        explain: btcPumpDanger ? "BTC đang bơm mạnh — cấm Bán cản tàu!" : (oiQuadrant.code === "LONG_FLUSH" ? "Vừa quét cắt lỗ Long, dễ bật hồi." : "Bối cảnh BTC & phái sinh ủng hộ Bán.")
+        curText: isTradfiAsset ? "Phiên TradFi" : (isBtcPair ? oiQuadrant.label : `BTC 3p:${btc3m >= 0 ? "+" : ""}${btc3m.toFixed(2)}% · 5p:${btc5m >= 0 ? "+" : ""}${btc5m.toFixed(2)}%`),
+        reqText: isTradfiAsset ? "Không ngược phiên" : "BTC 3p/5p không bơm",
+        explain: btcPumpDanger ? `BTC đang bơm mạnh (3p:+${btc3m.toFixed(2)}%, 5p:+${btc5m.toFixed(2)}%) — cấm Bán cản tàu!` : (oiQuadrant.code === "LONG_FLUSH" ? "Vừa quét cắt lỗ Long, dễ bật hồi." : "Bối cảnh BTC & phái sinh ủng hộ Bán.")
       },
       {
         title: "6. Cò nến 1p & Không đuổi",
@@ -783,16 +812,50 @@
     const bearPower = 100 - bullPower;
 
     const redTraps = [];
-    if (isTwinWick) redTraps.push({ icon: "⚠️", title: "Bẫy Quét Râu 2 Đầu (15p)", desc: `Râu trên ${w15.uw.toFixed(0)}% & râu dưới ${w15.lw.toFixed(0)}% — nên đứng ngoài.` });
-    if (btcDumpDanger) redTraps.push({ icon: "🔻", title: "BTC Đang Xả Mạnh", desc: `BTC 1p: ${btc1m.toFixed(2)}% · 15p: ${btc15m.toFixed(2)}% — cấm Mua ngược bão.` });
-    if (btcPumpDanger) redTraps.push({ icon: "🚀", title: "BTC Đang Bơm Mạnh", desc: `BTC 1p: +${btc1m.toFixed(2)}% · 15p: +${btc15m.toFixed(2)}% — cấm Bán cản tàu.` });
-    if (fundingWindowDanger) redTraps.push({ icon: "⏰", title: "Sát Giờ Funding (<10p)", desc: "Hay quét râu mạnh 2 đầu quanh giờ quyết toán." });
-    if (fundingTooHotLong) redTraps.push({ icon: "🔥", title: "Funding Dương Quá Cao", desc: `+${fundingPct.toFixed(3)}% — rủi ro quét mạnh phe Mua.` });
-    else if (fundingTooHotShort) redTraps.push({ icon: "🔥", title: "Funding Âm Sâu", desc: `${fundingPct.toFixed(3)}% — rủi ro kéo giật phe Bán.` });
-    if (spreadPct > profile.maxSpreadPct) redTraps.push({ icon: "📏", title: "Spread Quá Rộng", desc: `${spreadPct.toFixed(3)}% (ngưỡng ≤ ${profile.maxSpreadPct}%) — dễ trượt giá Market.` });
-    if (!chaseLongSafe && longScore >= 4) redTraps.push({ icon: "🏃", title: "Đừng Đuổi Đỉnh", desc: `Giá cao hơn vùng chuẩn +${chaseLongPct.toFixed(2)}%.` });
-    if (!chaseShortSafe && shortScore >= 4) redTraps.push({ icon: "🏃", title: "Đừng Bán Đuổi Đáy", desc: `Giá thấp hơn vùng chuẩn -${chaseShortPct.toFixed(2)}%.` });
-    if (ob.wallEvent) redTraps.push({ icon: "🧱", title: "Biến Động Tường Lớn", desc: ob.wallEvent });
+    if (isTwinWick) redTraps.push({ icon: "⚠️", severity: "danger", title: "Bẫy Quét Râu 2 Đầu (15p)", desc: `Râu trên ${w15.uw.toFixed(0)}% & râu dưới ${w15.lw.toFixed(0)}% — nên đứng ngoài.` });
+    if (btcDumpDanger) redTraps.push({ icon: "🔻", severity: "danger", title: "BTC Đang Xả Mạnh (Cấm LONG)", desc: `1p: ${btc1m.toFixed(2)}% · 3p: ${btc3m.toFixed(2)}% · 5p: ${btc5m.toFixed(2)}% · 15p: ${btc15m.toFixed(2)}%.` });
+    if (btcPumpDanger) redTraps.push({ icon: "🚀", severity: "danger", title: "BTC Đang Bơm Mạnh (Cấm SHORT)", desc: `1p: +${btc1m.toFixed(2)}% · 3p: +${btc3m.toFixed(2)}% · 5p: +${btc5m.toFixed(2)}% · 15p: ${btc15m >= 0 ? "+" : ""}${btc15m.toFixed(2)}%.` });
+    // [V3.0 PRO]: Cảnh báo ngược xu hướng 1H & Phanh chống đuổi 6/6 / RSI cực đoan!
+    if (h1Trend === "BULL" && shortScore >= 4 && shortScore >= longScore) {
+      redTraps.push({ icon: "🧭", severity: "amber", title: "Ngược Xu Hướng 1H TĂNG", desc: "Khung 1H đang tăng (giá > EMA20 ≥ EMA50) — SHORT dễ bị giật hồi như ca AAVE, chỉ ăn ngắn hoặc bỏ qua!" });
+    } else if (h1Trend === "BEAR" && longScore >= 4 && longScore >= shortScore) {
+      redTraps.push({ icon: "🧭", severity: "amber", title: "Ngược Xu Hướng 1H GIẢM", desc: "Khung 1H đang giảm (giá < EMA20 ≤ EMA50) — LONG ngược sóng chính dễ bị xả tiếp!" });
+    }
+    if (shortScore >= 4 && rsi15 <= 36) {
+      redTraps.push({ icon: "🔥", severity: "danger", title: "Quá Bán / Đu Đáy 15M", desc: `RSI 15p = ${rsi15.toFixed(0)} ≤ 36 — dễ dính sóng bật hồi ngắn hạn!` });
+    } else if (longScore >= 4 && rsi15 >= 72) {
+      redTraps.push({ icon: "🔥", severity: "danger", title: "Quá Mua / Đu Đỉnh 15M", desc: `RSI 15p = ${rsi15.toFixed(0)} ≥ 72 — tránh đuổi đỉnh cuối sóng!` });
+    }
+    if ((longScore >= 6 || shortScore >= 6) && atr15 >= 2.8) {
+      redTraps.push({ icon: "⚡", severity: "amber", title: "Bẫy Đuổi 6/6 Biến Động Gắt", desc: `ATR ${atr15.toFixed(2)}% ≥ 2.8% + đủ 6/6 (lịch sử 500 mẫu dễ chạy muộn) — cân nhắc hạ đòn bẩy hoặc chờ hồi nhẹ.` });
+    }
+    if (!isTradfiAsset && Number(state.quickLeverage || 10) >= 8 && atr15 >= 3.0) {
+      redTraps.push({ icon: "🎚️", severity: "amber", title: `Cảnh Báo Đòn Bẩy ${state.quickLeverage}x`, desc: `Biến động ATR=${atr15.toFixed(2)}% ≥ 3.0% — đi ${state.quickLeverage}x rất dễ lỗ sâu khi quét râu.` });
+    }
+    if (isTradfiAsset) {
+      const vnHr = (new Date().getUTCHours() + 7) % 24;
+      const vnMin = new Date().getUTCMinutes();
+      const vnTotalM = vnHr * 60 + vnMin;
+      if (vnTotalM >= 20 * 60 + 25 && vnTotalM <= 22 * 60 + 30) {
+        redTraps.push({ icon: "🏛️", severity: "amber", title: "Khung Mở Phiên Mỹ (20:30–22:30 VN)", desc: "Cổ phiếu/ETF Mỹ hay quét Gap 2 đầu mạnh — hạn chế cản tàu đầu phiên!" });
+      }
+    }
+    // Cảnh báo theo La Bàn 2 Giờ của PC2 (chỉ áp dụng Crypto khi 2h Compass đang áp đảo >= 12%!)
+    const w2c = state.pc2Audit && state.pc2Audit.windows ? state.pc2Audit.windows["2h"] : null;
+    if (!isTradfiAsset && w2c && (w2c.dominant_side === "LONG" || w2c.dominant_side === "SHORT")) {
+      if (w2c.dominant_side === "LONG" && shortScore >= 4 && shortScore > longScore) {
+        redTraps.push({ icon: "🧭", severity: "amber", title: `Ngược Phe Áp Đảo 2 Giờ (MUA ${w2c.long_wr}% vs BÁN ${w2c.short_wr}%)`, desc: `2h qua PC2 ghi phe MUA áp đảo +${Math.abs(w2c.gap_pct).toFixed(1)}% (${w2c.decided} mẫu) — thận trọng khi SHORT!` });
+      } else if (w2c.dominant_side === "SHORT" && longScore >= 4 && longScore > shortScore) {
+        redTraps.push({ icon: "🧭", severity: "amber", title: `Ngược Phe Áp Đảo 2 Giờ (BÁN ${w2c.short_wr}% vs MUA ${w2c.long_wr}%)`, desc: `2h qua PC2 ghi phe BÁN áp đảo +${Math.abs(w2c.gap_pct).toFixed(1)}% (${w2c.decided} mẫu) — thận trọng khi LONG!` });
+      }
+    }
+    if (fundingWindowDanger) redTraps.push({ icon: "⏰", severity: "amber", title: "Sát Giờ Funding (<10p)", desc: "Hay quét râu mạnh 2 đầu quanh giờ quyết toán." });
+    if (fundingTooHotLong) redTraps.push({ icon: "🔥", severity: "amber", title: "Funding Dương Quá Cao", desc: `+${fundingPct.toFixed(3)}% — rủi ro quét mạnh phe Mua.` });
+    else if (fundingTooHotShort) redTraps.push({ icon: "🔥", severity: "amber", title: "Funding Âm Sâu", desc: `${fundingPct.toFixed(3)}% — rủi ro kéo giật phe Bán.` });
+    if (spreadPct > profile.maxSpreadPct) redTraps.push({ icon: "📏", severity: "danger", title: "Spread Quá Rộng", desc: `${spreadPct.toFixed(3)}% (ngưỡng ≤ ${profile.maxSpreadPct}%) — dễ trượt giá Market.` });
+    if (!chaseLongSafe && longScore >= 4) redTraps.push({ icon: "🏃", severity: "danger", title: "Đừng Đuổi Đỉnh", desc: `Giá cao hơn vùng chuẩn +${chaseLongPct.toFixed(2)}%.` });
+    if (!chaseShortSafe && shortScore >= 4) redTraps.push({ icon: "🏃", severity: "danger", title: "Đừng Bán Đuổi Đáy", desc: `Giá thấp hơn vùng chuẩn -${chaseShortPct.toFixed(2)}%.` });
+    if (ob.wallEvent) redTraps.push({ icon: "🧱", severity: "amber", title: "Biến Động Tường Lớn", desc: ob.wallEvent });
 
     const longPlan = {
       entry: price,
@@ -815,7 +878,8 @@
       pdh, pdl, topBidWall, topAskWall, spreadPct, isTwinWick,
       takerBuyPct, takerSellPct, netDelta60s, obBidPct, obAskPct,
       bullAbsorption, bearAbsorption, absorptionLabel, absorptionPillClass,
-      oiQuadrant, fundingPct, msToFunding, btc1m, btc15m,
+      oiQuadrant, fundingPct, msToFunding, btc1m, btc3m, btc5m, btc15m, btcDumpDanger, btcPumpDanger, isTradfiAsset,
+      h1Trend, h1Label, h1Class,
       longChecks, shortChecks, longScore, shortScore, bullPower, bearPower,
       redTraps, longPlan, shortPlan, botRadar, botPos
     };
@@ -1018,11 +1082,42 @@
     }
   }
 
+  function playWarningAlertSound() {
+    if (!state.soundEnabled) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = state.audioCtx || (state.audioCtx = new Ctx());
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      const now = ctx.currentTime;
+      [[660, 0.00, 0.11], [520, 0.14, 0.14]].forEach(([freq, offset, dur]) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now + offset);
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.14, now + offset + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + dur + 0.02);
+      });
+    } catch (_) {}
+  }
+
   function renderVerificationLog() {
     const tbody = document.getElementById("spVerificationLogBody");
     const badge = document.getElementById("spLogSummaryBadge");
     const matrixEl = document.getElementById("spProbMatrixGrid");
+    const compassEl = document.getElementById("spCompassBanner");
     if (!tbody) return;
+
+    const winKey = state.auditWindow || "2h";
+    const winSecMap = { "2h": 2 * 3600, "4h": 4 * 3600, "6h": 6 * 3600, "24h": 24 * 3600, "ALL": 0 };
+    const winLabelMap = { "2h": "2 Giờ qua", "4h": "4 Giờ qua", "6h": "6 Giờ qua", "24h": "24 Giờ qua", "ALL": "Toàn bộ phiên" };
+    const winSec = winSecMap[winKey] || 0;
+    const nowMs = Date.now();
 
     // 1. Gộp danh sách tín hiệu từ PC2 24/7 + Trình duyệt (ưu tiên PC2 24/7 vì chạy liên tục)
     const pc2Recent = (state.pc2Audit && Array.isArray(state.pc2Audit.recent))
@@ -1048,24 +1143,104 @@
       : [];
 
     const webRecent = (state.verificationLog || []).map(r => ({ ...r, source: r.source || "Trình duyệt", powerPct: Number(r.powerPct || 65) }));
-    const combined = [...pc2Recent, ...webRecent].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    const combinedAll = [...pc2Recent, ...webRecent].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    const combinedWin = winSec > 0
+      ? combinedAll.filter(r => r.ts > 0 && (nowMs - r.ts) <= winSec * 1000)
+      : combinedAll;
 
-    // 2. Render Ma Trận Xác Suất Theo Từng Ngưỡng (PC2 24/7 hoặc tính trực tiếp trên danh sách gộp)
+    // [V3.0 PRO]: Ưu tiên dùng windows[winKey] tính trực tiếp trên toàn bộ 500 mẫu PC2; tự fallback sang lọc client nếu PC2 chưa restart
+    const pc2WinStats = (state.pc2Audit && state.pc2Audit.windows && state.pc2Audit.windows[winKey])
+      ? state.pc2Audit.windows[winKey]
+      : null;
+
+    // Tính La Bàn Phe Thắng cho cửa sổ đang chọn (và theo dõi đổi chiều trên cửa sổ 2h!)
+    let compassStats = pc2WinStats;
+    if (!compassStats) {
+      const decRows = combinedWin.filter(r => ["SCALP", "BE", "TP1", "SL"].includes(r.outcome));
+      const lRows = decRows.filter(r => r.side === "LONG");
+      const sRows = decRows.filter(r => r.side === "SHORT");
+      const lWins = lRows.filter(r => r.outcome !== "SL").length;
+      const sWins = sRows.filter(r => r.outcome !== "SL").length;
+      const lWr = lRows.length ? Math.round((lWins / lRows.length) * 1000) / 10 : 0;
+      const sWr = sRows.length ? Math.round((sWins / sRows.length) * 1000) / 10 : 0;
+      const gap = Math.round((lWr - sWr) * 10) / 10;
+      const dom = (decRows.length < 15 || lRows.length < 4 || sRows.length < 4)
+        ? "INSUFFICIENT"
+        : (gap >= 12 ? "LONG" : (gap <= -12 ? "SHORT" : "NEUTRAL"));
+      compassStats = {
+        total: combinedWin.length, decided: decRows.length,
+        wins: lWins + sWins, sl: decRows.length - (lWins + sWins),
+        win_rate: decRows.length ? Math.round(((lWins + sWins) / decRows.length) * 1000) / 10 : 0,
+        long_n: lRows.length, long_wr: lWr, short_n: sRows.length, short_wr: sWr,
+        gap_pct: gap, dominant_side: dom
+      };
+    }
+
+    // Theo dõi đảo pha của cửa sổ 2h để báo hiệu ứng ngay trên dải đầu chart!
+    const w2Live = (state.pc2Audit && state.pc2Audit.windows && state.pc2Audit.windows["2h"]) || (winKey === "2h" ? compassStats : null);
+    if (w2Live && w2Live.dominant_side && w2Live.dominant_side !== "INSUFFICIENT") {
+      if (state.lastCompass2hSide && state.lastCompass2hSide !== w2Live.dominant_side) {
+        state.compassFlipNotice = {
+          ts: Date.now(),
+          from: state.lastCompass2hSide,
+          to: w2Live.dominant_side,
+          long_wr: w2Live.long_wr,
+          short_wr: w2Live.short_wr,
+          gap_pct: w2Live.gap_pct
+        };
+      }
+      state.lastCompass2hSide = w2Live.dominant_side;
+    }
+
+    if (compassEl) {
+      const c = compassStats;
+      const lbl = winLabelMap[winKey] || winKey;
+      let pillHtml = "";
+      let boxCls = "px-3 py-2 rounded-xl border text-[11px] flex flex-wrap items-center justify-between gap-2 ";
+      if (c.dominant_side === "LONG") {
+        boxCls += "bg-emerald-500/[0.09] border-emerald-400/45 text-emerald-200";
+        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 font-black">🟢 PHE MUA ĐANG ÁP ĐẢO (+${Math.abs(c.gap_pct).toFixed(1)}% Edge · Ưu tiên LONG)</span>`;
+      } else if (c.dominant_side === "SHORT") {
+        boxCls += "bg-rose-500/[0.09] border-rose-400/45 text-rose-200";
+        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 font-black">🔴 PHE BÁN ĐANG ÁP ĐẢO (+${Math.abs(c.gap_pct).toFixed(1)}% Edge · Ưu tiên SHORT)</span>`;
+      } else if (c.dominant_side === "NEUTRAL") {
+        boxCls += "bg-amber-500/[0.08] border-amber-400/35 text-amber-200";
+        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-black">⚖️ 2 PHE CÂN BẰNG / ĐANG XOAY PHA (Chênh ${c.gap_pct >= 0 ? "+" : ""}${c.gap_pct.toFixed(1)}%)</span>`;
+      } else {
+        boxCls += "bg-white/[0.04] border-white/15 text-gray-300";
+        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-white/10 text-gray-200 font-bold">⏳ Đang gom mẫu (${c.decided}/15 mẫu phân định để khóa La Bàn)</span>`;
+      }
+      compassEl.className = boxCls;
+      compassEl.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-black text-white">🧭 LA BÀN ${lbl.toUpperCase()}:</span>
+          ${pillHtml}
+        </div>
+        <div class="mono-font text-[11px] flex flex-wrap items-center gap-3">
+          <span>🟢 LONG: <strong class="text-emerald-300">${c.long_wr}%</strong> <span class="text-gray-400">(${c.long_n} mẫu)</span></span>
+          <span>🔴 SHORT: <strong class="text-rose-300">${c.short_wr}%</strong> <span class="text-gray-400">(${c.short_n} mẫu)</span></span>
+          <span class="text-cyan-300">Tổng: <strong>${c.total}</strong> mẫu (${c.decided} đã phân định)</span>
+        </div>
+      `;
+    }
+
+    // 2. Render Ma Trận Xác Suất Theo Từng Ngưỡng (đúng theo cửa sổ đang chọn!)
     if (matrixEl) {
-      let matrix = (state.pc2Audit && Array.isArray(state.pc2Audit.matrix) && state.pc2Audit.total_logged > 0)
-        ? state.pc2Audit.matrix
-        : null;
+      let matrix = (pc2WinStats && Array.isArray(pc2WinStats.matrix)) ? pc2WinStats.matrix : null;
+      if (!matrix && winKey === "ALL" && state.pc2Audit && Array.isArray(state.pc2Audit.matrix) && state.pc2Audit.total_logged > 0) {
+        matrix = state.pc2Audit.matrix;
+      }
       if (!matrix) {
         const specs = [
           ["4/6 · ≥60%", r => r.score === 4 && r.powerPct >= 60],
-          ["5/6 · ≥60%", r => r.score === 5 && r.powerPct >= 60],
+          ["4/6 · ≥70%", r => r.score === 4 && r.powerPct >= 70],
           ["5/6 · ≥65%", r => r.score === 5 && r.powerPct >= 65],
           ["5/6 · ≥70%", r => r.score === 5 && r.powerPct >= 70],
-          ["6/6 · ≥65%", r => r.score >= 6 && r.powerPct >= 65],
+          ["5/6 · ≥75%", r => r.score === 5 && r.powerPct >= 75],
           ["6/6 · ≥70%", r => r.score >= 6 && r.powerPct >= 70]
         ];
         matrix = specs.map(([label, pred]) => {
-          const rows = combined.filter(pred);
+          const rows = combinedWin.filter(pred);
           const n = rows.length;
           const scalpPlus = rows.filter(r => ["SCALP", "BE", "TP1"].includes(r.outcome)).length;
           const slN = rows.filter(r => r.outcome === "SL").length;
@@ -1091,20 +1266,17 @@
       }).join("");
     }
 
-    // Lọc hiển thị theo nút Tất cả | >=5/6 | 6/6
-    const filtered = combined.filter(r => {
+    // Lọc hiển thị bảng chi tiết theo cửa sổ + nút Mọi mốc | >=5/6 | 6/6
+    const filtered = combinedWin.filter(r => {
       if (state.logFilter === "5") return r.score >= 5;
       if (state.logFilter === "6") return r.score >= 6;
       return true;
     });
 
-    const wins = filtered.filter(r => ["TP1", "BE", "SCALP"].includes(r.outcome)).length;
-    const losses = filtered.filter(r => r.outcome === "SL").length;
-    const decided = wins + losses;
     if (badge) {
       const pc2Count = Number(state.pc2Audit?.total_logged || 0);
-      const wr = decided > 0 ? ` · Đúng ${wins}/${decided} (${Math.round((wins / decided) * 100)}%)` : "";
-      badge.textContent = `PC2: ${pc2Count} mẫu · Web: ${webRecent.length}${wr}`;
+      const wr = compassStats.decided > 0 ? ` · Đúng ${compassStats.wins}/${compassStats.decided} (${Math.round(compassStats.win_rate)}%)` : "";
+      badge.textContent = `Cửa sổ ${winLabelMap[winKey] || winKey} · PC2: ${pc2Count} mẫu · Web: ${webRecent.length}${wr}`;
     }
 
     if (!filtered.length) {
@@ -1204,8 +1376,17 @@
     renderWatchlistBar();
     renderAlertBanner();
 
-    // 1. Âm thanh Chuông TradingView (giãn cách 45s/cặp/chiều)
-    if (now - (state.lastAlertTs.get(key) || 0) >= 45000) {
+    // 1. Âm thanh Chuông TradingView (giãn cách 45s/cặp/chiều — V3.0 PRO tự im lặng nếu ngược bão BTC 3p/5p!)
+    const isBtcOppBlocked = (
+      extractBase(clean) !== "BTC"
+      && classifyAsset(clean) !== "TRADFI_1X"
+      && classifyAsset(clean) !== "TRADFI_ETF_3X"
+      && (
+        (side === "SHORT" && (state.btc.chg1m >= 0.25 || state.btc.chg3m >= 0.28 || state.btc.chg5m >= 0.40 || state.btc.chg15m >= 0.95))
+        || (side === "LONG" && (state.btc.chg1m <= -0.25 || state.btc.chg3m <= -0.28 || state.btc.chg5m <= -0.40 || state.btc.chg15m <= -0.95))
+      )
+    );
+    if (!isBtcOppBlocked && now - (state.lastAlertTs.get(key) || 0) >= 45000) {
       state.lastAlertTs.set(key, now);
       playSignalAlertSound(side);
     }
@@ -1562,6 +1743,10 @@
     const cur = arr[arr.length - 1];
     state.btc.price = cur.close;
     state.btc.chg1m = cur.open > 0 ? ((cur.close - cur.open) / cur.open) * 100 : 0;
+    const ref3 = arr[Math.max(0, arr.length - 4)];
+    state.btc.chg3m = ref3.open > 0 ? ((cur.close - ref3.open) / ref3.open) * 100 : 0;
+    const ref5 = arr[Math.max(0, arr.length - 6)];
+    state.btc.chg5m = ref5.open > 0 ? ((cur.close - ref5.open) / ref5.open) * 100 : 0;
     const ref15 = arr[Math.max(0, arr.length - 16)];
     state.btc.chg15m = ref15.open > 0 ? ((cur.close - ref15.open) / ref15.open) * 100 : 0;
   }
@@ -2202,11 +2387,16 @@
           <div class="text-[11px] font-black ${a.oiQuadrant.tone} mt-0.5">${a.oiQuadrant.label}</div>
           <div class="text-[10px] text-gray-400 mono-font">${a.oiQuadrant.detail}</div>
         </div>
-        <div class="p-2 rounded-xl bg-black/45 border border-white/10">
-          <div class="text-[9px] text-gray-400 uppercase font-bold">Nhịp BTC &amp; Funding</div>
-          <div class="text-[11px] font-bold text-white mono-font mt-0.5">
-            BTC: <span class="${a.btc15m >= 0 ? "text-emerald-400" : "text-rose-400"}">${a.btc15m >= 0 ? "+" : ""}${a.btc15m.toFixed(2)}%</span>
-          </div>
+        <div class="p-2 rounded-xl bg-black/45 border ${a.btcPumpDanger || a.btcDumpDanger ? "border-rose-400/60 bg-rose-500/10" : "border-white/10"}">
+          <div class="text-[9px] text-gray-400 uppercase font-bold">${a.isTradfiAsset ? "Bối Cảnh TradFi &amp; Funding" : "Nhịp BTC (3p·5p·15p) &amp; Fund"}</div>
+          ${a.isTradfiAsset
+            ? `<div class="text-[11px] font-bold text-cyan-300 mono-font mt-0.5">🏛️ ${a.h1Label}</div>`
+            : `<div class="text-[10px] font-bold text-white mono-font mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                <span title="Biến động BTC 3 phút gần nhất">3p:<span class="${a.btc3m >= 0 ? "text-emerald-400" : "text-rose-400"}">${a.btc3m >= 0 ? "↗+" : "↘"}${a.btc3m.toFixed(2)}%</span></span>
+                <span title="Biến động BTC 5 phút gần nhất">5p:<span class="${a.btc5m >= 0 ? "text-emerald-400" : "text-rose-400"}">${a.btc5m >= 0 ? "+" : ""}${a.btc5m.toFixed(2)}%</span></span>
+                <span title="Biến động BTC 15 phút gần nhất" class="text-gray-400">15p:<span class="${a.btc15m >= 0 ? "text-emerald-300" : "text-rose-300"}">${a.btc15m >= 0 ? "+" : ""}${a.btc15m.toFixed(2)}%</span></span>
+              </div>`
+          }
           <div class="text-[10px] text-gray-400 mono-font">Fund: ${a.fundingPct >= 0 ? "+" : ""}${a.fundingPct.toFixed(4)}%</div>
         </div>
       </div>
@@ -2439,6 +2629,11 @@
       elAssetBadge.textContent = a.profile.label;
       elAssetBadge.className = `px-2.5 py-0.5 rounded-full text-[10px] font-black border ${a.profile.badgeClass}`;
     }
+    const elH1Badge = document.getElementById("spH1TrendBadge");
+    if (elH1Badge) {
+      elH1Badge.textContent = a.h1Label;
+      elH1Badge.className = `px-2 py-0.5 rounded-full text-[10px] font-black border ${a.h1Class}`;
+    }
     if (elAssetNote) elAssetNote.textContent = a.profile.note;
 
     // Pill Phân Kỳ CVD trên đầu biểu đồ 2
@@ -2538,36 +2733,69 @@
     renderVisualMeters(a);
     renderOrderbookLadder(a);
 
-    // Dải Đèn Đỏ Bẫy & Góc Nhìn Bot PC2
+    // [V3.0 PRO]: DẢI CẢNH BÁO BIẾN ĐỘNG & GÓC NHÌN BOT PC2 (ĐẶT NGAY DƯỚI CHUÔNG BÁO, PHÁT SÁNG & BÁO ÂM KHI CÓ BIẾN ĐỘNG MỚI!)
     const trapEl = document.getElementById("spRedTrapsBox");
     if (trapEl) {
       const blocks = [];
+      const hasDanger = a.redTraps.some(t => t.severity === "danger");
+      const hasAnyWarn = a.redTraps.length > 0;
+      const flipFresh = state.compassFlipNotice && (Date.now() - state.compassFlipNotice.ts <= 90000);
+
       if (a.botRadar || a.botPos) {
         const b = a.botRadar;
         const p = a.botPos;
+        const botWarn = b && /chặn|veto|cấm|ngược|thiếu/i.test(String(b.bottleneck_reason || b.radar_status || ""));
         blocks.push(`
-          <div class="p-3 rounded-xl bg-cyan-500/[0.07] border border-cyan-400/30 text-xs">
+          <div class="px-3 py-1.5 rounded-xl bg-cyan-500/[0.08] border ${botWarn ? "border-amber-400/50" : "border-cyan-400/35"} text-[11px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span class="font-black text-cyan-300">🤖 BOT PC2 (${a.displaySymbol}):</span>
-            ${p ? `<span class="text-emerald-300 font-bold ml-1">Đang mở ${p.side} ${p.leverage}x @ ${fmtPrice(p.entry_price)} (${p.trailing_status || "Bảo vệ vốn"})</span> · ` : ""}
-            ${b ? `<span class="text-gray-200 ml-1">Hướng <strong class="${String(b.side).toUpperCase() === "LONG" ? "text-emerald-400" : "text-rose-400"}">${b.side}</strong> (${Number(b.confidence_pct || 0).toFixed(1)}%) — <span class="text-amber-300">${b.bottleneck_reason || b.radar_status}</span></span>` : ""}
+            ${p ? `<span class="text-emerald-300 font-bold">Đang mở ${p.side} ${p.leverage}x @ ${fmtPrice(p.entry_price)} (${p.trailing_status || "Bảo vệ vốn"})</span> · ` : ""}
+            ${b ? `<span class="text-gray-200">Hướng <strong class="${String(b.side).toUpperCase() === "LONG" ? "text-emerald-400" : "text-rose-400"}">${b.side}</strong> (${Number(b.confidence_pct || 0).toFixed(1)}%) — <span class="text-amber-300 font-semibold">${b.bottleneck_reason || b.radar_status}</span></span>` : ""}
           </div>
         `);
       }
-      if (a.redTraps.length) {
+
+      if (flipFresh && !a.isTradfiAsset) {
+        const fn = state.compassFlipNotice;
         blocks.push(`
-          <div class="p-3 rounded-xl bg-rose-500/[0.08] border border-rose-500/35 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <span class="font-black text-rose-300">🚨 ĐÈN ĐỎ BẪY (${a.redTraps.length}):</span>
-            ${a.redTraps.map(t => `<span class="text-gray-200"><strong class="text-rose-300">${t.icon} ${t.title}:</strong> ${t.desc}</span>`).join("")}
+          <div class="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/65 text-[11px] font-black text-amber-200 sp-warn-pulse-amber flex flex-wrap items-center justify-between gap-2">
+            <span>🔄 ĐỔI PHA 2 GIỜ (PC2): La Bàn vừa xoay từ ${fn.from} → <strong>${fn.to}</strong> (MUA ${fn.long_wr}% vs BÁN ${fn.short_wr}% · Chênh ${fn.gap_pct >= 0 ? "+" : ""}${fn.gap_pct}%)!</span>
+          </div>
+        `);
+      }
+
+      if (hasAnyWarn) {
+        const pulseCls = hasDanger ? "bg-rose-500/[0.14] border-rose-400/70 sp-warn-pulse-danger" : "bg-amber-500/[0.11] border-amber-400/60 sp-warn-pulse-amber";
+        const hdrCls = hasDanger ? "text-rose-300" : "text-amber-300";
+        blocks.push(`
+          <div class="px-3 py-2 rounded-xl border ${pulseCls} flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+            <span class="font-black ${hdrCls}">${hasDanger ? "🚨 CẢNH BÁO NGUY HIỂM" : "⚠️ CẢNH BÁO BIẾN ĐỘNG"} (${a.redTraps.length}):</span>
+            ${a.redTraps.map(t => `<span class="text-gray-100"><strong class="${t.severity === "danger" ? "text-rose-300" : "text-amber-300"}">${t.icon} ${t.title}:</strong> ${t.desc}</span>`).join("")}
           </div>
         `);
       } else {
+        const cleanContext = a.isTradfiAsset
+          ? "Sạch bẫy TradFi (không râu 2 đầu, ngoài giờ biến động Gap mở phiên Mỹ, Spread an toàn)."
+          : `Sạch bẫy nguy hiểm (BTC 3p:${a.btc3m >= 0 ? "+" : ""}${a.btc3m.toFixed(2)}% · 5p:${a.btc5m >= 0 ? "+" : ""}${a.btc5m.toFixed(2)}% êm, ${a.h1Label}, không râu 2 đầu, Spread an toàn).`;
         blocks.push(`
-          <div class="px-3 py-2 rounded-xl bg-emerald-500/[0.06] border border-emerald-500/25 text-xs text-emerald-300 font-semibold">
-            ✅ Sạch bẫy nguy hiểm (không râu 2 đầu, không ngược bão BTC, không sát giờ Funding, Spread an toàn).
+          <div class="px-3 py-1.5 rounded-xl bg-emerald-500/[0.06] border border-emerald-500/25 text-[11px] text-emerald-300 font-semibold">
+            ✅ ${cleanContext}
           </div>
         `);
       }
-      setHtmlIfChanged("spRedTrapsBox", `<div class="space-y-2">${blocks.join("")}</div>`);
+
+      // Phát âm thanh cảnh báo nhẹ 1 lần khi xuất hiện cảnh báo nguy hiểm MỚI trong lúc đang xem chart!
+      const warnSig = hasDanger
+        ? `${a.symbol}|${a.redTraps.filter(t => t.severity === "danger").map(t => t.title).join(",")}`
+        : "";
+      if (warnSig && warnSig !== state.lastWarnSig && (Date.now() - state.lastWarnSoundTs) >= 25000) {
+        state.lastWarnSig = warnSig;
+        state.lastWarnSoundTs = Date.now();
+        playWarningAlertSound();
+      } else if (!warnSig) {
+        state.lastWarnSig = "";
+      }
+
+      setHtmlIfChanged("spRedTrapsBox", `<div class="space-y-1.5">${blocks.join("")}</div>`);
     }
 
     // 2 Cột Song Song Mốc Vàng Gọn Sắc Nét (LONG | SHORT) — dùng diff cache tránh nháy DOM
@@ -2945,11 +3173,43 @@
         }
       });
     }
+    // [V3.0 PRO]: Thanh chọn Cửa Sổ Trượt (2h / 4h / 6h / 24h / ALL)
+    document.querySelectorAll(".sp-audit-win").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const w = btn.getAttribute("data-auditwin") || "2h";
+        state.auditWindow = w;
+        document.querySelectorAll(".sp-audit-win").forEach(b => {
+          const active = b.getAttribute("data-auditwin") === w;
+          b.className = active
+            ? "sp-audit-win px-2 py-1 rounded font-black bg-cyan-400 text-black"
+            : "sp-audit-win px-2 py-1 rounded font-bold text-gray-300";
+        });
+        renderVerificationLog();
+      });
+    });
+
     if (btnClearLog) {
       btnClearLog.addEventListener("click", () => {
+        const pc2Cnt = Number(state.pc2Audit?.total_logged || 0);
+        const ok = window.confirm(
+          `BẢO LƯU & MỞ PHIÊN ĐO MỚI TINH (PC2 + TRÌNH DUYỆT)?\n\n` +
+          `• PC2 hiện có ${pc2Cnt} mẫu → sẽ được BẢO LƯU AN TOÀN vào thư mục data/signal_pro_archive/ trên PC2 (không mất dữ liệu lịch sử).\n` +
+          `• Sau đó xóa sạch bảng xác suất hiện tại trên CẢ PC2 + Cloud + Trình duyệt để đo phiên mới từ 0.\n\n` +
+          `Mẹo: Nếu anh chỉ muốn xem 2 giờ qua mà không cần reset, chỉ cần bấm nút "⚡ 2 Giờ" ngay bên cạnh!\n\nBấm OK để Bảo lưu & Làm mới toàn bộ.`
+        );
+        if (!ok) return;
         state.verificationLog = [];
+        state.pc2Audit = { total_logged: 0, matrix: [], windows: {}, recent: [], updated_at: "--" };
+        state.lastCompass2hSide = "";
+        state.compassFlipNotice = null;
         saveVerificationLog();
         renderVerificationLog();
+        if (typeof window.sendBotCommand === "function") {
+          window.sendBotCommand("signal_pro_archive_reset", {}, btnClearLog);
+          showPinToast("📦 Đã gửi lệnh Bảo lưu Archive & Làm mới toàn bộ log Signal Pro sang PC2!");
+        } else {
+          showPinToast("🧹 Đã xóa log trình duyệt (chưa có kết nối lệnh PC2).");
+        }
       });
     }
     if (btnFit) btnFit.addEventListener("click", fitLatestCandles);
