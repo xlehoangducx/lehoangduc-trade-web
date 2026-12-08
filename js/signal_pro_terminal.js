@@ -1221,9 +1221,9 @@
       tradeMode = { code: "NO_FADE", label: "⛔ SÓNG BƠM MẠNH — CẤM SHORT CẢN TÀU", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-400/45" };
     }
 
-    // [V4.0.2 PRO — BOM #205 P0-1 + P1-1]: Khóa sóng chết LOW_ATR_CHOP + gắn nhãn `side` cho từng Bẫy Đỏ để tránh bẫy phe đối diện khóa oan Auto-Entry!
-    const isLowAtrChopLong = atr15 < (profile.LONG.minAtr * 0.60);
-    const isLowAtrChopShort = atr15 < (profile.SHORT.minAtr * 0.60);
+    // [V4.0.3 PRO — BOM #206 P0-1 FIX]: Dùng đúng khóa `minAtrPct` của ASSET_PROFILES (khắc phục lỗi NaN trước đây khiến LOW_ATR_CHOP bị vô hiệu!)
+    const isLowAtrChopLong = atr15 < (Number(profile.LONG.minAtrPct || 0.55) * 0.60);
+    const isLowAtrChopShort = atr15 < (Number(profile.SHORT.minAtrPct || 0.70) * 0.60);
     const redTraps = [];
     if (isAtrBomb) redTraps.push({ icon: "💣", severity: "danger", side: "BOTH", title: `Bom Râu ATR 15p (${atr15.toFixed(2)}% ≥ ${atrBombCap}%)`, desc: `SL cố định ${profile.slPct}% chỉ bằng ${slAtrRatio.toFixed(2)}×ATR (rất dễ quét râu MFE=0%). Khuyến nghị SL động ${dynSlPct}% & giảm đòn bẩy hoặc bỏ qua!` });
     if (vetoStructLong) redTraps.push({ icon: "⛔", severity: "danger", side: "LONG", title: "Khóa Dao Rơi (Dưới VWAP + EMA20 + EMA50)", desc: `Giá dưới cả 3 trục xu hướng — Đồng hồ đã khóa trần phe MUA ≤ 35%!` });
