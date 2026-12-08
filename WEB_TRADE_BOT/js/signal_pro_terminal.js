@@ -970,6 +970,10 @@
     const atrRawSl = atr15 > 0.05 ? (atr15 * Number(profile.slAtrMult || 1.35)) : profile.slPct;
     const dynSlPct = Math.round(Math.max(slMinC, Math.min(levSlCapC, atrRawSl)) * 100) / 100;
     const effSlPct = dynSlPct;
+    // [V4.0.8 PRO — BOM #211 P1-2 FIX]: Tính riêng SL cho chế độ Auto-Entry (5x/4x/2x) để đòn bẩy đánh tay 10x–20x không làm co oan SL của lệnh Auto!
+    const qpAuto = getEffectiveQuickOrderParams(assetKey, cleanTarget, profile.slPct, true);
+    const levSlCapAuto = qpAuto.effLev >= 10 ? Math.max(slMinC, Math.min(slMaxC, Math.round((30 / qpAuto.effLev) * 100) / 100)) : slMaxC;
+    const autoSlPct = Math.round(Math.max(slMinC, Math.min(levSlCapAuto, atrRawSl)) * 100) / 100;
     const slAtrRatio = atr15 > 0.01 ? (effSlPct / atr15) : 9.9;
     const atrRawTp = atr15 > 0.05 ? (atr15 * Number(profile.tpAtrMult || 1.25)) : profile.tp1Pct;
     const effTp1Pct = Math.round(Math.max(Number(profile.tp1Min || profile.tp1Pct), Math.min(Number(profile.tp1Max || 4.5), atrRawTp)) * 100) / 100;
@@ -1303,7 +1307,7 @@
 
     return {
       symbol: cleanTarget, displaySymbol: formatDisplayPair(cleanTarget), assetKey, profile, price, symChg15m,
-      atr15, atrBombCap, isAtrBomb, isLowAtrChopLong, isLowAtrChopShort, dynSlPct, slAtrRatio, effSlPct, effTp1Pct,
+      atr15, atrBombCap, isAtrBomb, isLowAtrChopLong, isLowAtrChopShort, dynSlPct, slAtrRatio, effSlPct, autoSlPct, effTp1Pct,
       rvol15, rvol1m, adx15, diPlus15, diMinus15, rsi15,
       vwap15: vwap15Cur.vwap, vwapZ: vwap15Cur.z,
       st15Dir, vp24h, flow, rsBtc,
@@ -1347,6 +1351,7 @@
       nextFundingTime: state.nextFundingTime
     });
     if (!a) return null;
+    state.lastAnalysis = a;
 
     // [V4.0.2 PRO]: Không ghi log & không báo chuông khi dính Khiên Veto cứng / Bom Râu ATR / Sóng chết LOW_ATR_CHOP / Ngược BTC!
     if (!a.isTwinWick && !a.isAtrBomb) {
@@ -1361,9 +1366,9 @@
       const allowLong = state.autoSideFilter === "BOTH" || state.autoSideFilter === "LONG";
       const allowShort = state.autoSideFilter === "BOTH" || state.autoSideFilter === "SHORT";
       if (allowLong && a.longScore >= needS && a.bullPower >= needP && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !isCounterBtcFlashBlocked(a.symbol, "LONG")) {
-        triggerAlertAndAutoEntry(a.symbol, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, profile: a.profile, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "LONG") });
+        triggerAlertAndAutoEntry(a.symbol, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, autoSlPct: a.autoSlPct, profile: a.profile, analysis: a, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "LONG") });
       } else if (allowShort && a.shortScore >= needS && a.bearPower >= needP && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !isCounterBtcFlashBlocked(a.symbol, "SHORT")) {
-        triggerAlertAndAutoEntry(a.symbol, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, profile: a.profile, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "SHORT") });
+        triggerAlertAndAutoEntry(a.symbol, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, autoSlPct: a.autoSlPct, profile: a.profile, analysis: a, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "SHORT") });
       }
     }
     return a;
@@ -1837,9 +1842,12 @@
     // [V3.0.2 PRO]: Chặn TUYỆT ĐỐI kèo ngược bão BTC 1p/3p/5p/15p TRƯỚC KHI nhấp nháy chip, hiện banner chuông, phát âm thanh hay gửi lệnh Auto!
     if (isCounterBtcFlashBlocked(clean, side)) return;
 
-    // 0. [V4.0.6 PRO — BOM #210]: Đếm lịch sử chuông báo theo cặp (15p/60p) + lưu riêng theo Gmail UID!
+    // 0. [V4.0.8 PRO — BOM #211 P0-2 FIX]: Đếm chuông theo NHỊP SÓNG 5 PHÚT (hoặc đổi phe / tăng bậc Trụ 6/8->7/8),
+    // chấm dứt spam `Lần #22/60p` khi 1 đồng giữ ngưỡng liên tục + không ghi đè timestamp banner mỗi 1s + không gọi lồng computeFullAnalysis()!
     const bellList = (state.bellHistoryByPair.get(clean) || []).filter(x => (now - x.ts) <= 3600000);
-    const shouldCountBell = !bellList.length || (now - bellList[bellList.length - 1].ts) >= 45000 || bellList[bellList.length - 1].side !== side;
+    const lastBell = bellList.length ? bellList[bellList.length - 1] : null;
+    const scoreUpgraded = !!(lastBell && lastBell.side === side && Number(meta?.score || 0) > Number(lastBell.score || 0) && (now - lastBell.ts) >= 45000);
+    const shouldCountBell = !lastBell || (now - lastBell.ts) >= 300000 || lastBell.side !== side || scoreUpgraded;
     if (shouldCountBell) {
       bellList.push({
         ts: now,
@@ -1855,38 +1863,47 @@
     const bellCnt15m = bellList.filter(x => (now - x.ts) <= 900000).length;
     const bellCnt60m = bellList.length;
 
-    // Tỏa sáng nhấp nháy ĐÚNG chip vừa đạt chuông trong 120s + hiện thanh bấm nhảy tới ngay!
-    state.activeAlertChips.set(clean, {
-      side,
-      score: meta?.score || 0,
-      powerPct: meta?.powerPct || 0,
-      price: meta?.price || 0,
-      count15m: bellCnt15m,
-      count60m: bellCnt60m,
-      ts: now
-    });
-    state.latestAlertBanner = {
-      pair: clean,
-      side,
-      score: meta?.score || 0,
-      powerPct: meta?.powerPct || 0,
-      price: meta?.price || 0,
-      count15m: bellCnt15m,
-      count60m: bellCnt60m,
-      ts: now
-    };
-    renderWatchlistBar();
-    renderAlertBanner();
+    const prevChip = state.activeAlertChips.get(clean);
+    const chipNeedsRefresh = shouldCountBell || !prevChip || prevChip.side !== side || prevChip.score !== (meta?.score || 0) || (now - prevChip.ts) >= 45000;
+    if (chipNeedsRefresh) {
+      state.activeAlertChips.set(clean, {
+        side,
+        score: meta?.score || 0,
+        powerPct: meta?.powerPct || 0,
+        price: meta?.price || 0,
+        count15m: bellCnt15m,
+        count60m: bellCnt60m,
+        ts: now
+      });
+      renderWatchlistBar();
+    }
+    const prevBanner = state.latestAlertBanner;
+    const bannerNeedsRefresh = shouldCountBell || !prevBanner || prevBanner.pair !== clean || prevBanner.side !== side || Number(prevBanner.score || 0) < Number(meta?.score || 0);
+    if (bannerNeedsRefresh) {
+      state.latestAlertBanner = {
+        pair: clean,
+        side,
+        score: meta?.score || 0,
+        powerPct: meta?.powerPct || 0,
+        price: meta?.price || 0,
+        count15m: bellCnt15m,
+        count60m: bellCnt60m,
+        ts: now
+      };
+      renderAlertBanner();
+    }
 
-    // 1. Âm thanh Chuông TradingView (giãn cách 45s/cặp/chiều) + đồng bộ ngầm snapshot sang PC2 để nối với lệnh tay Binance!
-    if (now - (state.lastAlertTs.get(key) || 0) >= 45000) {
-      state.lastAlertTs.set(key, now);
-      playSignalAlertSound(side);
+    const analysisForSnap = meta?.analysis || (clean === state.symbol ? state.lastAnalysis : null);
+    // 1. Âm thanh Chuông TradingView (giãn cách theo nhịp chuông mới hoặc tối thiểu 120s/cặp/chiều) + đồng bộ ngầm snapshot sang PC2!
+    if (shouldCountBell || (now - (state.lastAlertTs.get(key) || 0) >= 120000)) {
+      if (now - (state.lastAlertTs.get(key) || 0) >= 45000) {
+        state.lastAlertTs.set(key, now);
+        playSignalAlertSound(side);
+      }
       const lastSnapTs = state.lastSnapshotSyncTs.get(clean) || 0;
-      if ((now - lastSnapTs) >= 45000 && typeof window.sendSilentSignalProSnapshot === "function") {
+      if ((now - lastSnapTs) >= 60000 && typeof window.sendSilentSignalProSnapshot === "function") {
         state.lastSnapshotSyncTs.set(clean, now);
-        const curA = (clean === state.symbol) ? computeFullAnalysis() : null;
-        window.sendSilentSignalProSnapshot(clean, buildDecisionSnapshot(curA, clean, side, meta));
+        window.sendSilentSignalProSnapshot(clean, buildDecisionSnapshot(analysisForSnap, clean, side, meta));
       }
     }
 
@@ -1905,7 +1922,8 @@
     if (typeof window.sendBotCommand !== "function") return;
 
     const autoAc = classifyAsset(clean);
-    const autoParams = getEffectiveQuickOrderParams(autoAc, clean, meta.plan?.slPct || meta.profile?.slPct || 2.0, true);
+    const autoSlSafe = Number(meta.autoSlPct || meta.profile?.slPct || 2.0);
+    const autoParams = getEffectiveQuickOrderParams(autoAc, clean, autoSlSafe, true);
     state.lastAutoEnterTs.set(key, now);
     state.lastGlobalAutoEnterTs = now;
     state.lastAutoAckText = `⏳ Đã gửi ${side} ${extractBase(clean)} (${autoParams.effLev}x) sang PC2...`;
@@ -1917,12 +1935,12 @@
       score: meta.score,
       score_scale: 8,
       power_pct: meta.powerPct,
-      sl_pct: meta.plan?.slPct || meta.profile?.slPct || 2.0,
+      sl_pct: autoSlSafe,
       tp_pct: meta.plan?.tp1Pct || meta.profile?.tp1Pct || 1.35,
       leverage: autoParams.effLev,
       margin_pct: autoParams.effMarginPct,
       manual_protect: false,
-      decision_snapshot: buildDecisionSnapshot((clean === state.symbol) ? computeFullAnalysis() : null, clean, side, meta)
+      decision_snapshot: buildDecisionSnapshot(analysisForSnap, clean, side, meta)
     });
   }
 
@@ -2411,9 +2429,9 @@
           const allowLong = state.autoSideFilter === "BOTH" || state.autoSideFilter === "LONG";
           const allowShort = state.autoSideFilter === "BOTH" || state.autoSideFilter === "SHORT";
           if (allowLong && a.longScore >= state.minScoreThreshold && a.bullPower >= state.minPowerThreshold && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !isCounterBtcFlashBlocked(pair, "LONG")) {
-            triggerAlertAndAutoEntry(pair, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, profile: a.profile, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "LONG") });
+            triggerAlertAndAutoEntry(pair, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, autoSlPct: a.autoSlPct, profile: a.profile, analysis: a, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "LONG") });
           } else if (allowShort && a.shortScore >= state.minScoreThreshold && a.bearPower >= state.minPowerThreshold && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !isCounterBtcFlashBlocked(pair, "SHORT")) {
-            triggerAlertAndAutoEntry(pair, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, profile: a.profile, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "SHORT") });
+            triggerAlertAndAutoEntry(pair, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, autoSlPct: a.autoSlPct, profile: a.profile, analysis: a, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "SHORT") });
           }
         }
       } catch (_) {}
@@ -3779,7 +3797,8 @@
   function updateQuickOrderPreview() {
     const prevEl = document.getElementById("spQuickOrderPreview");
     if (!prevEl) return;
-    const qp = getEffectiveQuickOrderParams(classifyAsset(state.symbol), state.symbol, 0, false);
+    const liveSlHint = (state.lastAnalysis && state.lastAnalysis.symbol === state.symbol) ? Number(state.lastAnalysis.effSlPct || 0) : 0;
+    const qp = getEffectiveQuickOrderParams(classifyAsset(state.symbol), state.symbol, liveSlHint, false);
     const capBadge = qp.cappedBy ? ` [${qp.cappedBy}]` : "";
     if (qp.eq > 0) {
       const warnMark = qp.belowMinNotional ? " ⚠️" : "";
@@ -3814,6 +3833,11 @@
       const cls = disc >= 85 ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/40" : (disc >= 70 ? "bg-amber-500/20 text-amber-200 border-amber-400/40" : "bg-rose-500/20 text-rose-200 border-rose-400/40");
       badgeDisc.className = `text-[11px] px-2.5 py-0.5 rounded-full border font-black mono-font ${cls}`;
       badgeDisc.textContent = `Điểm Kỷ Luật: ${disc}/100 (Hạng ${grade}) · Giữ SL: ${slDisc.toFixed(0)}%`;
+    }
+    const topBadge = document.getElementById("spTopJournalBadge");
+    if (topBadge) {
+      const stTop = mj.stats || {};
+      topBadge.textContent = `${disc}/100 · WR ${stTop.win_rate_pct ?? 0}%`;
     }
     const st = mj.stats || {};
     const cb = mj.context_breakdown || {};
@@ -3939,6 +3963,18 @@
     state.initialized = true;
     loadPersistedUserPrefs();
     renderVerificationLog();
+    renderManualJournal();
+    const btnJumpJ = document.getElementById("spBtnJumpJournal");
+    if (btnJumpJ) {
+      btnJumpJ.addEventListener("click", () => {
+        const card = document.getElementById("spManualJournalCard");
+        if (card) {
+          card.scrollIntoView({ behavior: "smooth", block: "start" });
+          card.classList.add("ring-2", "ring-emerald-400");
+          setTimeout(() => card.classList.remove("ring-2", "ring-emerald-400"), 1800);
+        }
+      });
+    }
 
     // TỰ ĐỘNG HỒI PHỤC NẾN & LUỒNG NGAY KHI ANH CHUYỂN TỪ TAB BINANCE QUAY LẠI TAB WEB!
     document.addEventListener("visibilitychange", () => {

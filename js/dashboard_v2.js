@@ -807,12 +807,14 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
 
   try {
     const cmdRef = doc(db, "bot_commands", currentUser.uid);
-    // [V4.0.4 PRO FIX]: Ghi đè sạch document lệnh (KHÔNG merge: true) để các trường cũ như only_tradfi/direction không rò rỉ sang lệnh mới!
+    // [V4.0.8 PRO — BOM #211 P0-1 FIX]: Ghi sạch trường lệnh mới NHƯNG BẮT BUỘC bảo toàn `license_status` (không bao giờ xóa trắng bản quyền trên Firestore)!
+    const preservedLicense = cachedBotCommandLicenseStatus || (currentProfile && currentProfile.status) || "approved";
     await setDoc(cmdRef, {
       command_id: cmdId,
       command: command,
       ...extraData,
       status: "pending",
+      license_status: preservedLicense,
       updatedAt: serverTimestamp()
     });
 
@@ -859,24 +861,26 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
 
 window.sendBotCommand = sendBotCommand;
 
-// [V4.0.6 PRO — BOM #210]: Gửi ngầm snapshot ngữ cảnh (chuông + 8 trụ + La Bàn 2h) sang PC2 không làm phiền toast & không đè lệnh đang chạy!
+// [V4.0.8 PRO — BOM #211 P0-1 FIX]: Ghi ngầm snapshot ngữ cảnh sang field RIÊNG `latest_signal_snapshot` với `{ merge: true }`
+// để TUYỆT ĐỐI không xóa `license_status` và không bao giờ ghi đè `command`/`status` đang bay từ tab/thiết bị khác!
 window.sendSilentSignalProSnapshot = async function sendSilentSignalProSnapshot(symbol, snapshot) {
   try {
-    if (currentPendingCmdId || !auth || !auth.currentUser || !symbol || !snapshot) return;
+    if (!auth || !auth.currentUser || !symbol || !snapshot) return;
     const uid = auth.currentUser.uid;
     await setDoc(doc(db, "bot_commands", uid), {
-      command_id: "snap_" + Date.now(),
-      command: "signal_pro_snapshot",
-      symbol: symbol,
-      snapshot: snapshot,
-      status: "pending",
-      updatedAt: serverTimestamp()
-    });
+      latest_signal_snapshot: {
+        snap_id: "snap_" + Date.now(),
+        symbol: symbol,
+        snapshot: snapshot,
+        updated_ms: Date.now()
+      }
+    }, { merge: true });
   } catch (_) {}
 };
 
 // Lắng nghe phản hồi trạng thái hoàn tất lệnh từ xa từ PC2
 let unsubBotCommands = null;
+let cachedBotCommandLicenseStatus = "";
 function listenToBotCommands(userId) {
   if (unsubBotCommands) unsubBotCommands();
   try {
@@ -885,6 +889,9 @@ function listenToBotCommands(userId) {
       if (!snap.exists()) return;
       const data = snap.data();
       if (!data) return;
+      if (data.license_status) {
+        cachedBotCommandLicenseStatus = String(data.license_status);
+      }
       if (data.command === 'signal_pro_snapshot') return; // Lệnh cache ngầm — không bật toast hay đè nút đang chạy!
 
       if (currentPendingCmdId && (data.command_id === currentPendingCmdId || !data.command_id)) {

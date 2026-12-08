@@ -1821,6 +1821,9 @@
               <button id="spBtnTestFill" title="Nghe thử giọng nói Order Filled chuẩn sàn khi khớp lệnh" class="px-2 py-1.5 rounded-xl text-[10px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-amber-300 transition shrink-0">
                 🗣️ Order Filled
               </button>
+              <button id="spBtnJumpJournal" type="button" title="Nhảy thẳng xuống Hộp Đen Nhật Ký Đánh Tay & Điểm Kỷ Luật Cá Nhân" class="px-2.5 py-1.5 rounded-xl text-[10px] font-black border border-emerald-400/45 bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-200 transition shrink-0">
+                📓 Nhật Ký &amp; Kỷ Luật <span id="spTopJournalBadge" class="ml-1 px-1.5 py-0.5 rounded bg-black/50 text-emerald-300 mono-font">--/100</span>
+              </button>
               <span id="spStreamStatus" class="text-[11px] text-emerald-300 font-semibold whitespace-nowrap hidden md:inline">⏳ Đang nối Binance...</span>
             </div>
 
@@ -2148,9 +2151,9 @@
             <!-- Rendered by signal_pro_terminal.js -->
           </div>
 
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto max-h-[460px] overflow-y-auto rounded-lg border border-white/5">
             <table class="terminal-table text-xs">
-              <thead>
+              <thead class="sticky top-0 z-10 bg-[#0c1018]">
                 <tr>
                   <th>Thời Gian (VN)</th>
                   <th>Nguồn</th>
@@ -2206,9 +2209,9 @@
           </div>
 
           <!-- Bảng Nhật Ký Chi Tiết Từng Lệnh Đánh Tay -->
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto max-h-[460px] overflow-y-auto rounded-lg border border-white/5">
             <table class="terminal-table text-xs">
-              <thead>
+              <thead class="sticky top-0 z-10 bg-[#0c1018]">
                 <tr>
                   <th>Thời Gian &amp; Nguồn</th>
                   <th>Mã · Phe · Vốn/ĐB</th>
@@ -2314,8 +2317,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261209_pro_vi_v4_0_7"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261209_pro_vi_v4_0_7"></script>
+  <script src="js/signal_pro_terminal.js?v=20261209_pro_vi_v4_0_8"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261209_pro_vi_v4_0_8"></script>
   <script>
     lucide.createIcons();
   </script>
