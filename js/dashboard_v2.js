@@ -816,7 +816,10 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
       updatedAt: serverTimestamp()
     });
 
-    let label = command.toUpperCase();
+    if (command === 'signal_pro_snapshot') {
+      if (currentPendingCmdId) return; // Không ghi đè lệnh đang thi hành!
+      return;
+    }
     if (command === 'close_position') label = `Đóng ${extraData.symbol || 'vị thế'}`;
     else if (command === 'emergency_close') label = "ĐÓNG TOÀN BỘ VỊ THẾ";
     else if (command === 'start') label = "BẬT BOT";
@@ -858,6 +861,22 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
 }
 
 window.sendBotCommand = sendBotCommand;
+
+// [V4.0.6 PRO — BOM #210]: Gửi ngầm snapshot ngữ cảnh (chuông + 8 trụ + La Bàn 2h) sang PC2 không làm phiền toast & không đè lệnh đang chạy!
+window.sendSilentSignalProSnapshot = async function sendSilentSignalProSnapshot(symbol, snapshot) {
+  try {
+    if (currentPendingCmdId || !auth || !auth.currentUser || !symbol || !snapshot) return;
+    const uid = auth.currentUser.uid;
+    await setDoc(doc(db, "bot_commands", uid), {
+      command: "signal_pro_snapshot",
+      cmd_id: "snap_" + Date.now(),
+      symbol: symbol,
+      snapshot: snapshot,
+      status: "pending",
+      updatedAt: serverTimestamp()
+    });
+  } catch (_) {}
+};
 
 // Lắng nghe phản hồi trạng thái hoàn tất lệnh từ xa từ PC2
 let unsubBotCommands = null;
@@ -2201,7 +2220,14 @@ function listenToBotTelemetry(userId, isAdmin) {
           autoAdoptEnabled: Boolean(data.auto_adopt_manual_positions),
           botRunning: data.is_running !== false,
           equity: Number(data.equity ?? data.balance ?? 0),
-          signalProAudit: data.signal_pro_audit || null
+          availableBalance: Number(data.available_balance ?? data.balance ?? 0),
+          usedMargin: Number(data.used_margin ?? 0),
+          maxLeverage: Number(data.max_leverage ?? 10),
+          maxOpenTrades: Number(data.max_open_trades ?? 3),
+          userUid: (typeof auth !== "undefined" && auth.currentUser ? auth.currentUser.uid : ""),
+          userEmail: (typeof auth !== "undefined" && auth.currentUser ? (auth.currentUser.email || "") : ""),
+          signalProAudit: data.signal_pro_audit || null,
+          manualJournal: data.manual_journal || null
         });
       }
 

@@ -1917,9 +1917,11 @@
               <!-- Cụm Đặt Lệnh Nhanh: Chỉnh Đòn Bẩy + % Vốn + 🟢 MUA NGAY + 🔴 BÁN NGAY (Kèm Bảo Hộ Lệnh Tay 100%) -->
               <div class="flex flex-wrap items-center gap-1.5 bg-black/45 px-2 py-1 rounded-xl border border-white/10">
                 <span class="text-[10px] font-bold text-gray-400">Đòn bẩy:</span>
-                <select id="spQuickLevSelect" title="Chọn đòn bẩy cho lệnh MUA NGAY / BÁN NGAY & Tự Vào Lệnh PC2"
+                <select id="spQuickLevSelect" title="Chọn đòn bẩy cho lệnh MUA NGAY / BÁN NGAY & Tự Vào Lệnh PC2 (tự kẹp theo 4 phân lớp tài sản & trần PC2)"
                   class="bg-black/80 border border-amber-400/40 rounded-md px-1.5 py-0.5 text-[11px] font-black text-amber-300 mono-font">
+                  <option value="2">2x</option>
                   <option value="3">3x</option>
+                  <option value="4">4x</option>
                   <option value="5">5x</option>
                   <option value="10" selected>10x</option>
                   <option value="15">15x</option>
@@ -2167,6 +2169,63 @@
           </div>
         </div>
 
+        <!-- TẦNG 5: HỘP ĐEN NHẬT KÝ ĐÁNH TAY & ĐIỂM KỶ LUẬT CÁ NHÂN (CÁCH LY 100% THEO TỪNG GMAIL) -->
+        <div id="spManualJournalCard" class="kenzo-card p-4 border-emerald-400/30 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+            <div>
+              <h3 class="text-xs sm:text-sm font-black text-white uppercase flex flex-wrap items-center gap-2">
+                <span>📓 HỘP ĐEN NHẬT KÝ ĐÁNH TAY &amp; ĐIỂM KỶ LUẬT CÁ NHÂN</span>
+                <span id="spJournalGmailBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-400/35 mono-font">Riêng Gmail này</span>
+                <span id="spDisciplineScoreBadge" class="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 font-black mono-font">Điểm kỷ luật: --/100</span>
+              </h3>
+              <div class="text-[11px] text-gray-400 mt-0.5">
+                Tự động ghi toàn bộ ngữ cảnh khi anh đánh tay (cả nút Web lẫn trực tiếp trên Binance): <strong class="text-white">số lần Chuông báo · điểm 2 phe /8 · La Bàn 2 Giờ · Bẫy Đỏ · kéo SL</strong> (<span class="text-emerald-300">Khóa lãi/Hòa vốn = 0 phạt</span> vs <span class="text-rose-300">Nới rộng SL gồng lỗ = -15đ</span>), tách rạch ròi <strong class="text-amber-300">Lỗi Cá Nhân</strong> và <strong class="text-cyan-300">Lỗi Công Cụ</strong>.
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <div id="spJournalFilterBar" class="flex items-center bg-black/50 p-0.5 rounded-lg border border-white/10 text-[10px]">
+                <button data-jfilter="ALL" class="sp-journal-filter px-2 py-1 rounded font-black bg-emerald-400 text-black">Tất cả</button>
+                <button data-jfilter="FAULTS" class="sp-journal-filter px-2 py-1 rounded font-bold text-gray-300">Có lỗi kỷ luật</button>
+                <button data-jfilter="CLEAN" class="sp-journal-filter px-2 py-1 rounded font-bold text-gray-300">Sạch kỷ luật</button>
+                <button data-jfilter="SL_MOVED" class="sp-journal-filter px-2 py-1 rounded font-bold text-gray-300">Có kéo SL</button>
+              </div>
+              <button id="spBtnExportJournal" type="button" title="Tải xuống toàn bộ Nhật ký & Điểm kỷ luật dạng JSON để tổng kết kiểm điểm" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/40 transition">
+                📥 Xuất JSON Kiểm Điểm
+              </button>
+            </div>
+          </div>
+
+          <!-- 8 Thẻ Chỉ Số Quỹ Cá Nhân (Win Rate, Lãi/Lỗ TB, PF, Payoff, MaxDD, Kỷ Luật SL, La Bàn 2h) -->
+          <div id="spJournalKpiGrid" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
+            <!-- Rendered by signal_pro_terminal.js -->
+          </div>
+
+          <!-- Dải Top Lỗi Gây Lỗ Nhiều Nhất & Đối Chiếu Bối Cảnh -->
+          <div id="spJournalFaultsBanner" class="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-[11px] text-gray-300">
+            ⏳ Đang tải báo cáo kiểm điểm cá nhân từ PC2...
+          </div>
+
+          <!-- Bảng Nhật Ký Chi Tiết Từng Lệnh Đánh Tay -->
+          <div class="overflow-x-auto">
+            <table class="terminal-table text-xs">
+              <thead>
+                <tr>
+                  <th>Thời Gian &amp; Nguồn</th>
+                  <th>Mã · Phe · Vốn/ĐB</th>
+                  <th>Chuông · 2 Phe · La Bàn 2h</th>
+                  <th>SL / TP &amp; Rủi Ro</th>
+                  <th>Kết Quả (PnL / MFE)</th>
+                  <th>Điểm Kỷ Luật</th>
+                  <th>Kiểm Điểm (Lỗi Cá Nhân vs Công Cụ) &amp; Diễn Biến</th>
+                </tr>
+              </thead>
+              <tbody id="spManualJournalBody">
+                <tr><td colspan="7" class="text-center py-5 text-gray-500 text-xs">Đang đồng bộ Hộp Đen Nhật Ký Đánh Tay từ PC2...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
       </section>
 
       <!-- ================= TAB 4: QUẢN LÝ THÀNH VIÊN (CHỈ ADMIN THẤY) ================= -->
@@ -2255,8 +2314,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261208_pro_vi_v4_0_5"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261208_pro_vi_v4_0_5"></script>
+  <script src="js/signal_pro_terminal.js?v=20261209_pro_vi_v4_0_6"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261209_pro_vi_v4_0_6"></script>
   <script>
     lucide.createIcons();
   </script>
