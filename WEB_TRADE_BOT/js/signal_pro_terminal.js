@@ -3771,8 +3771,8 @@
       two_sides_score: a ? {
         long_score: a.longScore, long_power: a.bullPower,
         short_score: a.shortScore, short_power: a.bearPower,
-        long_passed: (a.longChecks || []).filter(c => c.ok).map(c => c.name),
-        short_passed: (a.shortChecks || []).filter(c => c.ok).map(c => c.name)
+        long_passed: (a.longChecks || []).filter(c => c.pass).map(c => c.title),
+        short_passed: (a.shortChecks || []).filter(c => c.pass).map(c => c.title)
       } : (metaFallback ? {
         long_score: actionSide === "LONG" ? (metaFallback.score || 0) : 0,
         long_power: actionSide === "LONG" ? (metaFallback.powerPct || 0) : 0,
