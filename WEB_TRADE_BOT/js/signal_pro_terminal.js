@@ -1260,8 +1260,8 @@
     } else if (longScore >= 5 && rsi15 >= 74) {
       redTraps.push({ icon: "🔥", severity: "amber", side: "LONG", title: "Quá Mua / Đu Đỉnh 15M", desc: `RSI 15p = ${rsi15.toFixed(0)} ≥ 74 — tránh đuổi đỉnh cuối sóng!` });
     }
-    if (!isTradfiAsset && Number(state.quickLeverage || 10) >= 8 && atr15 >= 3.0) {
-      redTraps.push({ icon: "🎚️", severity: "amber", side: "BOTH", title: `Cảnh Báo Đòn Bẩy ${state.quickLeverage}x`, desc: `Biến động ATR=${atr15.toFixed(2)}% ≥ 3.0% — đi ${state.quickLeverage}x rất dễ lỗ sâu khi quét râu.` });
+    if (!isTradfiAsset && qpCur.effLev >= 8 && atr15 >= 3.0) {
+      redTraps.push({ icon: "🎚️", severity: "amber", side: "BOTH", title: `Cảnh Báo Đòn Bẩy ${qpCur.effLev}x`, desc: `Biến động ATR=${atr15.toFixed(2)}% ≥ 3.0% — đi ${qpCur.effLev}x rất dễ lỗ sâu khi quét râu.` });
     }
     if (isTradfiAsset) {
       const vnHr = (new Date().getUTCHours() + 7) % 24;
@@ -3988,6 +3988,7 @@
         state.quickLeverage = Math.max(1, Math.min(20, Number(selQuickLev.value) || 10));
         saveQuickOrderPrefs();
         updateQuickOrderPreview();
+        if (state.activeTab) renderUI(false);
         showPinToast(`⚙️ Đã đặt Đòn bẩy lệnh nhanh: ${state.quickLeverage}x (Vốn ${state.quickMarginPct}%).`);
       });
     }

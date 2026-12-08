@@ -816,10 +816,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
       updatedAt: serverTimestamp()
     });
 
-    if (command === 'signal_pro_snapshot') {
-      if (currentPendingCmdId) return; // Không ghi đè lệnh đang thi hành!
-      return;
-    }
+    let label = command.toUpperCase();
     if (command === 'close_position') label = `Đóng ${extraData.symbol || 'vị thế'}`;
     else if (command === 'emergency_close') label = "ĐÓNG TOÀN BỘ VỊ THẾ";
     else if (command === 'start') label = "BẬT BOT";
@@ -868,8 +865,8 @@ window.sendSilentSignalProSnapshot = async function sendSilentSignalProSnapshot(
     if (currentPendingCmdId || !auth || !auth.currentUser || !symbol || !snapshot) return;
     const uid = auth.currentUser.uid;
     await setDoc(doc(db, "bot_commands", uid), {
+      command_id: "snap_" + Date.now(),
       command: "signal_pro_snapshot",
-      cmd_id: "snap_" + Date.now(),
       symbol: symbol,
       snapshot: snapshot,
       status: "pending",
@@ -888,6 +885,7 @@ function listenToBotCommands(userId) {
       if (!snap.exists()) return;
       const data = snap.data();
       if (!data) return;
+      if (data.command === 'signal_pro_snapshot') return; // Lệnh cache ngầm — không bật toast hay đè nút đang chạy!
 
       if (currentPendingCmdId && (data.command_id === currentPendingCmdId || !data.command_id)) {
         if (data.status === 'completed') {
