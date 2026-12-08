@@ -189,6 +189,7 @@
     minScoreThreshold: 6,
     minPowerThreshold: 70,
     lastAutoAckText: "",
+    lastGlobalAutoEnterTs: 0, // [V4.0.4 PRO FIX]: Giãn cách toàn cục 4s giữa 2 lệnh Auto-Entry chống ghi đè nhau trên bot_commands/{uid}!
     lastHtmlCache: new Map(),
     watchK1hCache: new Map(),
     watchFundingCache: new Map(),
@@ -1855,9 +1856,11 @@
     const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === clean);
     if (alreadyOpen) return;
     if (now - (state.lastAutoEnterTs.get(key) || 0) < 180000) return; // Giãn cách 3 phút chống bắn lặp
+    if (now - (state.lastGlobalAutoEnterTs || 0) < 4000) return; // [V4.0.4 PRO FIX]: Chờ PC2 (poller 3s) nuốt lệnh trước khi gửi mã kế tiếp!
     if (typeof window.sendBotCommand !== "function") return;
 
     state.lastAutoEnterTs.set(key, now);
+    state.lastGlobalAutoEnterTs = now;
     state.lastAutoAckText = `⏳ Đã gửi ${side} ${extractBase(clean)} sang PC2...`;
     updateAutoStatusPill();
     showPinToast(`🤖 Đã gửi lệnh TỰ ĐỘNG ${side} ${formatDisplayPair(clean)} (${meta.score}/8 Trụ · ${meta.powerPct}%) sang PC2 — đang chờ PC2 xác nhận khớp...`);

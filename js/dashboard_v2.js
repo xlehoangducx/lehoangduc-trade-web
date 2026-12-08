@@ -807,13 +807,14 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
 
   try {
     const cmdRef = doc(db, "bot_commands", currentUser.uid);
+    // [V4.0.4 PRO FIX]: Ghi đè sạch document lệnh (KHÔNG merge: true) để các trường cũ như only_tradfi/direction không rò rỉ sang lệnh mới!
     await setDoc(cmdRef, {
       command_id: cmdId,
       command: command,
       ...extraData,
       status: "pending",
       updatedAt: serverTimestamp()
-    }, { merge: true });
+    });
 
     let label = command.toUpperCase();
     if (command === 'close_position') label = `Đóng ${extraData.symbol || 'vị thế'}`;
@@ -823,7 +824,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
     else if (command === 'run_cycle') label = "QUÉT 1 CHU KỲ";
     else if (command === 'toggle_tradfi') label = extraData.only_tradfi ? 'CHỈ CỔ PHIẾU' : (extraData.enabled ? 'CẢ HAI (CRYPTO + CỔ PHIẾU)' : 'TẮT CỔ PHIẾU');
     else if (command === 'update_config') label = `ĐÒN BẨY ${extraData.max_leverage || ''}X & ${extraData.max_open_trades || ''} LỆNH`;
-    else if (command === 'signal_pro_entry') label = `TỰ ĐỘNG VÀO ${extraData.direction || ''} ${extraData.symbol || ''} (${extraData.score || ''}/6 · ${extraData.power_pct || ''}%)`;
+    else if (command === 'signal_pro_entry') label = `TỰ ĐỘNG VÀO ${extraData.direction || ''} ${extraData.symbol || ''} (${extraData.score || ''}/${extraData.score_scale || 8} · ${extraData.power_pct || ''}%)`;
     else if (command === 'signal_pro_archive_reset') label = 'LƯU TRỮ & LÀM MỚI NHẬT KÝ XÁC SUẤT 24/7 (PC2 + WEB)';
 
     showToast(`⚡ Đã gửi lệnh [${label}]! PC2 đang xử lý...`, "info");
