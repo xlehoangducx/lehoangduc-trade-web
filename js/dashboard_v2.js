@@ -2092,40 +2092,79 @@ function listenToBotTelemetry(userId, isAdmin) {
 
 
 
-      // Heartbeat Status (Đồng bộ nhãn & màu sắc badge xanh ngọc bích chuẩn)
-      if (badgeText) {
-        if (data.is_running === false) {
-          badgeText.textContent = "PAUSED (TẠM DỪNG)";
-          if (badgeEl) {
-            badgeEl.className = "inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] mono-font font-bold shadow-sm shadow-amber-500/10";
-            const pingDot = badgeEl.querySelector("span:first-child");
-            if (pingDot) pingDot.className = "w-1.5 h-1.5 rounded-full bg-amber-400";
-          }
-        } else {
-          badgeText.textContent = "ONLINE (SYNC REALTIME)";
-          if (badgeEl) {
-            badgeEl.className = "inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] mono-font font-bold shadow-sm shadow-emerald-500/10";
-            const pingDot = badgeEl.querySelector("span:first-child");
-            if (pingDot) pingDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping";
+      // [V4.0.5 PRO FIX]: Theo dõi nhịp tim thật (heartbeat_ts / updated_at) để phát hiện PC2 treo / mất đồng bộ > 90s!
+      const parseUpdatedAtMs = (hbSec, updStr) => {
+        const hbNum = Number(hbSec || 0);
+        if (Number.isFinite(hbNum) && hbNum > 1_700_000_000) return hbNum * 1000;
+        if (typeof updStr === "string") {
+          const m = updStr.match(/(\d{1,2}):(\d{2}):(\d{2})\s+(\d{1,2})\/(\d{1,2})/);
+          if (m) {
+            const nowD = new Date();
+            const parsed = new Date(nowD.getFullYear(), Number(m[5]) - 1, Number(m[4]), Number(m[1]), Number(m[2]), Number(m[3]));
+            if (Number.isFinite(parsed.getTime())) return parsed.getTime();
           }
         }
-      }
+        return Date.now();
+      };
+      window._lastPc2HeartbeatMs = parseUpdatedAtMs(data.heartbeat_ts, data.updated_at);
+      window._lastPc2IsRunning = (data.is_running !== false);
+      const renderPc2HeartbeatBadges = () => {
+        const staleMs = Date.now() - Number(window._lastPc2HeartbeatMs || Date.now());
+        const isStaleSync = Number.isFinite(staleMs) && staleMs > 90000;
+        const staleMins = Math.max(1, Math.round(staleMs / 60000));
+        const runningFlag = window._lastPc2IsRunning !== false;
 
-      // Remote Bot Status Badge ngay trên Trung Tâm Điều Khiển
-      const remoteStatusBadge = document.getElementById("remoteBotStatusBadge");
-      const remoteStatusText = document.getElementById("remoteBotStatusText");
-      if (remoteStatusBadge && remoteStatusText) {
-        if (data.is_running === false) {
-          remoteStatusBadge.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold mono-font bg-rose-500/10 text-rose-400 border border-rose-500/30";
-          const pingDot = remoteStatusBadge.querySelector("span:first-child");
-          if (pingDot) pingDot.className = "w-2 h-2 rounded-full bg-rose-400";
-          remoteStatusText.textContent = "🔴 BOT ĐÃ TẠM DỪNG";
-        } else {
-          remoteStatusBadge.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold mono-font bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 shadow-sm shadow-emerald-500/10";
-          const pingDot = remoteStatusBadge.querySelector("span:first-child");
-          if (pingDot) pingDot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-ping";
-          remoteStatusText.textContent = "🟢 BOT ĐANG CHẠY (QUÉT NẾN 24/7)";
+        if (badgeText) {
+          if (isStaleSync) {
+            badgeText.textContent = `MẤT ĐỒNG BỘ (TRỄ ${staleMins}P)`;
+            if (badgeEl) {
+              badgeEl.className = "inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[10px] mono-font font-bold shadow-sm shadow-rose-500/10";
+              const pingDot = badgeEl.querySelector("span:first-child");
+              if (pingDot) pingDot.className = "w-1.5 h-1.5 rounded-full bg-rose-400";
+            }
+          } else if (!runningFlag) {
+            badgeText.textContent = "PAUSED (TẠM DỪNG)";
+            if (badgeEl) {
+              badgeEl.className = "inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] mono-font font-bold shadow-sm shadow-amber-500/10";
+              const pingDot = badgeEl.querySelector("span:first-child");
+              if (pingDot) pingDot.className = "w-1.5 h-1.5 rounded-full bg-amber-400";
+            }
+          } else {
+            badgeText.textContent = "ONLINE (SYNC REALTIME)";
+            if (badgeEl) {
+              badgeEl.className = "inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] mono-font font-bold shadow-sm shadow-emerald-500/10";
+              const pingDot = badgeEl.querySelector("span:first-child");
+              if (pingDot) pingDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping";
+            }
+          }
         }
+
+        const remoteStatusBadge = document.getElementById("remoteBotStatusBadge");
+        const remoteStatusText = document.getElementById("remoteBotStatusText");
+        if (remoteStatusBadge && remoteStatusText) {
+          if (isStaleSync) {
+            remoteStatusBadge.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold mono-font bg-rose-500/15 text-rose-300 border border-rose-500/40";
+            const pingDot = remoteStatusBadge.querySelector("span:first-child");
+            if (pingDot) pingDot.className = "w-2 h-2 rounded-full bg-rose-400";
+            remoteStatusText.textContent = `⚠️ PC2 NGỪNG CẬP NHẬT (TRỄ ${staleMins} PHÚT)`;
+          } else if (!runningFlag) {
+            remoteStatusBadge.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold mono-font bg-rose-500/10 text-rose-400 border border-rose-500/30";
+            const pingDot = remoteStatusBadge.querySelector("span:first-child");
+            if (pingDot) pingDot.className = "w-2 h-2 rounded-full bg-rose-400";
+            remoteStatusText.textContent = "🔴 BOT ĐÃ TẠM DỪNG";
+          } else {
+            remoteStatusBadge.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold mono-font bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 shadow-sm shadow-emerald-500/10";
+            const pingDot = remoteStatusBadge.querySelector("span:first-child");
+            if (pingDot) pingDot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-ping";
+            remoteStatusText.textContent = "🟢 BOT ĐANG CHẠY (QUÉT NẾN 24/7)";
+          }
+        }
+      };
+      renderPc2HeartbeatBadges();
+      if (!window._pc2HeartbeatWatchdog) {
+        window._pc2HeartbeatWatchdog = setInterval(() => {
+          try { renderPc2HeartbeatBadges(); } catch (_) {}
+        }, 15000);
       }
 
 
