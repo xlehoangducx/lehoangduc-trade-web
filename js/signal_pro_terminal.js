@@ -2388,6 +2388,14 @@
 
   // ====== 7. WEBSOCKET REAL-TIME 60FPS (CẬP NHẬT TỪNG TICK NGAY LẬP TỨC NHƯ APP BINANCE) ======
   function closeMainWs() {
+    if (state._fastRafId) {
+      try {
+        if (typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(state._fastRafId);
+        else clearTimeout(state._fastRafId);
+      } catch (_) {}
+      state._fastRafId = 0;
+    }
+    state._pendingFastTick = null;
     if (state.mainWs) {
       try { state.mainWs.onclose = null; state.mainWs.onerror = null; state.mainWs.close(); } catch (_) {}
       state.mainWs = null;
@@ -2571,8 +2579,15 @@
             const targetArr = tfKey === "1m" ? state.klines1m : (tfKey === "5m" ? state.klines5m : state.klines15m);
             upsertSortedCandle(targetArr, candle, 180);
             const newest = targetArr.length ? targetArr[targetArr.length - 1] : candle;
-            if (tfKey === "1m") state.markPrice = newest.close;
-            if (candle.time >= newest.time) pushLiveCandleToChart(tfKey, newest);
+            // [V4.1.3 PRO AUDIT FIX]: Không để gói @kline_* trễ 100-250ms giật lùi giá mới hơn vừa nhận từ @aggTrade!
+            const aggFresh = (Date.now() - (state.lastAggTradeTs || 0)) < 1200 && state._lastFastPrice > 0;
+            if (aggFresh && candle.time >= newest.time) {
+              newest.close = state._lastFastPrice;
+              if (state._lastFastPrice > newest.high) newest.high = state._lastFastPrice;
+              if (state._lastFastPrice < newest.low) newest.low = state._lastFastPrice;
+            }
+            if (tfKey === "1m" && !aggFresh) state.markPrice = newest.close;
+            if (candle.time >= newest.time) pushLiveCandleToChart(tfKey, newest, aggFresh ? state._lastFastPrice : newest.close);
           } else if (stream.includes("@depth20")) {
             const bids = (d.b || []).map(x => [Number(x[0]), Number(x[1])]);
             const asks = (d.a || []).map(x => [Number(x[0]), Number(x[1])]);
