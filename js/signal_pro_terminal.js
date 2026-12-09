@@ -224,6 +224,7 @@
     lastAutoEnterTs: new Map(),
     lastKlineMsgTs: 0,
     lastAggTradeTs: 0,
+    lastFastTickTs: 0,
     lastLiveResyncTs: 0,
     _pendingFastTick: null,
     _fastRafId: 0,
@@ -2404,6 +2405,7 @@
     if (Number.isFinite(px) && px > 0) {
       const prevPx = Number(state._lastFastPrice || 0);
       state._lastFastPrice = px;
+      state.lastFastTickTs = Date.now();
       try {
         const pxText = fmtPrice(px);
         const elP = document.getElementById("spCurrentPrice");
@@ -3913,7 +3915,7 @@
     const elAssetNote = document.getElementById("spAssetClassNote");
     const elTopBin = document.getElementById("spTopBinanceBtn");
     if (elSym) elSym.textContent = a.displaySymbol;
-    if (elPrice && (Date.now() - (state.lastAggTradeTs || 0)) > 600) elPrice.textContent = fmtPrice(a.price);
+    if (elPrice && (Date.now() - (state.lastFastTickTs || 0)) > 1500) elPrice.textContent = fmtPrice(a.price);
     if (elTopBin) elTopBin.href = `https://www.binance.com/vi/futures/${a.symbol}`;
     if (elChg) {
       elChg.textContent = `${a.symChg15m >= 0 ? "+" : ""}${a.symChg15m.toFixed(2)}% (15p)`;
@@ -4305,6 +4307,7 @@
     state.markPrice = 0;
     state._lastFastPrice = 0;
     state.lastAggTradeTs = 0;
+    state.lastFastTickTs = 0;
     state._pendingFastTick = null;
     state._closedCvdBase = { key: "", sum: 0 };
     state.chartDataVersion = "";
