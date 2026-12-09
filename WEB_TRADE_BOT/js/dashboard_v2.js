@@ -4637,6 +4637,7 @@ function setupChartVisibilityButtons() {
 }
 
 async function loadPortfolioChart(symbol, interval) {
+  const myChartSeq = (window._portfolioChartLoadSeq = (window._portfolioChartLoadSeq || 0) + 1);
   const container = document.getElementById("portfolioChartContainer");
   const spinner = document.getElementById("chartLoadingSpinner");
   const badge = document.getElementById("activeChartSymbolBadge");
@@ -4683,6 +4684,7 @@ async function loadPortfolioChart(symbol, interval) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Binance API error: ${res.status}`);
     const rawKlines = await res.json();
+    if (myChartSeq !== window._portfolioChartLoadSeq) return;
 
     const candleData = [];
     const markers = [];
@@ -5313,11 +5315,14 @@ async function loadPortfolioChart(symbol, interval) {
       }
     }
 
-    // Cập nhật nến Live Ticker thời gian thực mỗi 2.5 giây
+    // Cập nhật nến Live Ticker thời gian thực mỗi 2.5 giây (có sequence guard chống race đổi mã nhanh)
+    if (myChartSeq !== window._portfolioChartLoadSeq) return;
     window._portfolioLiveTickerInterval = setInterval(async () => {
+      if (myChartSeq !== window._portfolioChartLoadSeq) return;
       try {
         const tickUrl = `https://fapi.binance.com/fapi/v1/klines?symbol=${cleanSym}&interval=${interval}&limit=2`;
         const tickRes = await fetch(tickUrl);
+        if (myChartSeq !== window._portfolioChartLoadSeq) return;
         if (tickRes.ok && portfolioCandleSeries) {
           const tKlines = await tickRes.json();
           if (tKlines && tKlines.length > 0) {

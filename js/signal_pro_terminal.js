@@ -19,7 +19,7 @@
   const MAJOR_BASES = new Set(["BTC", "ETH", "SOL", "BNB", "XRP"]);
   const CRYPTO_EXCLUSIONS = new Set(["ON", "BOT", "PENG", "ALU", "ALI"]);
   const ETF_3X_BASES = new Set([
-    "SOXL", "SOXLB", "SOXS", "TQQQ", "SQQQ", "UPRO", "SPXU", "SPCX",
+    "SOXL", "SOXS", "TQQQ", "SQQQ", "UPRO", "SPXU", "SPCX",
     "UDOW", "SDOW", "TNA", "TZA", "YINN", "YANG", "TECL", "TECS",
     "LABU", "LABD", "FAS", "FAZ", "KORU", "TMF"
   ]);
@@ -49,7 +49,7 @@
     "LLY", "NVO", "PFE", "ABBV", "AMGN", "MRNA", "VKTX", "HIMS", "MDT", "XBI", "UNH", "MRK",
     "JPM", "GS", "BAC", "V", "HOOD", "IBKR", "BX", "BRKB", "SOFI", "CAT", "GEV", "DELL", "HPE",
     "WMT", "COST", "KO", "MCD", "DIS", "NKE", "LITE", "POPMART", "DJT", "AMC", "GME", "WEN",
-    "HD", "CVNA", "DKNG", "GPRO", "NOK", "BBX", "BNC", "BSP", "BWET", "FWDI", "LYTE", "NBIS", "OURA", "QNTX", "STRC", "USAR", "ZCSH",
+    "HD", "CVNA", "DKNG", "GPRO", "NOK", "ALL", "PREDICT", "BBX", "BNC", "BSP", "BWET", "FWDI", "LYTE", "NBIS", "OURA", "QNTX", "STRC", "USAR", "ZCSH",
     // COMMODITY_METALS & COMMODITY_ENERGY
     "XAU", "GOLD", "PAXG", "XAG", "SILVER", "XPT", "PLAT", "PLATINUM", "XPD", "PALL", "PALLADIUM",
     "COPPER", "CPR", "HG", "GDX", "GLD", "SLV", "ALUMINIUM", "NICKEL", "NI", "ZINC", "ZN", "LEAD", "PB", "TIN", "SN", "URANIUM", "URA",
@@ -191,8 +191,13 @@
     lastAutoAckText: "",
     lastGlobalAutoEnterTs: 0, // [V4.0.4 PRO FIX]: Giãn cách toàn cục 4s giữa 2 lệnh Auto-Entry chống ghi đè nhau trên bot_commands/{uid}!
     lastHtmlCache: new Map(),
+    watchK5mCache: new Map(),
     watchK1hCache: new Map(),
     watchFundingCache: new Map(),
+    isScanningWatchlist: false,
+    pendingOpenSymbol: "",
+    lastK1hRefreshTs: 0,
+    lastChartBarTime: 0,
     logFilter: "ALL",
     auditWindow: "2h", // [V3.0 PRO]: Mặc định cửa sổ trượt 2 Giờ (+23.8% Edge thực nghiệm!)
     lastWarnSig: "",
@@ -223,8 +228,9 @@
     klines15m: [],
     klines1h: [],
     trades60s: [],
-    cvdSeries1m: new Map(), // vnTimeSec -> deltaQuote
-    orderbook: { bids: [], asks: [], bestBid: 0, bestAsk: 0, prevTopBidWall: null, prevTopAskWall: null, wallEvent: "" },
+    cvdSeries1m: new Map(), // vnTimeSec -> deltaQuote (chỉ dùng riêng cho state.cvdSeries1mSymbol)
+    cvdSeries1mSymbol: "",
+    orderbook: { bids: [], asks: [], bestBid: 0, bestAsk: 0, prevTopBidWall: null, prevTopAskWall: null, wallEvent: "", wallEventTs: 0 },
     fundingRate: 0,
     nextFundingTime: 0,
     markPrice: 0,
@@ -376,8 +382,43 @@
     };
   }
 
-  function calcADX(klines, period = 14) {
-    return calcADXFull(klines, period).adx;
+  function escapeHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function upsertSortedCandle(arr, candle, maxLen = 180) {
+    if (!Array.isArray(arr) || !candle || !Number.isFinite(candle.time)) return;
+    if (!arr.length) {
+      arr.push(candle);
+      return;
+    }
+    const lastIdx = arr.length - 1;
+    const lastTime = arr[lastIdx].time;
+    if (candle.time === lastTime) {
+      arr[lastIdx] = candle;
+      return;
+    }
+    if (candle.time > lastTime) {
+      arr.push(candle);
+      if (arr.length > maxLen) arr.shift();
+      return;
+    }
+    // [V4.1.1 PRO P0-2 FIX]: Nến đóng phút trước về sau tick phút mới -> cập nhật đúng vị trí, CẤM push() gây đảo thứ tự!
+    for (let i = lastIdx - 1; i >= Math.max(0, lastIdx - 5); i--) {
+      if (arr[i].time === candle.time) {
+        arr[i] = candle;
+        return;
+      }
+      if (arr[i].time < candle.time) {
+        arr.splice(i + 1, 0, candle);
+        if (arr.length > maxLen) arr.shift();
+        return;
+      }
+    }
   }
 
   function calcRollingVWAP(klines, windowSize = 48) {
@@ -490,7 +531,7 @@
   }
 
   // [V4.0 INSTITUTIONAL]: Multi-Bar Rolling CVD (6-bar 1.5h / 12-bar 3h) + CMF20 + OBV
-  function calcMultiBarFlow(klines15m, klines1m) {
+  function calcMultiBarFlow(klines15m, klines1m, allowLiveCvdMap = false) {
     if (!Array.isArray(klines15m) || klines15m.length < 12) {
       return { cvdR6: 0, cvdR12: 0, cvdR2: 0, cmf20: 0, obvAbove: true, totalCvd1m: 0 };
     }
@@ -525,7 +566,7 @@
     const obvAbove = obvArr[obvArr.length - 1] >= (obvEma[obvEma.length - 1] || 0);
     let totalCvd1m = 0;
     if (Array.isArray(klines1m) && klines1m.length) {
-      for (const c of klines1m.slice(-60)) totalCvd1m += candleRealDelta(c, true);
+      for (const c of klines1m.slice(-60)) totalCvd1m += candleRealDelta(c, true, allowLiveCvdMap);
     }
     return { cvdR6, cvdR12, cvdR2, cmf20, obvAbove, totalCvd1m };
   }
@@ -624,14 +665,13 @@
     };
   }
 
-  function candleRealDelta(c, is1m) {
-    // Binance kline trả sẵn takerBuyQuoteVol (c.takerBuyQuote)!
-    // Delta thật từng nến = TakerBuyQuote - TakerSellQuote = 2*takerBuyQuote - quoteVol!
-    if (is1m && state.cvdSeries1m.has(c.time)) {
-      return state.cvdSeries1m.get(c.time);
-    }
+  function candleRealDelta(c, is1m, allowLiveCvdMap = true) {
+    // [V4.1.1 PRO P0-1 FIX]: Ưu tiên takerBuyQuote thật từ Binance kline (đủ cả phút, không bị ghi đè giữa phút hay nhiễm chéo từ mã khác!).
     if (Number.isFinite(c.takerBuyQuote) && Number.isFinite(c.quoteVol) && c.quoteVol > 0) {
       return 2 * c.takerBuyQuote - c.quoteVol;
+    }
+    if (is1m && allowLiveCvdMap && state.cvdSeries1mSymbol === state.symbol && state.cvdSeries1m.has(c.time)) {
+      return state.cvdSeries1m.get(c.time);
     }
     return ((c.close - c.open) / Math.max(c.high - c.low, 1e-12)) * (c.quoteVol || c.volume * c.close);
   }
@@ -772,6 +812,8 @@
     const ob = params.orderbook || { bids: [], asks: [], bestBid: 0, bestAsk: 0, wallEvent: null };
     const obMid = (ob.bestBid > 0 && ob.bestAsk > 0) ? (ob.bestBid + ob.bestAsk) / 2 : 0;
     const price = last1m.close || obMid || Number(params.markPrice || 0);
+    if (!Number.isFinite(price) || price <= 0) return null;
+    const isMainSym = (cleanTarget === state.symbol && state.cvdSeries1mSymbol === cleanTarget);
 
     const closes15 = k15m.map(c => c.close);
     const ema20_15 = calcEMA(closes15, 20);
@@ -818,7 +860,7 @@
     const st15Arr = calcSuperTrend(k15m, 10, 3.0);
     const st15Dir = st15Arr.length ? st15Arr[st15Arr.length - 1].dir : 0;
     const vp24h = calcVolumeProfile24h(k15m) || { poc: price, vah: price, val: price };
-    const flow = calcMultiBarFlow(k15m, k1m);
+    const flow = calcMultiBarFlow(k15m, k1m, isMainSym);
     const rsBtc = calcRelativeStrengthVsBtc(k15m, state.btc.klines15m);
     const mtf1m = evalTimeframeBias(k1m);
     const mtf5m = evalTimeframeBias(params.k5m || []);
@@ -876,8 +918,8 @@
       const lowB = Math.min(...halfB.map(c => c.low));
       const highA = Math.max(...halfA.map(c => c.high));
       const highB = Math.max(...halfB.map(c => c.high));
-      const cvdA = halfA.reduce((s, c) => s + candleRealDelta(c, true), 0);
-      const cvdB = halfB.reduce((s, c) => s + candleRealDelta(c, true), 0);
+      const cvdA = halfA.reduce((s, c) => s + candleRealDelta(c, true, isMainSym), 0);
+      const cvdB = halfB.reduce((s, c) => s + candleRealDelta(c, true, isMainSym), 0);
       if (lowB < lowA && cvdB > cvdA && cvdB > 0) {
         bullAbsorption = true;
         absorptionLabel = "🟢 PHÂN KỲ CÁ MẬP GOM ĐÁY";
@@ -1046,7 +1088,11 @@
         pct: longVwapEmaOk ? 100 : (belowAll3 ? 10 : 45),
         curText: `${price >= vwap15Cur.vwap ? "Trên" : "Dưới"} VWAP (${vwap15Cur.z >= 0 ? "+" : ""}${vwap15Cur.z.toFixed(1)}σ) · ${h1Label}`,
         reqText: "Trên VWAP/EMA · 1H êm",
-        explain: belowAll3 ? "⛔ Giá sập dưới ĐỒNG THỜI VWAP + EMA20 + EMA50 — Cấm bắt dao rơi LONG!" : (longVwapEmaOk ? "Cấu trúc giá thuận phe Mua (giá vốn cá mập ủng hộ)." : "Đang dưới đường vàng VWAP hoặc ngược 1H.")
+        explain: belowAll3
+          ? "⛔ Giá sập dưới ĐỒNG THỜI VWAP + EMA20 + EMA50 — Cấm bắt dao rơi LONG!"
+          : (belowAll3Vwap
+            ? "⛔ Giá nằm DƯỚI đồng thời cả 3 khung VWAP (1p/5p/15p) — Cấm bắt LONG ngược dòng!"
+            : (longVwapEmaOk ? "Cấu trúc giá thuận phe Mua (giá vốn cá mập ủng hộ)." : "Đang dưới đường vàng VWAP hoặc ngược 1H."))
       },
       {
         title: "3. Dòng Tiền Đa Nến CVD/CMF (C02)",
@@ -1124,7 +1170,11 @@
         pct: shortVwapEmaOk ? 100 : (aboveAll3 ? 10 : 45),
         curText: `${price <= vwap15Cur.vwap ? "Dưới" : "Trên"} VWAP (${vwap15Cur.z >= 0 ? "+" : ""}${vwap15Cur.z.toFixed(1)}σ) · ${h1Label}`,
         reqText: "Dưới VWAP/EMA · 1H êm",
-        explain: aboveAll3 ? "⛔ Giá nằm trên ĐỒNG THỜI VWAP + EMA20 + EMA50 — Cấm SHORT cản tàu!" : (shortVwapEmaOk ? "Giá dưới vùng giá vốn VWAP — phe Mua đang kẹp lỗ, thuận SHORT." : "Đang trên đường vàng VWAP hoặc ngược 1H.")
+        explain: aboveAll3
+          ? "⛔ Giá nằm trên ĐỒNG THỜI VWAP + EMA20 + EMA50 — Cấm SHORT cản tàu!"
+          : (aboveAll3Vwap
+            ? "⛔ Giá nằm TRÊN đồng thời cả 3 khung VWAP (1p/5p/15p) — Cấm SHORT cản tàu!"
+            : (shortVwapEmaOk ? "Giá dưới vùng giá vốn VWAP — phe Mua đang kẹp lỗ, thuận SHORT." : "Đang trên đường vàng VWAP hoặc ngược 1H."))
       },
       {
         title: "3. Dòng Tiền Đa Nến CVD/CMF (C02)",
@@ -1239,6 +1289,15 @@
     if (isAtrBomb) {
       activeVetos.push({ code: "ATR_BOMB", side: "BOTH", label: `💣 BOM RÂU ATR ${atr15.toFixed(1)}% (SL Động ${dynSlPct}%)` });
     }
+    // [V4.1.1 PRO P1-2 FIX]: Đồng bộ khiên Ngược 3 VWAP vào activeVetos & tradeMode để hết mâu thuẫn Đèn Đỏ vs Đồng Hồ Xanh!
+    const veto3VwapLong = belowAll3Vwap && !vetoStructLong;
+    const veto3VwapShort = aboveAll3Vwap && !vetoStructShort;
+    if (veto3VwapLong && longScore >= shortScore) {
+      activeVetos.push({ code: "VWAP3_L", side: "LONG", label: "⛔ NGƯỢC 3 VWAP [---]" });
+    }
+    if (veto3VwapShort && shortScore >= longScore) {
+      activeVetos.push({ code: "VWAP3_S", side: "SHORT", label: "⛔ NGƯỢC 3 VWAP [+++]" });
+    }
 
     bullPower = Math.max(5, Math.min(95, Math.round(bullPower)));
     const bearPower = 100 - bullPower;
@@ -1247,18 +1306,18 @@
     let tradeMode = { code: "WAIT", label: "⏸️ NHIỄU / ĐỨNG NGOÀI CHỜ", cls: "bg-white/10 text-gray-300 border-white/15" };
     if (isAtrBomb) {
       tradeMode = { code: "ATR_BOMB", label: `💣 BOM RÂU ATR (${atr15.toFixed(1)}%) — HẠ SIZE / SL ĐỘNG`, cls: "bg-rose-500/20 text-rose-200 border-rose-400/60" };
-    } else if (longScore >= 6 && bullPower >= 65 && !vetoStructLong && !vetoCvdLong) {
+    } else if (longScore >= 6 && bullPower >= 65 && !vetoStructLong && !vetoCvdLong && !belowAll3Vwap) {
       tradeMode = sweepBull15
         ? { code: "REV_LONG", label: "⚡ ĐẢO CHIỀU MUA ĐÃ XÁC NHẬN (SWEEP)", cls: "bg-cyan-500/20 text-cyan-200 border-cyan-400/50" }
         : { code: "TREND_LONG", label: "🚀 THUẬN SÓNG MUA (TREND RIDE)", cls: "bg-emerald-500/20 text-emerald-200 border-emerald-400/50" };
-    } else if (shortScore >= 6 && bearPower >= 65 && !vetoStructShort && !vetoCvdShort) {
+    } else if (shortScore >= 6 && bearPower >= 65 && !vetoStructShort && !vetoCvdShort && !aboveAll3Vwap) {
       tradeMode = sweepBear15
         ? { code: "REV_SHORT", label: "⚡ ĐẢO CHIỀU BÁN ĐÃ XÁC NHẬN (SWEEP)", cls: "bg-amber-500/20 text-amber-200 border-amber-400/50" }
         : { code: "TREND_SHORT", label: "🌊 THUẬN SÓNG BÁN (WATERFALL RIDE)", cls: "bg-rose-500/20 text-rose-200 border-rose-400/50" };
-    } else if (vetoStructLong || vetoCvdLong) {
-      tradeMode = { code: "NO_KNIFE", label: "⛔ DAO RƠI / XẢ RÒNG — CẤM BẮT ĐÁY LONG", cls: "bg-rose-500/15 text-rose-300 border-rose-400/45" };
-    } else if (vetoStructShort || vetoCvdShort) {
-      tradeMode = { code: "NO_FADE", label: "⛔ SÓNG BƠM MẠNH — CẤM SHORT CẢN TÀU", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-400/45" };
+    } else if (vetoStructLong || vetoCvdLong || (belowAll3Vwap && longScore >= shortScore)) {
+      tradeMode = { code: "NO_KNIFE", label: "⛔ DAO RƠI / NGƯỢC 3 VWAP — CẤM BẮT ĐÁY LONG", cls: "bg-rose-500/15 text-rose-300 border-rose-400/45" };
+    } else if (vetoStructShort || vetoCvdShort || (aboveAll3Vwap && shortScore > longScore)) {
+      tradeMode = { code: "NO_FADE", label: "⛔ SÓNG BƠM MẠNH / NGƯỢC 3 VWAP — CẤM SHORT CẢN TÀU", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-400/45" };
     }
 
     // [V4.0.3 PRO — BOM #206 P0-1 FIX]: Dùng đúng khóa `minAtrPct` của ASSET_PROFILES (khắc phục lỗi NaN trước đây khiến LOW_ATR_CHOP bị vô hiệu!)
@@ -1308,12 +1367,15 @@
     } else if (aboveAll3Vwap && shortScore >= 5) {
       redTraps.push({ icon: "⛔", severity: "danger", side: "SHORT", title: "Ngược Cả 3 Khung VWAP [+++]", desc: `Giá nằm TRÊN đồng thời VWAP 1p (+${distVwap1mPct.toFixed(2)}%), 5p (+${distVwap5mPct.toFixed(2)}%) & 15p (+${distVwap15mPct.toFixed(2)}%) — cấm SHORT cản tàu!` });
     }
-    if (ob.wallEvent) redTraps.push({ icon: "🧱", severity: "amber", side: "BOTH", title: "Biến Động Tường Lớn", desc: ob.wallEvent });
+    const wallFresh = Boolean(ob.wallEvent && (!ob.wallEventTs || (Date.now() - ob.wallEventTs) <= 90000));
+    if (wallFresh) redTraps.push({ icon: "🧱", severity: "amber", side: "BOTH", title: "Biến Động Tường Lớn", desc: ob.wallEvent });
 
-    // [V4.1.0 PRO]: ĐÈN HỘI TỤ ENTRY 3 KHUNG VWAP + POC 24H (5 NHÃN THỰC CHIẾN — CHỨNG MINH TRÊN 24,154 MẪU)
+    // [V4.1.1 PRO]: ĐÈN HỘI TỤ ENTRY 3 KHUNG VWAP + POC 24H — Phân biệt rõ CẤM CỨNG (BLOCK) vs CẨN TRỌNG ENTRY (WARN), đối xứng price === pocPrice!
     const pocPrice = Number(vp24h.poc || price);
-    const abovePoc = price > pocPrice;
     const distPocPct = pocPrice > 1e-12 ? ((price - pocPrice) / pocPrice) * 100 : 0;
+    const atPoc = Math.abs(distPocPct) < 0.005;
+    const abovePoc = !atPoc && price > pocPrice;
+    const belowPoc = !atPoc && price < pocPrice;
     let entryLight;
     if (isTwinWick || isAtrBomb) {
       entryLight = {
@@ -1324,21 +1386,21 @@
         cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
       };
     } else if (vwap3Pat === "+++" && abovePoc) {
-      if (distVwap1mPct > 1.0) {
-        entryLight = {
-          code: "BLOCK",
-          label: `⛔ CẤM VÀO (FOMO >1% trên VWAP 1p · +${distVwap1mPct.toFixed(2)}%)`,
-          shortReason: "Đuổi đỉnh FOMO > +1% khỏi VWAP 1p",
-          actionHint: `Giá đã chạy xa VWAP 1p (+${distVwap1mPct.toFixed(2)}%) — dễ bị hồi về ${fmtPrice(vwap1mVal)} gây gồng lỗ sâu! Chờ hồi sát VWAP 1p.`,
-          cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
-        };
-      } else if (vetoCompassLong || vetoCvdLong || btcDumpDanger) {
+      if (vetoCompassLong || vetoCvdLong || btcDumpDanger) {
         entryLight = {
           code: "BLOCK",
           label: "⛔ CẤM VÀO (Ngược La Bàn 2h / CVD Xả)",
           shortReason: "Veto vĩ mô ngược phe Mua",
           actionHint: "3 khung VWAP thuận nhưng La Bàn 2h / CVD / BTC đang xả đối kháng — đứng ngoài đợi.",
           cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+        };
+      } else if (distVwap1mPct > 1.0) {
+        entryLight = {
+          code: "WARN_FOMO",
+          label: `⚠️ XA VWAP 1p (+${distVwap1mPct.toFixed(2)}%) — Đợi hồi sát`,
+          shortReason: "Cách VWAP 1p > +1% (dễ gồng lỗ nhịp hồi)",
+          actionHint: `Xu hướng thuận Mua (+++ · >POC) nhưng giá đã chạy xa VWAP 1p (+${distVwap1mPct.toFixed(2)}%) — ưu tiên chờ hồi sát ${fmtPrice(vwap1mVal)} để giảm MAE!`,
+          cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
         };
       } else {
         entryLight = {
@@ -1354,25 +1416,25 @@
         code: "WAIT_LONG_1M",
         label: "🟡 CHỜ 1P VƯỢT VWAP 1p (-++ · >POC)",
         shortReason: `Cần tăng +${Math.abs(distVwap1mPct).toFixed(2)}% vượt ${fmtPrice(vwap1mVal)}`,
-        actionHint: `5p & 15p đã thuận Mua + Trên POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng vượt lên hãy vào (15p không vượt → HỦY, tránh SL 44.9%).`,
+        actionHint: `5p & 15p đã thuận Mua + Trên POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng vượt lên hãy vào (15p không vượt → HỦY).`,
         cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
       };
-    } else if (vwap3Pat === "---" && !abovePoc) {
-      if (distVwap1mPct < -1.0) {
-        entryLight = {
-          code: "BLOCK",
-          label: `⛔ CẤM VÀO (FOMO >1% dưới VWAP 1p · ${distVwap1mPct.toFixed(2)}%)`,
-          shortReason: "Đuổi đáy FOMO > 1% dưới VWAP 1p",
-          actionHint: `Giá đã rơi xa VWAP 1p (${distVwap1mPct.toFixed(2)}%) — dễ bị giật hồi về ${fmtPrice(vwap1mVal)}! Chờ hồi sát VWAP 1p hãy Short.`,
-          cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
-        };
-      } else if (vetoCompassShort || vetoCvdShort || btcPumpDanger) {
+    } else if (vwap3Pat === "---" && belowPoc) {
+      if (vetoCompassShort || vetoCvdShort || btcPumpDanger) {
         entryLight = {
           code: "BLOCK",
           label: "⛔ CẤM VÀO (Ngược La Bàn 2h / CVD Gom)",
           shortReason: "Veto vĩ mô ngược phe Bán",
           actionHint: "3 khung VWAP giảm nhưng La Bàn 2h / CVD / BTC đang bơm đối kháng — đứng ngoài đợi.",
           cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+        };
+      } else if (distVwap1mPct < -1.0) {
+        entryLight = {
+          code: "WARN_FOMO",
+          label: `⚠️ XA VWAP 1p (${distVwap1mPct.toFixed(2)}%) — Đợi hồi sát`,
+          shortReason: "Cách VWAP 1p > 1% dưới đường vàng",
+          actionHint: `Xu hướng thuận Bán (--- · <POC) nhưng giá đã rơi xa VWAP 1p (${distVwap1mPct.toFixed(2)}%) — ưu tiên chờ hồi sát ${fmtPrice(vwap1mVal)} để giảm MAE!`,
+          cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
         };
       } else {
         entryLight = {
@@ -1383,27 +1445,38 @@
           cls: "bg-rose-500/25 text-rose-100 border-rose-400/70"
         };
       }
-    } else if (vwap3Pat === "+--" && !abovePoc) {
+    } else if (vwap3Pat === "+--" && belowPoc) {
       entryLight = {
         code: "WAIT_SHORT_1M",
         label: "🟡 CHỜ 1P THỦNG VWAP 1p (+-- · <POC)",
         shortReason: `Cần giảm -${Math.abs(distVwap1mPct).toFixed(2)}% thủng ${fmtPrice(vwap1mVal)}`,
-        actionHint: `5p & 15p đã thuận Bán + Dưới POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng thủng xuống hãy vào (15p không thủng → HỦY, tránh SL 42.1%).`,
+        actionHint: `5p & 15p đã thuận Bán + Dưới POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng thủng xuống hãy vào (15p không thủng → HỦY).`,
         cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
       };
-    } else {
-      const reasonTag = (belowAll3Vwap && longScore >= shortScore)
-        ? "Ngược 3 VWAP [---]"
-        : ((aboveAll3Vwap && shortScore > longScore)
-          ? "Ngược 3 VWAP [+++]"
-          : ((vwap3Pat === "+++" || vwap3Pat === "-++") && !abovePoc)
-            ? `Trái POC 24h [${vwap3Pat} · <POC]`
-            : ((vwap3Pat === "---" || vwap3Pat === "+--") && abovePoc)
-              ? `Trái POC 24h [${vwap3Pat} · >POC]`
-              : `Lệch khung / Chop [${vwap3Pat}]`);
+    } else if ((belowAll3Vwap && longScore >= shortScore) || (aboveAll3Vwap && shortScore > longScore)) {
+      const reasonTag = belowAll3Vwap ? "Ngược 3 VWAP [---]" : "Ngược 3 VWAP [+++]";
       entryLight = {
         code: "BLOCK",
         label: `⛔ CẤM VÀO (${reasonTag})`,
+        shortReason: reasonTag,
+        actionHint: `Giá đang đi ngược hoàn toàn cả 3 khung VWAP (1p/5p/15p) — đứng ngoài tuyệt đối!`,
+        cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+      };
+    } else if (((vwap3Pat === "+++" || vwap3Pat === "-++") && !abovePoc) || ((vwap3Pat === "---" || vwap3Pat === "+--") && !belowPoc)) {
+      const sidePocTxt = (vwap3Pat === "+++" || vwap3Pat === "-++") ? (atPoc ? "Sát POC" : "<POC") : (atPoc ? "Sát POC" : ">POC");
+      const reasonTag = `Trái POC 24h [${vwap3Pat} · ${sidePocTxt}]`;
+      entryLight = {
+        code: "WARN_POC",
+        label: `⚠️ CHỜ VƯỢT POC 24h (${reasonTag})`,
+        shortReason: reasonTag,
+        actionHint: `3 khung VWAP đang thuận nhưng giá chưa qua mốc POC 24h (${fmtPrice(pocPrice)}) — ưu tiên chờ phá rõ POC để tăng tỷ lệ thắng!`,
+        cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
+      };
+    } else {
+      const reasonTag = `Lệch khung / Chop [${vwap3Pat}]`;
+      entryLight = {
+        code: "BLOCK",
+        label: `⛔ ĐỨNG NGOÀI (${reasonTag})`,
         shortReason: reasonTag,
         actionHint: `Chưa hội tụ đồng thời 3 khung VWAP (1p/5p/15p) và POC 24h (${fmtPrice(pocPrice)}) — đứng ngoài chờ phá vỡ rõ ràng.`,
         cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
@@ -1456,6 +1529,7 @@
       mtf: { m1: mtf1m, m5: mtf5m, m15: mtf15m, h1: { code: h1Trend, txt: h1Label.replace("1H: ", "").replace("1H ", ""), cls: h1Class } },
       conflict60sLong, conflict60sShort,
       activeVetos, vetoStructLong, vetoStructShort, vetoCvdLong, vetoCvdShort, vetoCompassLong, vetoCompassShort,
+      belowAll3Vwap, aboveAll3Vwap,
       tradeMode,
       pdh, pdl, topBidWall, topAskWall, spreadPct, isTwinWick,
       takerBuyPct, takerSellPct, netDelta60s, obBidPct, obAskPct,
@@ -1507,9 +1581,9 @@
       const needP = state.minPowerThreshold;
       const allowLong = state.autoSideFilter === "BOTH" || state.autoSideFilter === "LONG";
       const allowShort = state.autoSideFilter === "BOTH" || state.autoSideFilter === "SHORT";
-      if (allowLong && a.longScore >= needS && a.bullPower >= needP && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !isCounterBtcFlashBlocked(a.symbol, "LONG")) {
+      if (allowLong && a.longScore >= needS && a.bullPower >= needP && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap && !isCounterBtcFlashBlocked(a.symbol, "LONG")) {
         triggerAlertAndAutoEntry(a.symbol, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, autoSlPct: a.autoSlPct, profile: a.profile, analysis: a, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "LONG") });
-      } else if (allowShort && a.shortScore >= needS && a.bearPower >= needP && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !isCounterBtcFlashBlocked(a.symbol, "SHORT")) {
+      } else if (allowShort && a.shortScore >= needS && a.bearPower >= needP && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap && !isCounterBtcFlashBlocked(a.symbol, "SHORT")) {
         triggerAlertAndAutoEntry(a.symbol, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, autoSlPct: a.autoSlPct, profile: a.profile, analysis: a, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "SHORT") });
       }
     }
@@ -1687,10 +1761,8 @@
   function playWarningAlertSound() {
     if (!state.soundEnabled) return;
     try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      const ctx = state.audioCtx || (state.audioCtx = new Ctx());
-      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      const ctx = getAudioCtx();
+      if (!ctx) return;
       const now = ctx.currentTime;
       [[660, 0.00, 0.11], [520, 0.14, 0.14]].forEach(([freq, offset, dur]) => {
         const osc = ctx.createOscillator();
@@ -1876,7 +1948,6 @@
 
     // Lọc hiển thị bảng chi tiết theo cửa sổ + nút Mọi trụ | >=6/8 | >=7/8
     const filtered = combinedWin.filter(r => {
-      if (state.logFilter === "5") return r.score >= 5;
       if (state.logFilter === "6") return r.score >= 6;
       if (state.logFilter === "7") return r.score >= 7;
       return true;
@@ -1889,7 +1960,7 @@
     }
 
     if (!filtered.length) {
-      tbody.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-gray-500 text-xs">Hệ thống đang tự ghi các tín hiệu ≥ 5/8 Trụ &amp; ≥ 62% Lực trên PC2 24/7 và trình duyệt. Bấm "+ Ghi Mẫu Hiện Tại" nếu muốn ghi thử ngay!</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-gray-500 text-xs">Hệ thống đang tự ghi các tín hiệu ≥ 5/8 Trụ &amp; ≥ 62% Lực trên PC2 24/7 và trình duyệt.</td></tr>`;
       return;
     }
 
@@ -2294,14 +2365,22 @@
             const isBuyerMaker = Boolean(d.m);
             state.trades60s.push({ t, qty, quoteQty, isBuyerMaker, price });
             if (state.trades60s.length > 2500) state.trades60s.splice(0, state.trades60s.length - 2000);
-            const minBucket = Math.floor(toVnSec(t) / 60) * 60;
+            const vnSec = toVnSec(t);
+            const minBucket = Math.floor(vnSec / 60) * 60;
+            state.cvdSeries1mSymbol = state.symbol;
             state.cvdSeries1m.set(minBucket, (state.cvdSeries1m.get(minBucket) || 0) + (isBuyerMaker ? -quoteQty : quoteQty));
-            // Nhảy giá trực tiếp ngay lập tức theo từng khớp lệnh trên CẢ khung 1p, 5p, 15p!
-            const updateTfLive = (arr, tfKey) => {
+            if (state.cvdSeries1m.size > 240) {
+              const oldestKey = state.cvdSeries1m.keys().next().value;
+              if (oldestKey !== undefined) state.cvdSeries1m.delete(oldestKey);
+            }
+            // [V4.1.1 PRO P0-2 FIX]: Kiểm tra rollover bucket ĐÚNG cho cả 1m (60s), 5m (300s) & 15m (900s) -> không bao giờ làm bẩn prev5m/prev15m!
+            const updateTfLive = (arr, tfKey, tfSec) => {
               if (!arr.length) return;
+              const bTime = Math.floor(vnSec / tfSec) * tfSec;
               const cur = arr[arr.length - 1];
-              if (tfKey === "1m" && minBucket > cur.time) {
-                arr.push({ time: minBucket, open: price, high: price, low: price, close: price, volume: qty, quoteVol: quoteQty, takerBuyQuote: isBuyerMaker ? 0 : quoteQty });
+              if (bTime < cur.time) return;
+              if (bTime > cur.time) {
+                arr.push({ time: bTime, open: price, high: price, low: price, close: price, volume: qty, quoteVol: quoteQty, takerBuyQuote: isBuyerMaker ? 0 : quoteQty });
                 if (arr.length > 180) arr.shift();
               } else {
                 cur.close = price;
@@ -2311,9 +2390,9 @@
               if (state.timeframe === tfKey) pushLiveCandleToChart(tfKey, arr[arr.length - 1]);
             };
             state.markPrice = price;
-            updateTfLive(state.klines1m, "1m");
-            updateTfLive(state.klines5m, "5m");
-            updateTfLive(state.klines15m, "15m");
+            updateTfLive(state.klines1m, "1m", 60);
+            updateTfLive(state.klines5m, "5m", 300);
+            updateTfLive(state.klines15m, "15m", 900);
           } else if (stream.includes("@kline_")) {
             state.lastKlineMsgTs = Date.now();
             const k = d.k;
@@ -2330,14 +2409,10 @@
             };
             const tfKey = stream.endsWith("@kline_1m") ? "1m" : (stream.endsWith("@kline_5m") ? "5m" : "15m");
             const targetArr = tfKey === "1m" ? state.klines1m : (tfKey === "5m" ? state.klines5m : state.klines15m);
-            if (targetArr.length && targetArr[targetArr.length - 1].time === candle.time) {
-              targetArr[targetArr.length - 1] = candle;
-            } else {
-              targetArr.push(candle);
-              if (targetArr.length > 180) targetArr.shift();
-            }
-            if (tfKey === "1m") state.markPrice = candle.close;
-            pushLiveCandleToChart(tfKey, candle);
+            upsertSortedCandle(targetArr, candle, 180);
+            const newest = targetArr.length ? targetArr[targetArr.length - 1] : candle;
+            if (tfKey === "1m") state.markPrice = newest.close;
+            if (candle.time >= newest.time) pushLiveCandleToChart(tfKey, newest);
           } else if (stream.includes("@depth20")) {
             const bids = (d.b || []).map(x => [Number(x[0]), Number(x[1])]);
             const asks = (d.a || []).map(x => [Number(x[0]), Number(x[1])]);
@@ -2348,8 +2423,10 @@
               const prevAsk = state.orderbook.prevTopAskWall;
               if (prevBid && prevBid.usd > 150000 && newTopBid.usd < prevBid.usd * 0.40) {
                 state.orderbook.wallEvent = `Tường Mua lớn (${fmtCompactUsd(prevBid.usd)} tại ${fmtPrice(prevBid.price)}) vừa bị rút!`;
+                state.orderbook.wallEventTs = Date.now();
               } else if (prevAsk && prevAsk.usd > 150000 && newTopAsk.usd < prevAsk.usd * 0.40) {
                 state.orderbook.wallEvent = `Tường Bán lớn (${fmtCompactUsd(prevAsk.usd)} tại ${fmtPrice(prevAsk.price)}) vừa bị rút!`;
+                state.orderbook.wallEventTs = Date.now();
               }
               state.orderbook.prevTopBidWall = newTopBid;
               state.orderbook.prevTopAskWall = newTopAsk;
@@ -2408,8 +2485,7 @@
           const targetArr = stream.endsWith("@kline_15m")
             ? state.btc.klines15m
             : (stream.endsWith("@kline_5m") ? state.btc.klines5m : state.btc.klines1m);
-          if (targetArr.length && targetArr[targetArr.length - 1].time === candle.time) targetArr[targetArr.length - 1] = candle;
-          else { targetArr.push(candle); if (targetArr.length > 160) targetArr.shift(); }
+          upsertSortedCandle(targetArr, candle, 160);
           if (stream.endsWith("@kline_1m")) {
             state.btc.lastMsgTs = Date.now();
             state.btcReconnectDelayMs = 2500;
@@ -2480,6 +2556,19 @@
     }
   }
 
+  async function fetchCached5mKlines(pair) {
+    const now = Date.now();
+    const cached = state.watchK5mCache.get(pair);
+    if (cached && (now - cached.ts) < 60000 && Array.isArray(cached.data) && cached.data.length >= 48) {
+      return cached.data;
+    }
+    const k5m = await fetchKlines(pair, "5m", 60);
+    if (Array.isArray(k5m) && k5m.length) {
+      state.watchK5mCache.set(pair, { ts: now, data: k5m });
+    }
+    return k5m || [];
+  }
+
   async function fetchCached1hKlines(pair) {
     const now = Date.now();
     const cached = state.watchK1hCache.get(pair);
@@ -2516,15 +2605,17 @@
   }
 
   async function scanWatchlistOnce() {
-    if (!state.activeTab || !state.autoWatchEnabled) return;
+    if (!state.activeTab || !state.autoWatchEnabled || state.isScanningWatchlist) return;
+    state.isScanningWatchlist = true;
+    try {
     for (const pair of getAllScanPairs()) {
       if (pair === state.symbol) continue;
       try {
-        // [V3.0.2 PRO SSOT FIX]: Quét ngầm dùng ĐÚNG CÙNG bộ dữ liệu (15m + 1m + 1h cache 5p + Funding cache 60s + sổ lệnh Depth20)
-        // như màn hình chính -> Auto-Entry ngầm thấy ĐỦ Bẫy Đỏ 1H & Funding, Chip khớp 100% khi bấm vào!
-        const [k15, k1, obSnap, k1h, fundSnap] = await Promise.all([
+        // [V4.1.1 PRO P1-1 FIX]: Quét ngầm lấy ĐỦ 60 nến 1m (VWAP 48p + CVD 60p) + 60 nến 5m (cache 60s, VWAP 4h) + 15m + 1h + Funding + Depth20!
+        const [k15, k5, k1, obSnap, k1h, fundSnap] = await Promise.all([
           fetchKlines(pair, "15m", 120),
-          fetchKlines(pair, "1m", 25),
+          fetchCached5mKlines(pair),
+          fetchKlines(pair, "1m", 60),
           fetchOrderbookRaw(pair),
           fetchCached1hKlines(pair),
           fetchCachedFunding(pair)
@@ -2533,6 +2624,7 @@
         const a = evaluateSixPointCore({
           symbol: pair,
           k1m: k1,
+          k5m: k5,
           k15m: k15,
           k1h: k1h,
           orderbook: obSnap,
@@ -2545,9 +2637,9 @@
         });
         if (!a) continue;
 
-        const readySide = (a.longScore >= state.minScoreThreshold && a.bullPower >= state.minPowerThreshold && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !a.isAtrBomb && !isCounterBtcFlashBlocked(pair, "LONG"))
+        const readySide = (a.longScore >= state.minScoreThreshold && a.bullPower >= state.minPowerThreshold && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap && !a.isAtrBomb && !isCounterBtcFlashBlocked(pair, "LONG"))
           ? "LONG"
-          : ((a.shortScore >= state.minScoreThreshold && a.bearPower >= state.minPowerThreshold && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !a.isAtrBomb && !isCounterBtcFlashBlocked(pair, "SHORT")) ? "SHORT" : "WAIT");
+          : ((a.shortScore >= state.minScoreThreshold && a.bearPower >= state.minPowerThreshold && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap && !a.isAtrBomb && !isCounterBtcFlashBlocked(pair, "SHORT")) ? "SHORT" : "WAIT");
 
         state.watchScores.set(pair, {
           price: a.price,
@@ -2563,22 +2655,25 @@
         updateVerificationOutcomesForSymbol(pair, a.price);
 
         if (!a.isTwinWick && !a.isAtrBomb) {
-          if (a.longScore >= 5 && a.bullPower >= 62 && a.longScore > a.shortScore && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !isCounterBtcFlashBlocked(pair, "LONG")) {
+          if (a.longScore >= 5 && a.bullPower >= 62 && a.longScore > a.shortScore && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap && !isCounterBtcFlashBlocked(pair, "LONG")) {
             recordVerificationSignal(pair, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, profile: a.profile }, false);
-          } else if (a.shortScore >= 5 && a.bearPower >= 62 && a.shortScore > a.longScore && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !isCounterBtcFlashBlocked(pair, "SHORT")) {
+          } else if (a.shortScore >= 5 && a.bearPower >= 62 && a.shortScore > a.longScore && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap && !isCounterBtcFlashBlocked(pair, "SHORT")) {
             recordVerificationSignal(pair, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, profile: a.profile }, false);
           }
           const allowLong = state.autoSideFilter === "BOTH" || state.autoSideFilter === "LONG";
           const allowShort = state.autoSideFilter === "BOTH" || state.autoSideFilter === "SHORT";
-          if (allowLong && a.longScore >= state.minScoreThreshold && a.bullPower >= state.minPowerThreshold && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !isCounterBtcFlashBlocked(pair, "LONG")) {
+          if (allowLong && a.longScore >= state.minScoreThreshold && a.bullPower >= state.minPowerThreshold && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap && !isCounterBtcFlashBlocked(pair, "LONG")) {
             triggerAlertAndAutoEntry(pair, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, autoSlPct: a.autoSlPct, profile: a.profile, analysis: a, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "LONG") });
-          } else if (allowShort && a.shortScore >= state.minScoreThreshold && a.bearPower >= state.minPowerThreshold && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !isCounterBtcFlashBlocked(pair, "SHORT")) {
+          } else if (allowShort && a.shortScore >= state.minScoreThreshold && a.bearPower >= state.minPowerThreshold && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap && !isCounterBtcFlashBlocked(pair, "SHORT")) {
             triggerAlertAndAutoEntry(pair, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, autoSlPct: a.autoSlPct, profile: a.profile, analysis: a, hasRedTrap: hasBlockingTrapForSide(a.redTraps, "SHORT") });
           }
         }
       } catch (_) {}
     }
     renderWatchlistBar();
+    } finally {
+      state.isScanningWatchlist = false;
+    }
   }
 
   // Watchdog chống đơ nến khi chuyển sang tab Binance rồi quay lại hoặc WS bị treo âm thầm!
@@ -2589,6 +2684,17 @@
     const btcStaleMs = now - Number(state.btc.lastMsgTs || 0);
     if (!state.btcWs || state.btcWs.readyState !== 1 || btcStaleMs > 15000) {
       ensureBtcLeaderStream(true);
+    }
+    // [V4.1.1 PRO P1-5 FIX]: Làm mới định kỳ klines1h (60 nến) mỗi 10 phút để h1Trend & PDH/PDL luôn tươi khi treo tab lâu!
+    if (state.loadedSymbol === state.symbol && (now - Number(state.lastK1hRefreshTs || 0)) > 600000) {
+      state.lastK1hRefreshTs = now;
+      const sym1h = state.symbol;
+      const seq1h = state.loadSeq;
+      fetchKlines(sym1h, "1h", 60).then(k1hFresh => {
+        if (seq1h === state.loadSeq && sym1h === state.symbol && Array.isArray(k1hFresh) && k1hFresh.length) {
+          state.klines1h = k1hFresh;
+        }
+      }).catch(() => {});
     }
     const staleMs = now - (state.lastKlineMsgTs || 0);
     if (!forceNow && staleMs < 4500) return;
@@ -2874,6 +2980,39 @@
     } catch (_) {}
   }
 
+  function clearChartOverlaysAndSeries() {
+    try {
+      if (state.candleSeries) {
+        state.candleSeries.setData([]);
+        state.candleSeries.setMarkers([]);
+        (state.priceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+        (state.vpPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+        (state.vwap3tfPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+      }
+      if (state.vwapSeries) state.vwapSeries.setData([]);
+      if (state.vwapUpperSeries) state.vwapUpperSeries.setData([]);
+      if (state.vwapLowerSeries) state.vwapLowerSeries.setData([]);
+      if (state.vwapUpper2Series) state.vwapUpper2Series.setData([]);
+      if (state.vwapLower2Series) state.vwapLower2Series.setData([]);
+      if (state.ema20Series) state.ema20Series.setData([]);
+      if (state.ema50Series) state.ema50Series.setData([]);
+      if (state.stBullSeries) state.stBullSeries.setData([]);
+      if (state.stBearSeries) state.stBearSeries.setData([]);
+      if (state.deltaHistSeries) state.deltaHistSeries.setData([]);
+      if (state.cvdLineSeries) state.cvdLineSeries.setData([]);
+      if (state.rsZeroSeries) state.rsZeroSeries.setData([]);
+      if (state.rsLineSeries) state.rsLineSeries.setData([]);
+    } catch (_) {}
+    state.priceLines = [];
+    state.vpPriceLines = [];
+    state.vwap3tfPriceLines = [];
+    state.lastPriceLineKey = "";
+    state.lastVpLineKey = "";
+    state.lastVwap3tfLineKey = "";
+    state.chartDataVersion = "";
+    state.lastChartBarTime = 0;
+  }
+
   function applyChartData(analysis, forceFullReload, preserveViewport = false) {
     if (!state.chart || !state.candleSeries || !analysis) return;
     const src = state.timeframe === "1m" ? state.klines1m : (state.timeframe === "5m" ? state.klines5m : state.klines15m);
@@ -2883,7 +3022,11 @@
     const minMove = Number((1 / Math.pow(10, precision)).toFixed(precision));
     const versionKey = `${analysis.symbol}:${state.timeframe}:${precision}:${state.subpaneMode}:${state.showVwap}:${state.showEma}:${state.showSuperTrend}`;
     const isBrandNewView = state.chartDataVersion !== versionKey;
-    const needsFull = forceFullReload || isBrandNewView;
+    const curLastTime = src[src.length - 1].time;
+    const rolledNewBar = (!isBrandNewView && state.lastChartBarTime > 0 && curLastTime !== state.lastChartBarTime);
+    const needsFull = forceFullReload || isBrandNewView || rolledNewBar;
+    const effectivePreserve = preserveViewport || rolledNewBar;
+    state.lastChartBarTime = curLastTime;
 
     const vw = calcRollingVWAP(src, 48);
     const closes = src.map(c => c.close);
@@ -2905,7 +3048,7 @@
           <span>Đ: <strong class="${lastC.close >= lastC.open ? "text-emerald-400" : "text-rose-400"}">${fmtPrice(lastC.close)}</strong></span>
         </div>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-          <span class="text-amber-300" title="VWAP (đường vàng) = Giá vốn trung bình cá mập 24h. Giá TRÊN VWAP ưu tiên LONG; DƯỚI VWAP ưu tiên SHORT!">VWAP: <strong>${fmtPrice(lastVw?.vwap)}</strong> (${lastVw?.z >= 0 ? "+" : ""}${Number(lastVw?.z || 0).toFixed(1)}σ)</span>
+          <span class="text-amber-300" title="VWAP (đường vàng) = Giá vốn trung bình cuộn 48 nến (1p: 48p · 5p: 4h · 15p: 12h). Giá TRÊN VWAP ưu tiên LONG; DƯỚI VWAP ưu tiên SHORT!">VWAP (${state.timeframe === "1m" ? "1p" : (state.timeframe === "5m" ? "5p" : "15p")}): <strong>${fmtPrice(lastVw?.vwap)}</strong> (${lastVw?.z >= 0 ? "+" : ""}${Number(lastVw?.z || 0).toFixed(1)}σ)</span>
           <span class="text-sky-400">EMA20: <strong>${fmtPrice(e20[e20.length - 1])}</strong></span>
           <span class="text-purple-400">EMA50: <strong>${fmtPrice(e50[e50.length - 1])}</strong></span>
           <span class="${lastSt?.dir === 1 ? "text-emerald-400" : "text-rose-400"}">ST: <strong>${fmtPrice(lastSt?.value)}</strong></span>
@@ -2915,7 +3058,7 @@
     }
 
     if (needsFull) {
-      const savedRange = (preserveViewport && !isBrandNewView)
+      const savedRange = (effectivePreserve && !isBrandNewView)
         ? (() => { try { return state.chart.timeScale().getVisibleLogicalRange(); } catch (_) { return null; } })()
         : null;
       state.chartDataVersion = versionKey;
@@ -3021,6 +3164,15 @@
           state.ema20Series.update({ time: last.time, value: e20[idx] });
           state.ema50Series.update({ time: last.time, value: e50[idx] });
         }
+        if (state.showSuperTrend && lastSt && state.stBullSeries && state.stBearSeries) {
+          if (lastSt.dir === 1) {
+            state.stBullSeries.update({ time: last.time, value: lastSt.value });
+            state.stBearSeries.update({ time: last.time });
+          } else if (lastSt.dir === -1) {
+            state.stBearSeries.update({ time: last.time, value: lastSt.value });
+            state.stBullSeries.update({ time: last.time });
+          }
+        }
         if (state.subpaneMode === "rs") {
           const btcSrc = state.timeframe === "1m" ? state.btc.klines1m : (state.timeframe === "5m" ? state.btc.klines5m : state.btc.klines15m);
           const firstCoin = src[0]?.close || 1;
@@ -3074,10 +3226,10 @@
       }
     }
 
-    // [V4.1.0 PRO]: Vẽ 3 đường ngang VWAP đa khung (1p · 5p · 15p) kèm % khoảng cách trực tiếp trên biểu đồ cả 3 khung (bật/tắt qua nút VWAP 3K)
+    // [V4.1.1 PRO]: Vẽ 3 đường ngang VWAP đa khung (1p · 5p · 15p) kèm % khoảng cách trực tiếp trên biểu đồ cả 3 khung (làm tròn 0.1% cho key tránh recreate mỗi 1s!)
     const v3 = analysis.vwap3tf || null;
     const v3Key = v3
-      ? `${state.showVwap3tf}:${state.timeframe}:${fmtPrice(v3.vwap1m)}:${fmtPrice(v3.vwap5m)}:${fmtPrice(v3.vwap15m)}:${v3.dist1mPct.toFixed(2)}:${v3.dist5mPct.toFixed(2)}:${v3.dist15mPct.toFixed(2)}`
+      ? `${state.showVwap3tf}:${state.timeframe}:${fmtPrice(v3.vwap1m)}:${fmtPrice(v3.vwap5m)}:${fmtPrice(v3.vwap15m)}:${v3.dist1mPct.toFixed(1)}:${v3.dist5mPct.toFixed(1)}:${v3.dist15mPct.toFixed(1)}`
       : `${state.showVwap3tf}:none`;
     if (v3Key !== state.lastVwap3tfLineKey) {
       state.lastVwap3tfLineKey = v3Key;
@@ -3479,6 +3631,7 @@
     if (statusEl) statusEl.textContent = state.streamStatus;
 
     if (state.unsupportedSymbol) {
+      clearChartOverlaysAndSeries();
       const box = document.getElementById("spDualSidesContainer");
       if (box) {
         box.innerHTML = `
@@ -3495,10 +3648,10 @@
     const a = computeFullAnalysis();
     if (!a) return;
 
-    // Đồng bộ cặp đang xem vào Khay Canh Nhanh (khớp 100% M/B và % với 4 Khiên Veto V4.0.2 + BTC Flash + LOW_ATR_CHOP)
-    const curReady = (a.longScore >= state.minScoreThreshold && a.bullPower >= state.minPowerThreshold && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !a.isAtrBomb && !isCounterBtcFlashBlocked(a.symbol, "LONG"))
+    // Đồng bộ cặp đang xem vào Khay Canh Nhanh (khớp 100% M/B và % với 4 Khiên Veto + Ngược 3 VWAP + BTC Flash + LOW_ATR_CHOP)
+    const curReady = (a.longScore >= state.minScoreThreshold && a.bullPower >= state.minPowerThreshold && a.shortScore <= 4 && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap && !a.isAtrBomb && !isCounterBtcFlashBlocked(a.symbol, "LONG"))
       ? "LONG"
-      : ((a.shortScore >= state.minScoreThreshold && a.bearPower >= state.minPowerThreshold && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !a.isAtrBomb && !isCounterBtcFlashBlocked(a.symbol, "SHORT")) ? "SHORT" : "WAIT");
+      : ((a.shortScore >= state.minScoreThreshold && a.bearPower >= state.minPowerThreshold && a.longScore <= 4 && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap && !a.isAtrBomb && !isCounterBtcFlashBlocked(a.symbol, "SHORT")) ? "SHORT" : "WAIT");
     state.watchScores.set(a.symbol, {
       price: a.price, longScore: a.longScore, shortScore: a.shortScore,
       bullPower: a.bullPower, bearPower: a.bearPower,
@@ -3540,8 +3693,8 @@
     if (mtfBar && a.mtf) {
       const aboveVw = a.price >= a.vwap15;
       const vwGuide = aboveVw
-        ? `<span class="text-emerald-300 font-bold" title="VWAP màu vàng là giá vốn trung bình cá mập 24h. Giá TRÊN VWAP → phe Mua đang lãi → ưu tiên LONG thuận sóng!">🟡 TRÊN VWAP (${a.vwapZ >= 0 ? "+" : ""}${a.vwapZ.toFixed(1)}σ) → Ưu tiên LONG thuận sóng</span>`
-        : `<span class="text-rose-300 font-bold" title="VWAP màu vàng là giá vốn trung bình cá mập 24h. Giá DƯỚI VWAP → phe Mua đang kẹp lỗ → ưu tiên SHORT, cấm bắt dao LONG!">🟡 DƯỚI VWAP (${a.vwapZ.toFixed(1)}σ) → Ưu tiên SHORT, cấm bắt dao</span>`;
+        ? `<span class="text-emerald-300 font-bold" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá TRÊN VWAP → phe Mua đang lãi → ưu tiên LONG thuận sóng!">🟡 TRÊN VWAP 15p (${a.vwapZ >= 0 ? "+" : ""}${a.vwapZ.toFixed(1)}σ) → Ưu tiên LONG thuận sóng</span>`
+        : `<span class="text-rose-300 font-bold" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá DƯỚI VWAP → phe Mua đang kẹp lỗ → ưu tiên SHORT, cấm bắt dao LONG!">🟡 DƯỚI VWAP 15p (${a.vwapZ.toFixed(1)}σ) → Ưu tiên SHORT, cấm bắt dao</span>`;
       const mtfHtml = `
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="font-black text-cyan-300">🧭 MTF:</span>
@@ -3582,12 +3735,12 @@
             <span class="text-[9px] px-1 py-0.2 rounded bg-white/10 text-gray-200">📋</span>
           </button>`;
       };
-      const all4Text = `${a.displaySymbol} | Giá:${fmtPrice(a.price)} | VWAP1p:${p1Str} (${fmtD(v3.dist1mPct)}) | VWAP5p:${p5Str} (${fmtD(v3.dist5mPct)}) | VWAP15p:${p15Str} (${fmtD(v3.dist15mPct)}) | POC24h:${pocStr} (${fmtD(v3.distPocPct)}) | ${elg.label}`;
+      const all4Text = `${a.displaySymbol} | Giá:${fmtPrice(a.price)} | VWAP1p:${p1Str} (${fmtD(v3.dist1mPct)}) | VWAP5p:${p5Str} (${fmtD(v3.dist5mPct)}) | VWAP15p:${p15Str} (${fmtD(v3.dist15mPct)}) | POC24h:${pocStr} (${fmtD(v3.distPocPct)}) | ${elg.label || ""}`;
       const v3Html = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="px-2 py-0.5 rounded-md border font-black text-[11px] ${elg.cls || "bg-white/10 text-white border-white/20"}">${elg.label || "--"}</span>
-            <span class="text-[10px] text-gray-300">${elg.actionHint || ""}</span>
+            <span class="px-2 py-0.5 rounded-md border font-black text-[11px] ${elg.cls || "bg-white/10 text-white border-white/20"}">${escapeHtml(elg.label || "--")}</span>
+            <span class="text-[10px] text-gray-300">${escapeHtml(elg.actionHint || "")}</span>
           </div>
           <span class="text-[9px] px-1.5 py-0.5 rounded border ${state.showVwap3tf ? "border-yellow-400/40 bg-yellow-400/15 text-yellow-200" : "border-white/15 bg-white/5 text-gray-400"}">
             ${state.showVwap3tf ? "Đường VWAP 3K trên chart: BẬT" : "Đường VWAP 3K trên chart: TẮT (bấm VWAP 3K để bật)"}
@@ -3600,7 +3753,7 @@
             ${pillChip("VWAP 15p", p15Str, v3.dist15mPct, v3.above15m, "border-fuchsia-400/45 text-fuchsia-200", state.timeframe === "15m")}
             ${pillChip("POC 24h", pocStr, v3.distPocPct, v3.abovePoc, "border-cyan-400/45 text-cyan-200", false)}
           </div>
-          <button type="button" data-copy-price="${all4Text.replace(/"/g, "&quot;")}" data-copy-label="4 mốc VWAP + POC"
+          <button type="button" data-copy-price="${escapeHtml(all4Text)}" data-copy-label="4 mốc VWAP + POC" data-copy-mode="summary"
             title="Copy toàn bộ 4 mốc giá + trạng thái Đèn Hội Tụ"
             class="sp-copy-vwap-btn px-2 py-1 rounded-md border border-white/15 bg-white/[0.06] hover:bg-white/15 text-gray-200 font-bold text-[10px] active:scale-95 transition">
             📋 Copy 4 mốc
@@ -3687,33 +3840,33 @@
         elVerdict.className = "text-xs font-black text-rose-300 text-center -mt-1";
         elPill.textContent = "BOM RÂU ATR";
         elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 animate-pulse";
-      } else if (a.longScore >= reqSc && a.bullPower >= reqPw && a.shortScore <= 4 && !a.vetoStructLong && !a.vetoCvdLong) {
+      } else if (a.longScore >= reqSc && a.bullPower >= reqPw && a.shortScore <= 4 && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap) {
         elVerdict.textContent = `🟢 ĐẠT NGƯỠNG VÀO PHE MUA (${a.longScore}/8 · ${a.bullPower}%) — SẴN SÀNG LONG!`;
         elVerdict.className = "text-xs font-black text-emerald-300 text-center -mt-1";
         elPill.textContent = `MUA ${a.longScore}/8`;
         elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 animate-pulse";
-      } else if (a.shortScore >= reqSc && a.bearPower >= reqPw && a.longScore <= 4 && !a.vetoStructShort && !a.vetoCvdShort) {
+      } else if (a.shortScore >= reqSc && a.bearPower >= reqPw && a.longScore <= 4 && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap) {
         elVerdict.textContent = `🔴 ĐẠT NGƯỠNG VÀO PHE BÁN (${a.shortScore}/8 · ${a.bearPower}%) — SẴN SÀNG SHORT!`;
         elVerdict.className = "text-xs font-black text-rose-300 text-center -mt-1";
         elPill.textContent = `BÁN ${a.shortScore}/8`;
         elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 animate-pulse";
-      } else if (a.bullPower >= 62 && !a.vetoStructLong && !a.vetoCvdLong) {
+      } else if (a.bullPower >= 62 && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap) {
         elVerdict.textContent = `📈 Phe Mua đang nắm quyền (${a.longScore}/8 · ${a.bullPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
         elVerdict.className = "text-xs font-bold text-emerald-400 text-center -mt-1";
         elPill.textContent = "ƯU THẾ MUA";
         elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300";
-      } else if (a.bearPower >= 62 && !a.vetoStructShort && !a.vetoCvdShort) {
+      } else if (a.bearPower >= 62 && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap) {
         elVerdict.textContent = `📉 Phe Bán đang nắm quyền (${a.shortScore}/8 · ${a.bearPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
         elVerdict.className = "text-xs font-bold text-rose-400 text-center -mt-1";
         elPill.textContent = "ƯU THẾ BÁN";
         elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300";
-      } else if (a.vetoStructLong || a.vetoCvdLong) {
-        elVerdict.textContent = "⛔ KHIÊN VETO KHÓA LONG — Đang dưới VWAP / CVD xả ròng!";
+      } else if (a.vetoStructLong || a.vetoCvdLong || (a.belowAll3Vwap && a.longScore >= a.shortScore)) {
+        elVerdict.textContent = "⛔ KHIÊN VETO KHÓA LONG — Đang dưới 3 VWAP / CVD xả ròng!";
         elVerdict.className = "text-xs font-black text-rose-300 text-center -mt-1";
         elPill.textContent = "CẤM DAO RƠI";
         elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200";
-      } else if (a.vetoStructShort || a.vetoCvdShort) {
-        elVerdict.textContent = "⛔ KHIÊN VETO KHÓA SHORT — Đang trên VWAP / CVD gom mạnh!";
+      } else if (a.vetoStructShort || a.vetoCvdShort || (a.aboveAll3Vwap && a.shortScore > a.longScore)) {
+        elVerdict.textContent = "⛔ KHIÊN VETO KHÓA SHORT — Đang trên 3 VWAP / CVD gom mạnh!";
         elVerdict.className = "text-xs font-black text-emerald-300 text-center -mt-1";
         elPill.textContent = "CẤM CẢN TÀU";
         elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200";
@@ -3853,10 +4006,12 @@
     state.unsupportedSymbol = false;
     state.trades60s = [];
     state.cvdSeries1m = new Map();
-    state.orderbook = { bids: [], asks: [], bestBid: 0, bestAsk: 0, prevTopBidWall: null, prevTopAskWall: null, wallEvent: "" };
+    state.cvdSeries1mSymbol = clean;
+    state.orderbook = { bids: [], asks: [], bestBid: 0, bestAsk: 0, prevTopBidWall: null, prevTopAskWall: null, wallEvent: "", wallEventTs: 0 };
     state.optionsLevels = null;
     state.markPrice = 0;
     state.chartDataVersion = "";
+    state.lastChartBarTime = 0;
     state.lastPriceLineKey = "";
     state.lastVpLineKey = "";
     state.lastVwap3tfLineKey = "";
@@ -3872,13 +4027,21 @@
         fetchKlines(clean, "1m", 150, sig),
         fetchKlines(clean, "5m", 120, sig),
         fetchKlines(clean, "15m", 120, sig),
-        fetchKlines(clean, "1h", 48, sig)
+        fetchKlines(clean, "1h", 60, sig)
       ]);
       if (mySeq !== state.loadSeq) return;
+      if (!Array.isArray(k1) || !k1.length || !Array.isArray(k15) || !k15.length) {
+        state.isLoadingSymbol = false;
+        state.unsupportedSymbol = true;
+        state.streamStatus = `⚠️ ${formatDisplayPair(clean)} hiện chưa có dữ liệu nến trên Binance`;
+        renderUI(false);
+        return;
+      }
       state.klines1m = k1;
       state.klines5m = k5;
       state.klines15m = k15;
       state.klines1h = k1h;
+      state.lastK1hRefreshTs = Date.now();
       if (k1.length) state.markPrice = k1[k1.length - 1].close;
       state.lastKlineMsgTs = Date.now();
 
@@ -4575,10 +4738,18 @@
       v3RulerHost.addEventListener("click", (e) => {
         const btn = e.target && e.target.closest ? e.target.closest(".sp-copy-vwap-btn") : null;
         if (!btn) return;
-        const val = btn.getAttribute("data-copy-price") || "";
+        const val = (btn.getAttribute("data-copy-price") || "").trim();
         const lbl = btn.getAttribute("data-copy-label") || "Giá";
-        if (!val) return;
-        const doneMsg = () => showPinToast(`📋 Đã copy ${lbl}: ${val} — dán thẳng vào Binance!`);
+        const mode = btn.getAttribute("data-copy-mode") || "price";
+        if (!val || val === "--" || (mode === "price" && !Number.isFinite(Number(val)))) {
+          showPinToast(`⏳ Chưa có giá ${lbl} hợp lệ để copy.`);
+          return;
+        }
+        const doneMsg = () => showPinToast(
+          mode === "summary"
+            ? `📋 Đã copy ghi chú ${lbl}!`
+            : `📋 Đã copy ${lbl}: ${val} — dán thẳng vào Binance!`
+        );
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(val).then(doneMsg).catch(() => {
             try {
@@ -4687,9 +4858,11 @@
       state.activeTab = true;
       bindControlsOnce();
       startBackgroundLoops();
+      const pending = state.pendingOpenSymbol;
+      state.pendingOpenSymbol = "";
       const target = symbolOpt
         ? normalizePair(symbolOpt)
-        : (state.radarCandidates.length ? normalizePair(state.radarCandidates[0].symbol) : state.symbol);
+        : (pending || (state.radarCandidates.length ? normalizePair(state.radarCandidates[0].symbol) : state.symbol));
       // Chờ 1 frame để container tab bỏ class hidden và có clientWidth thật
       requestAnimationFrame(() => loadSymbol(target));
       setTimeout(scanWatchlistOnce, 1200);
@@ -4697,16 +4870,32 @@
     deactivate() {
       state.activeTab = false;
       closeMainWs();
+      if (state.btcReconnectTimer) {
+        clearTimeout(state.btcReconnectTimer);
+        state.btcReconnectTimer = null;
+      }
+      if (state.btcWs) {
+        try { state.btcWs.onclose = null; state.btcWs.onerror = null; state.btcWs.close(); } catch (_) {}
+        state.btcWs = null;
+      }
     },
     openSymbol(rawSymbol) {
       const clean = normalizePair(rawSymbol);
       state.activeAlertChips.delete(clean);
-      const navBtn = document.querySelector('.nav-tab[data-tab="tab-signal-pro"]');
-      if (navBtn) navBtn.click();
-      state.activeTab = true;
-      bindControlsOnce();
-      startBackgroundLoops();
-      requestAnimationFrame(() => loadSymbol(clean));
+      if (state.activeTab) {
+        // [V4.1.1 PRO P1-3 FIX]: Đã ở trong tab Signal Pro -> tải trực tiếp 1 lần, không click navBtn gây double loadSymbol!
+        bindControlsOnce();
+        startBackgroundLoops();
+        requestAnimationFrame(() => loadSymbol(clean));
+      } else {
+        state.pendingOpenSymbol = clean;
+        const navBtn = document.querySelector('.nav-tab[data-tab="tab-signal-pro"]');
+        if (navBtn) {
+          navBtn.click();
+        } else {
+          window.SignalProTerminal.activate(clean);
+        }
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
     dismissAlertBanner() {
