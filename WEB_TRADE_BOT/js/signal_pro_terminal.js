@@ -205,7 +205,9 @@
     lastCompass2hSide: "",
     compassFlipNotice: null,
     showVwap: true,
-    showVwap3tf: true,
+    showVwap3tf: false, // [V4.1.2 PRO]: Mặc định TẮT — chỉ hiện đúng 1 VWAP của khung đang xem (1p/5p/15p), bấm VWAP 3K mới hiện cả 3!
+    showDailyLevels: false, // [V4.1.2 PRO]: Mốc Ngày (PDH / PDL / Mở ngày 07:00 VN) — mặc định TẮT cho gọn
+    copyDecimalComma: true, // [V4.1.2 PRO]: Mặc định dấu phẩy VN (0,01759) khớp 100% Binance Tiếng Việt (/vi/futures/)
     showEma: true,
     showSuperTrend: true,
     showVolumeProfile: true,
@@ -237,6 +239,16 @@
     oiCurrent: 0,
     oiChange5mPct: 0,
     oiPrice5mPct: 0,
+    oiChange15mPct: 0,
+    oiChange1hPct: 0,
+    oiPrice15mPct: 0,
+    oiPrice1hPct: 0,
+    dailyLevels: { pdh: 0, pdl: 0, dayOpen: 0 },
+    dailyPriceLines: [],
+    lastDailyLineKey: "",
+    priceAlerts: new Map(), // key `${symbol}:${levelId}` -> { symbol, levelId, label, targetPrice, sideNeeded, armedAt }
+    alertPriceLines: [],
+    lastAlertLineKey: "",
     optionsLevels: null,
     streamStatus: "⏳ Đang kết nối Binance...",
     unsupportedSymbol: false,
@@ -1640,6 +1652,58 @@
         };
       }
     } catch (_) {}
+    try {
+      const savedComma = localStorage.getItem("tm_sp_copy_comma_v1");
+      if (savedComma === "0" || savedComma === "false") state.copyDecimalComma = false;
+      else if (savedComma === "1" || savedComma === "true") state.copyDecimalComma = true;
+    } catch (_) {}
+    try {
+      const savedDl = localStorage.getItem("tm_sp_daily_levels_v1");
+      if (savedDl === "1" || savedDl === "true") state.showDailyLevels = true;
+    } catch (_) {}
+  }
+
+  // [V4.1.2 PRO]: Định dạng giá Copy cho Binance Tiếng Việt (dấu phẩy 0,01759) hoặc Quốc tế (dấu chấm 0.01759)
+  function fmtCopyPrice(rawPriceStr) {
+    const s = String(rawPriceStr ?? "").trim();
+    if (!s || s === "--") return s;
+    return state.copyDecimalComma ? s.replace(/\./g, ",") : s.replace(/,/g, ".");
+  }
+
+  // [V4.1.2 PRO]: Kiểm tra & phát chuông cảnh báo chạm mốc giá (VWAP 1p/5p/15p · POC 24h · PDH/PDL/Mở ngày)
+  function checkPriceAlerts(symbol, currentPrice) {
+    const px = Number(currentPrice || 0);
+    if (!symbol || !Number.isFinite(px) || px <= 0 || !state.priceAlerts || !state.priceAlerts.size) return;
+    const clean = normalizePair(symbol);
+    let triggeredAny = false;
+    for (const [k, al] of Array.from(state.priceAlerts.entries())) {
+      if (!al || al.symbol !== clean) continue;
+      const hit = (al.sideNeeded === "BELOW" && px <= al.targetPrice) || (al.sideNeeded === "ABOVE" && px >= al.targetPrice);
+      if (hit) {
+        state.priceAlerts.delete(k);
+        triggeredAny = true;
+        const dispPx = fmtCopyPrice(fmtPrice(al.targetPrice));
+        const pairTxt = formatDisplayPair(clean);
+        const dirHint = al.sideNeeded === "BELOW" ? "LONG" : "SHORT";
+        try { if (state.soundEnabled) playSignalAlertSound(dirHint); } catch (_) {}
+        showPinToast(`🔔 CHẠM MỐC ${al.label} (${dispPx}) — ${pairTxt}! Kiểm tra nến 1p & CVD ngay!`);
+        state.latestAlertBanner = {
+          pair: clean,
+          side: dirHint,
+          score: 0,
+          powerPct: 0,
+          price: px,
+          ts: Date.now(),
+          isPriceAlert: true,
+          alertLabel: al.label,
+          alertPriceDisp: dispPx
+        };
+        renderAlertBanner();
+      }
+    }
+    if (triggeredAny) {
+      state.lastAlertLineKey = "";
+    }
   }
 
   function saveThresholdPrefs() {
@@ -2016,13 +2080,24 @@
     const timeStr = new Date(b.ts).toLocaleTimeString("vi-VN", { hour12: false });
     const cntTag = b.count60m > 1 ? ` · Lần #${b.count60m}/60p` : "";
     const nextCls = `flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] font-black transition ${
-      isLong
-        ? "sp-chip-alert-long text-emerald-100"
-        : "sp-chip-alert-short text-rose-100"
+      b.isPriceAlert
+        ? "border-sky-400/70 bg-sky-500/20 text-sky-100"
+        : (isLong ? "sp-chip-alert-long text-emerald-100" : "sp-chip-alert-short text-rose-100")
     }`;
     if (el.className !== nextCls) el.className = nextCls;
-    const html = `
-      <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${b.pair}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
+    const html = b.isPriceAlert
+      ? `
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${escapeHtml(b.pair)}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
+        <span class="animate-bounce inline-block text-sm">🔔</span>
+        <span>CHẠM MỐC CANH GIÁ (${timeStr}):</span>
+        <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(b.pair)}</span>
+        <span class="text-amber-200">${escapeHtml(b.alertLabel || "Mốc giá")}: ${escapeHtml(b.alertPriceDisp || "")}</span>
+        <span class="text-[10px] font-bold opacity-90">→ Soi nến 1p &amp; CVD ngay ↗</span>
+      </button>
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Ẩn thông báo" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
+    `
+      : `
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${escapeHtml(b.pair)}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
         <span class="animate-bounce inline-block text-sm">🔔</span>
         <span>VỪA BÁO CHUÔNG (${timeStr}${cntTag}):</span>
         <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(b.pair)}</span>
@@ -2218,7 +2293,7 @@
     try {
       const opts = signal ? { signal } : undefined;
       const [oiHistRes, premRes] = await Promise.all([
-        fetch(`${FAPI_BASE}/futures/data/openInterestHist?symbol=${encodeURIComponent(symbol)}&period=5m&limit=4`, opts),
+        fetch(`${FAPI_BASE}/futures/data/openInterestHist?symbol=${encodeURIComponent(symbol)}&period=5m&limit=13`, opts),
         fetch(`${FAPI_BASE}/fapi/v1/premiumIndex?symbol=${encodeURIComponent(symbol)}`, opts)
       ]);
       if (mySeq !== state.loadSeq || normalizePair(symbol) !== state.symbol) return;
@@ -2229,10 +2304,20 @@
           const cur = Number(arr[arr.length - 1].sumOpenInterestValue || 0);
           state.oiCurrent = cur;
           state.oiChange5mPct = prev > 0 ? ((cur - prev) / prev) * 100 : 0;
+          // [V4.1.2 PRO]: Tính thêm ΔOI 15p (3 nến 5m) & ΔOI 1H (12 nến 5m) từ cùng 1 gói API (0 thêm weight!)
+          const idx15 = Math.max(0, arr.length - 4);
+          const prev15 = Number(arr[idx15]?.sumOpenInterestValue || 0);
+          const prev1h = Number(arr[0]?.sumOpenInterestValue || 0);
+          state.oiChange15mPct = prev15 > 0 ? ((cur - prev15) / prev15) * 100 : 0;
+          state.oiChange1hPct = (arr.length >= 8 && prev1h > 0) ? ((cur - prev1h) / prev1h) * 100 : 0;
           if (state.klines5m.length >= 2) {
             const cPrev = state.klines5m[state.klines5m.length - 2].close;
             const cCur = state.klines5m[state.klines5m.length - 1].close;
             state.oiPrice5mPct = cPrev > 0 ? ((cCur - cPrev) / cPrev) * 100 : 0;
+            const c15Prev = state.klines5m[Math.max(0, state.klines5m.length - 4)].close;
+            const c1hPrev = state.klines5m[Math.max(0, state.klines5m.length - 13)].close;
+            state.oiPrice15mPct = c15Prev > 0 ? ((cCur - c15Prev) / c15Prev) * 100 : 0;
+            state.oiPrice1hPct = c1hPrev > 0 ? ((cCur - c1hPrev) / c1hPrev) * 100 : 0;
           }
         }
       }
@@ -2988,6 +3073,8 @@
         (state.priceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
         (state.vpPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
         (state.vwap3tfPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+        (state.dailyPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+        (state.alertPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
       }
       if (state.vwapSeries) state.vwapSeries.setData([]);
       if (state.vwapUpperSeries) state.vwapUpperSeries.setData([]);
@@ -3006,9 +3093,13 @@
     state.priceLines = [];
     state.vpPriceLines = [];
     state.vwap3tfPriceLines = [];
+    state.dailyPriceLines = [];
+    state.alertPriceLines = [];
     state.lastPriceLineKey = "";
     state.lastVpLineKey = "";
     state.lastVwap3tfLineKey = "";
+    state.lastDailyLineKey = "";
+    state.lastAlertLineKey = "";
     state.chartDataVersion = "";
     state.lastChartBarTime = 0;
   }
@@ -3226,33 +3317,80 @@
       }
     }
 
-    // [V4.1.1 PRO]: Vẽ 3 đường ngang VWAP đa khung (1p · 5p · 15p) kèm % khoảng cách trực tiếp trên biểu đồ cả 3 khung (làm tròn 0.1% cho key tránh recreate mỗi 1s!)
+    // [V4.1.2 PRO]: Gọn sạch mặc định — khi VWAP 3K TẮT chỉ vẽ ĐÚNG 1 đường VWAP của khung đang xem (1p/5p/15p khi VWAP ±σ bật);
+    // chỉ khi người dùng chủ động bấm VWAP 3K ✓ mới vẽ cả 3 đường (1p · 5p · 15p) cùng lúc!
     const v3 = analysis.vwap3tf || null;
     const v3Key = v3
-      ? `${state.showVwap3tf}:${state.timeframe}:${fmtPrice(v3.vwap1m)}:${fmtPrice(v3.vwap5m)}:${fmtPrice(v3.vwap15m)}:${v3.dist1mPct.toFixed(1)}:${v3.dist5mPct.toFixed(1)}:${v3.dist15mPct.toFixed(1)}`
-      : `${state.showVwap3tf}:none`;
+      ? `${state.showVwap}:${state.showVwap3tf}:${state.timeframe}:${fmtPrice(v3.vwap1m)}:${fmtPrice(v3.vwap5m)}:${fmtPrice(v3.vwap15m)}:${v3.dist1mPct.toFixed(1)}:${v3.dist5mPct.toFixed(1)}:${v3.dist15mPct.toFixed(1)}`
+      : `${state.showVwap}:${state.showVwap3tf}:none`;
     if (v3Key !== state.lastVwap3tfLineKey) {
       state.lastVwap3tfLineKey = v3Key;
       (state.vwap3tfPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
       state.vwap3tfPriceLines = [];
-      if (state.showVwap3tf && v3) {
+      if (v3 && (state.showVwap3tf || state.showVwap)) {
         const fmtSign = (x) => `${x >= 0 ? "+" : ""}${Number(x || 0).toFixed(2)}%`;
-        if (v3.vwap1m > 0) {
+        const show1 = state.showVwap3tf || state.timeframe === "1m";
+        const show5 = state.showVwap3tf || state.timeframe === "5m";
+        const show15 = state.showVwap3tf || state.timeframe === "15m";
+        if (show1 && v3.vwap1m > 0) {
           state.vwap3tfPriceLines.push(state.candleSeries.createPriceLine({
             price: v3.vwap1m, color: "rgba(250,204,21,0.92)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true,
             title: `VWAP 1p (${fmtSign(v3.dist1mPct)})`
           }));
         }
-        if (v3.vwap5m > 0) {
+        if (show5 && v3.vwap5m > 0) {
           state.vwap3tfPriceLines.push(state.candleSeries.createPriceLine({
             price: v3.vwap5m, color: "rgba(251,146,60,0.88)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true,
             title: `VWAP 5p (${fmtSign(v3.dist5mPct)})`
           }));
         }
-        if (v3.vwap15m > 0) {
+        if (show15 && v3.vwap15m > 0) {
           state.vwap3tfPriceLines.push(state.candleSeries.createPriceLine({
             price: v3.vwap15m, color: "rgba(232,121,249,0.85)", lineWidth: 1, lineStyle: 3, axisLabelVisible: true,
             title: `VWAP 15p (${fmtSign(v3.dist15mPct)})`
+          }));
+        }
+      }
+    }
+
+    // [V4.1.2 PRO]: Vẽ 3 Mốc Ngày chuẩn quỹ (PDH · PDL · Mở ngày 07:00 VN) khi người dùng bật nút Mốc Ngày
+    const dl = state.dailyLevels || { pdh: 0, pdl: 0, dayOpen: 0 };
+    const dlKey = `${state.showDailyLevels}:${fmtPrice(dl.pdh)}:${fmtPrice(dl.pdl)}:${fmtPrice(dl.dayOpen)}`;
+    if (dlKey !== state.lastDailyLineKey) {
+      state.lastDailyLineKey = dlKey;
+      (state.dailyPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+      state.dailyPriceLines = [];
+      if (state.showDailyLevels) {
+        if (dl.pdh > 0) {
+          state.dailyPriceLines.push(state.candleSeries.createPriceLine({
+            price: dl.pdh, color: "rgba(251,113,133,0.85)", lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: "PDH"
+          }));
+        }
+        if (dl.dayOpen > 0) {
+          state.dailyPriceLines.push(state.candleSeries.createPriceLine({
+            price: dl.dayOpen, color: "rgba(148,163,184,0.82)", lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: "Mở ngày"
+          }));
+        }
+        if (dl.pdl > 0) {
+          state.dailyPriceLines.push(state.candleSeries.createPriceLine({
+            price: dl.pdl, color: "rgba(52,211,153,0.85)", lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: "PDL"
+          }));
+        }
+      }
+    }
+
+    // [V4.1.2 PRO]: Vẽ đường chuông cảnh báo chạm giá đang bật trên mã hiện tại
+    const activeAlertsSym = Array.from((state.priceAlerts || new Map()).values()).filter(al => al && al.symbol === state.symbol);
+    const alKey = activeAlertsSym.map(al => `${al.levelId}:${fmtPrice(al.targetPrice)}`).sort().join("|");
+    if (alKey !== state.lastAlertLineKey) {
+      state.lastAlertLineKey = alKey;
+      (state.alertPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+      state.alertPriceLines = [];
+      for (const al of activeAlertsSym) {
+        if (al.targetPrice > 0) {
+          state.alertPriceLines.push(state.candleSeries.createPriceLine({
+            price: al.targetPrice, color: "rgba(56,189,248,0.95)", lineWidth: 2, lineStyle: 1, axisLabelVisible: true,
+            title: `🔔 ${al.label}`
           }));
         }
       }
@@ -3428,12 +3566,30 @@
         </div>
       </div>
 
-      <!-- 4. Dòng Tiền Hợp Đồng (OI x Giá) + Nhịp BTC + RS 3h & Funding gọn 2 ô -->
+      <!-- 4. Dòng Tiền Hợp Đồng (OI 5p · 15p · 1H x Giá) + Nhịp BTC + RS 3h & Funding gọn 2 ô -->
       <div class="grid grid-cols-2 gap-2 pt-1">
         <div class="p-2 rounded-xl bg-black/45 border border-white/10">
-          <div class="text-[9px] text-gray-400 uppercase font-bold">Tiền Hợp Đồng (OI 5p)</div>
+          <div class="text-[9px] text-gray-400 uppercase font-bold">Tiền Hợp Đồng (OI 5p·15p·1H)</div>
           <div class="text-[11px] font-black ${a.oiQuadrant.tone} mt-0.5">${a.oiQuadrant.label}</div>
           <div class="text-[10px] text-gray-400 mono-font">${a.oiQuadrant.detail}</div>
+          ${(() => {
+            const o15 = Number(state.oiChange15mPct || 0);
+            const o1h = Number(state.oiChange1hPct || 0);
+            const p1h = Number(state.oiPrice1hPct || 0);
+            if (Math.abs(o15) < 0.001 && Math.abs(o1h) < 0.001) return "";
+            const c15 = o15 >= 0 ? "text-emerald-300" : "text-rose-300";
+            const c1h = o1h >= 0 ? "text-emerald-300" : "text-rose-300";
+            let h1Tag = "";
+            if (o1h >= 0.4 && p1h >= 0.2) h1Tag = "Tiền mới LONG";
+            else if (o1h >= 0.4 && p1h <= -0.2) h1Tag = "Tiền mới SHORT";
+            else if (o1h <= -0.4 && p1h >= 0.2) h1Tag = "Short Cover";
+            else if (o1h <= -0.4 && p1h <= -0.2) h1Tag = "Long thanh lý";
+            return `<div class="text-[9.5px] text-gray-300 mono-font mt-0.5 flex flex-wrap items-center gap-x-1.5">
+              <span title="Biến động Open Interest 15 phút gần nhất">Δ15p:<strong class="${c15}">${o15 >= 0 ? "+" : ""}${o15.toFixed(2)}%</strong></span>
+              <span title="Biến động Open Interest 1 giờ gần nhất">Δ1H:<strong class="${c1h}">${o1h >= 0 ? "+" : ""}${o1h.toFixed(2)}%</strong></span>
+              ${h1Tag ? `<span class="text-cyan-300 font-bold">· ${h1Tag}</span>` : ""}
+            </div>`;
+          })()}
         </div>
         <div class="p-2 rounded-xl bg-black/45 border ${a.btcPumpDanger || a.btcDumpDanger ? "border-rose-400/60 bg-rose-500/10" : "border-white/10"}">
           <div class="text-[9px] text-gray-400 uppercase font-bold">${a.isTradfiAsset ? "Bối Cảnh TradFi &amp; Funding" : "BTC (3p·5p) · RS 3h &amp; Fund"}</div>
@@ -3710,55 +3866,104 @@
       setHtmlIfChanged("spMtfConfluenceBar", mtfHtml);
     }
 
-    // [V4.1.0 PRO]: Render Đèn Hội Tụ Entry 3 Khung VWAP (1p · 5p · 15p) + POC 24h & Thước Copy Giá Dán Binance
+    // [V4.1.2 PRO]: Kiểm tra chuông cảnh báo chạm mốc giá (VWAP / POC / Mốc Ngày) theo thời gian thực
+    checkPriceAlerts(state.symbol, a.price);
+
+    // [V4.1.2 PRO]: Render Đèn Hội Tụ Entry 3 Khung VWAP (1p · 5p · 15p) + POC 24h & Thước Copy Giá (VN , / EN .) + Chuông Chạm Mốc 🔔
     const v3Bar = document.getElementById("spVwap3tfRulerBar");
     if (v3Bar && a.vwap3tf) {
       const v3 = a.vwap3tf;
       const elg = v3.entryLight || {};
-      const p1Str = fmtPrice(v3.vwap1m);
-      const p5Str = fmtPrice(v3.vwap5m);
-      const p15Str = fmtPrice(v3.vwap15m);
-      const pocStr = fmtPrice(v3.poc24h);
+      const p1Raw = fmtPrice(v3.vwap1m);
+      const p5Raw = fmtPrice(v3.vwap5m);
+      const p15Raw = fmtPrice(v3.vwap15m);
+      const pocRaw = fmtPrice(v3.poc24h);
+      const p1Str = fmtCopyPrice(p1Raw);
+      const p5Str = fmtCopyPrice(p5Raw);
+      const p15Str = fmtCopyPrice(p15Raw);
+      const pocStr = fmtCopyPrice(pocRaw);
       const fmtD = (d) => `${d >= 0 ? "+" : ""}${Number(d || 0).toFixed(2)}%`;
-      const pillChip = (label, rawPrice, distPct, above, accentCls, activeTfTag) => {
+      const tfViName = state.timeframe === "1m" ? "1p" : (state.timeframe === "5m" ? "5p" : "15p");
+      const pillChip = (levelId, label, rawPriceDot, dispPrice, distPct, above, accentCls, activeTfTag) => {
         const dirBadge = above
           ? `<span class="text-emerald-300 font-black">▲${fmtD(distPct)}</span>`
           : `<span class="text-rose-300 font-black">▼${fmtD(distPct)}</span>`;
         const tfRing = activeTfTag ? " ring-1 ring-amber-300/70" : "";
+        const alKey = `${state.symbol}:${levelId}`;
+        const isArmed = Boolean(state.priceAlerts && state.priceAlerts.has(alKey));
+        const bellCls = isArmed
+          ? "bg-sky-400/25 text-sky-200 border-sky-400/70 ring-1 ring-sky-400/60"
+          : "bg-white/[0.06] text-gray-300 border-white/15 hover:bg-sky-400/20 hover:text-sky-200";
         return `
-          <button type="button" data-copy-price="${rawPrice}" data-copy-label="${label}"
-            title="Bấm để copy giá thuần ${rawPrice} (${label}) dán thẳng vào Binance Limit / Cảnh báo / Thước đo"
-            class="sp-copy-vwap-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-md border bg-black/55 hover:bg-white/10 active:scale-95 transition cursor-pointer ${accentCls}${tfRing}">
-            <span class="font-bold opacity-85">${label}:</span>
-            <strong class="text-white">${rawPrice}</strong>
-            ${dirBadge}
-            <span class="text-[9px] px-1 py-0.2 rounded bg-white/10 text-gray-200">📋</span>
-          </button>`;
+          <span class="inline-flex items-stretch rounded-md border bg-black/55 ${accentCls}${tfRing} overflow-hidden">
+            <button type="button" data-copy-price="${dispPrice}" data-copy-label="${label}"
+              title="Bấm để copy giá ${dispPrice} (${label}) dán thẳng vào Binance (${state.copyDecimalComma ? "chuẩn VN dấu phẩy ," : "chuẩn EN dấu chấm ."})"
+              class="sp-copy-vwap-btn inline-flex items-center gap-1.5 px-2 py-1 hover:bg-white/10 active:scale-95 transition cursor-pointer">
+              <span class="font-bold opacity-85">${label}:</span>
+              <strong class="text-white">${dispPrice}</strong>
+              ${dirBadge}
+              <span class="text-[9px] px-1 py-0.2 rounded bg-white/10 text-gray-200">📋</span>
+            </button>
+            <button type="button" data-alert-id="${levelId}" data-alert-label="${label}" data-alert-price="${rawPriceDot}"
+              title="${isArmed ? `Đang bật chuông chạm mốc ${label} — bấm để hủy` : `Bấm đặt chuông kêu ngay khi giá chạm ${label} (${dispPrice})`}"
+              class="sp-alert-vwap-btn px-1.5 py-1 border-l text-[10px] font-black transition cursor-pointer ${bellCls}">
+              ${isArmed ? "🔔✓" : "🔔"}
+            </button>
+          </span>`;
       };
-      const all4Text = `${a.displaySymbol} | Giá:${fmtPrice(a.price)} | VWAP1p:${p1Str} (${fmtD(v3.dist1mPct)}) | VWAP5p:${p5Str} (${fmtD(v3.dist5mPct)}) | VWAP15p:${p15Str} (${fmtD(v3.dist15mPct)}) | POC24h:${pocStr} (${fmtD(v3.distPocPct)}) | ${elg.label || ""}`;
+      const all4Text = `${a.displaySymbol} | Giá:${fmtCopyPrice(fmtPrice(a.price))} | VWAP1p:${p1Str} (${fmtD(v3.dist1mPct)}) | VWAP5p:${p5Str} (${fmtD(v3.dist5mPct)}) | VWAP15p:${p15Str} (${fmtD(v3.dist15mPct)}) | POC24h:${pocStr} (${fmtD(v3.distPocPct)}) | ${elg.label || ""}`;
+      const dl = state.dailyLevels || { pdh: 0, pdl: 0, dayOpen: 0 };
+      let dailyRowHtml = "";
+      if (state.showDailyLevels && (dl.pdh > 0 || dl.pdl > 0 || dl.dayOpen > 0)) {
+        const pxNow = Math.max(a.price || 1e-12, 1e-12);
+        const mkDlChip = (id, lbl, val, cls) => {
+          if (!(val > 0)) return "";
+          const rawD = fmtPrice(val);
+          const dPct = ((a.price - val) / val) * 100;
+          return pillChip(id, lbl, rawD, fmtCopyPrice(rawD), dPct, a.price >= val, cls, false);
+        };
+        dailyRowHtml = `
+          <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
+            <span class="text-[9px] font-black text-sky-300 uppercase">📍 Mốc Ngày:</span>
+            ${mkDlChip("PDH", "PDH", dl.pdh, "border-rose-400/45 text-rose-200")}
+            ${mkDlChip("DOPEN", "Mở ngày", dl.dayOpen, "border-slate-400/45 text-slate-200")}
+            ${mkDlChip("PDL", "PDL", dl.pdl, "border-emerald-400/45 text-emerald-200")}
+          </div>`;
+      }
+      const chartModeTxt = state.showVwap3tf
+        ? "VWAP trên chart: 3 khung (1p·5p·15p)"
+        : (state.showVwap ? `VWAP trên chart: 1 khung (${tfViName})` : "VWAP trên chart: TẮT");
       const v3Html = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="px-2 py-0.5 rounded-md border font-black text-[11px] ${elg.cls || "bg-white/10 text-white border-white/20"}">${escapeHtml(elg.label || "--")}</span>
             <span class="text-[10px] text-gray-300">${escapeHtml(elg.actionHint || "")}</span>
           </div>
-          <span class="text-[9px] px-1.5 py-0.5 rounded border ${state.showVwap3tf ? "border-yellow-400/40 bg-yellow-400/15 text-yellow-200" : "border-white/15 bg-white/5 text-gray-400"}">
-            ${state.showVwap3tf ? "Đường VWAP 3K trên chart: BẬT" : "Đường VWAP 3K trên chart: TẮT (bấm VWAP 3K để bật)"}
+          <span class="text-[9px] px-1.5 py-0.5 rounded border ${state.showVwap3tf ? "border-yellow-400/40 bg-yellow-400/15 text-yellow-200" : "border-white/15 bg-white/5 text-gray-300"}">
+            ${chartModeTxt}
           </span>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-1.5">
           <div class="flex flex-wrap items-center gap-1.5">
-            ${pillChip("VWAP 1p", p1Str, v3.dist1mPct, v3.above1m, "border-yellow-400/45 text-yellow-200", state.timeframe === "1m")}
-            ${pillChip("VWAP 5p", p5Str, v3.dist5mPct, v3.above5m, "border-orange-400/45 text-orange-200", state.timeframe === "5m")}
-            ${pillChip("VWAP 15p", p15Str, v3.dist15mPct, v3.above15m, "border-fuchsia-400/45 text-fuchsia-200", state.timeframe === "15m")}
-            ${pillChip("POC 24h", pocStr, v3.distPocPct, v3.abovePoc, "border-cyan-400/45 text-cyan-200", false)}
+            ${pillChip("VWAP1M", "VWAP 1p", p1Raw, p1Str, v3.dist1mPct, v3.above1m, "border-yellow-400/45 text-yellow-200", state.timeframe === "1m")}
+            ${pillChip("VWAP5M", "VWAP 5p", p5Raw, p5Str, v3.dist5mPct, v3.above5m, "border-orange-400/45 text-orange-200", state.timeframe === "5m")}
+            ${pillChip("VWAP15M", "VWAP 15p", p15Raw, p15Str, v3.dist15mPct, v3.above15m, "border-fuchsia-400/45 text-fuchsia-200", state.timeframe === "15m")}
+            ${pillChip("POC24H", "POC 24h", pocRaw, pocStr, v3.distPocPct, v3.abovePoc, "border-cyan-400/45 text-cyan-200", false)}
           </div>
-          <button type="button" data-copy-price="${escapeHtml(all4Text)}" data-copy-label="4 mốc VWAP + POC" data-copy-mode="summary"
-            title="Copy toàn bộ 4 mốc giá + trạng thái Đèn Hội Tụ"
-            class="sp-copy-vwap-btn px-2 py-1 rounded-md border border-white/15 bg-white/[0.06] hover:bg-white/15 text-gray-200 font-bold text-[10px] active:scale-95 transition">
-            📋 Copy 4 mốc
-          </button>
+          <div class="flex items-center gap-1.5">
+            <button type="button"
+              title="Đổi dấu thập phân khi copy dán sang Binance: VN (,) = 0,01759 cho Binance Tiếng Việt | EN (.) = 0.01759 cho Binance Tiếng Anh"
+              class="sp-toggle-comma-btn px-2 py-1 rounded-md border font-black text-[10px] active:scale-95 transition cursor-pointer ${state.copyDecimalComma ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200" : "border-sky-400/50 bg-sky-500/15 text-sky-200"}">
+              ${state.copyDecimalComma ? "VN (,)" : "EN (.)"}
+            </button>
+            <button type="button" data-copy-price="${escapeHtml(all4Text)}" data-copy-label="4 mốc VWAP + POC" data-copy-mode="summary"
+              title="Copy toàn bộ 4 mốc giá + trạng thái Đèn Hội Tụ"
+              class="sp-copy-vwap-btn px-2 py-1 rounded-md border border-white/15 bg-white/[0.06] hover:bg-white/15 text-gray-200 font-bold text-[10px] active:scale-95 transition">
+              📋 Copy 4 mốc
+            </button>
+          </div>
         </div>
+        ${dailyRowHtml}
       `;
       setHtmlIfChanged("spVwap3tfRulerBar", v3Html);
     }
@@ -4015,6 +4220,13 @@
     state.lastPriceLineKey = "";
     state.lastVpLineKey = "";
     state.lastVwap3tfLineKey = "";
+    state.lastDailyLineKey = "";
+    state.lastAlertLineKey = "";
+    state.dailyLevels = { pdh: 0, pdl: 0, dayOpen: 0 };
+    state.oiChange15mPct = 0;
+    state.oiChange1hPct = 0;
+    state.oiPrice15mPct = 0;
+    state.oiPrice1hPct = 0;
     state.streamStatus = `⏳ Đang tải ${formatDisplayPair(clean)}...`;
 
     const inputEl = document.getElementById("spSymbolInput");
@@ -4023,11 +4235,12 @@
     closeMainWs();
 
     try {
-      const [k1, k5, k15, k1h] = await Promise.all([
+      const [k1, k5, k15, k1h, k1d] = await Promise.all([
         fetchKlines(clean, "1m", 150, sig),
         fetchKlines(clean, "5m", 120, sig),
         fetchKlines(clean, "15m", 120, sig),
-        fetchKlines(clean, "1h", 60, sig)
+        fetchKlines(clean, "1h", 60, sig),
+        fetchKlines(clean, "1d", 3, sig).catch(() => [])
       ]);
       if (mySeq !== state.loadSeq) return;
       if (!Array.isArray(k1) || !k1.length || !Array.isArray(k15) || !k15.length) {
@@ -4041,6 +4254,17 @@
       state.klines5m = k5;
       state.klines15m = k15;
       state.klines1h = k1h;
+      if (Array.isArray(k1d) && k1d.length >= 2) {
+        const prevDay = k1d[k1d.length - 2];
+        const todayBar = k1d[k1d.length - 1];
+        state.dailyLevels = {
+          pdh: Number(prevDay.high || 0),
+          pdl: Number(prevDay.low || 0),
+          dayOpen: Number(todayBar.open || 0)
+        };
+      } else if (Array.isArray(k1d) && k1d.length === 1) {
+        state.dailyLevels = { pdh: 0, pdl: 0, dayOpen: Number(k1d[0].open || 0) };
+      }
       state.lastK1hRefreshTs = Date.now();
       if (k1.length) state.markPrice = k1[k1.length - 1].close;
       state.lastKlineMsgTs = Date.now();
@@ -4401,6 +4625,7 @@
     const btnFit = document.getElementById("spBtnFitLatest");
     const btnVwap = document.getElementById("spToggleVwap");
     const btnVwap3tf = document.getElementById("spToggleVwap3tf");
+    const btnDailyLevels = document.getElementById("spToggleDailyLevels");
     const btnEma = document.getElementById("spToggleEma");
     const btnST = document.getElementById("spToggleST");
     const btnVP = document.getElementById("spToggleVP");
@@ -4719,36 +4944,108 @@
         btnVwap.className = state.showVwap
           ? "px-2 py-1 rounded-lg text-[10px] font-bold border border-amber-400/40 bg-amber-400/15 text-amber-300"
           : "px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500";
+        state.lastVwap3tfLineKey = "";
         renderUI(true, true);
       });
     }
     if (btnVwap3tf) {
-      btnVwap3tf.addEventListener("click", () => {
-        state.showVwap3tf = !state.showVwap3tf;
+      const syncVwap3tfBtn = () => {
         btnVwap3tf.textContent = state.showVwap3tf ? "VWAP 3K ✓" : "VWAP 3K ✕";
         btnVwap3tf.className = state.showVwap3tf
           ? "px-2 py-1 rounded-lg text-[10px] font-bold border border-yellow-400/50 bg-yellow-400/20 text-yellow-200"
           : "px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500";
+      };
+      syncVwap3tfBtn();
+      btnVwap3tf.addEventListener("click", () => {
+        state.showVwap3tf = !state.showVwap3tf;
+        syncVwap3tfBtn();
         state.lastVwap3tfLineKey = "";
+        renderUI(false);
+      });
+    }
+    if (btnDailyLevels) {
+      const syncDailyBtn = () => {
+        btnDailyLevels.textContent = state.showDailyLevels ? "Mốc Ngày ✓" : "Mốc Ngày ✕";
+        btnDailyLevels.className = state.showDailyLevels
+          ? "px-2 py-1 rounded-lg text-[10px] font-bold border border-sky-400/50 bg-sky-400/20 text-sky-200"
+          : "px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500";
+      };
+      syncDailyBtn();
+      btnDailyLevels.addEventListener("click", () => {
+        state.showDailyLevels = !state.showDailyLevels;
+        try { localStorage.setItem("tm_sp_daily_levels_v1", state.showDailyLevels ? "1" : "0"); } catch (_) {}
+        syncDailyBtn();
+        state.lastDailyLineKey = "";
         renderUI(false);
       });
     }
     const v3RulerHost = document.getElementById("spVwap3tfRulerBar");
     if (v3RulerHost) {
       v3RulerHost.addEventListener("click", (e) => {
+        const commaBtn = e.target && e.target.closest ? e.target.closest(".sp-toggle-comma-btn") : null;
+        if (commaBtn) {
+          state.copyDecimalComma = !state.copyDecimalComma;
+          try { localStorage.setItem("tm_sp_copy_comma_v1", state.copyDecimalComma ? "1" : "0"); } catch (_) {}
+          showPinToast(
+            state.copyDecimalComma
+              ? "🇻🇳 Đã chuyển copy sang dấu phẩy VN (0,01759) — dán thẳng vào Binance Tiếng Việt!"
+              : "🌐 Đã chuyển copy sang dấu chấm EN (0.01759) — dán vào Binance Tiếng Anh / TradingView!"
+          );
+          renderUI(false);
+          return;
+        }
+        const alertBtn = e.target && e.target.closest ? e.target.closest(".sp-alert-vwap-btn") : null;
+        if (alertBtn) {
+          const levelId = (alertBtn.getAttribute("data-alert-id") || "").trim();
+          const lbl = alertBtn.getAttribute("data-alert-label") || "Mốc giá";
+          const targetPx = Number(alertBtn.getAttribute("data-alert-price") || 0);
+          const curPx = Number(state.lastAnalysis?.price || state.markPrice || 0);
+          if (!levelId || !Number.isFinite(targetPx) || targetPx <= 0 || !curPx) {
+            showPinToast(`⏳ Chưa có giá ${lbl} hợp lệ để đặt chuông.`);
+            return;
+          }
+          const alKey = `${state.symbol}:${levelId}`;
+          if (state.priceAlerts.has(alKey)) {
+            state.priceAlerts.delete(alKey);
+            state.lastAlertLineKey = "";
+            showPinToast(`🔕 Đã tắt chuông canh ${lbl} (${formatDisplayPair(state.symbol)}).`);
+            renderUI(false);
+            return;
+          }
+          const distAbs = Math.abs(curPx - targetPx) / curPx;
+          if (distAbs <= 0.0002) {
+            showPinToast(`🔔 Giá ${formatDisplayPair(state.symbol)} hiện đã nằm ngay sát mốc ${lbl} (${fmtCopyPrice(fmtPrice(targetPx))})!`);
+            return;
+          }
+          const sideNeeded = targetPx < curPx ? "BELOW" : "ABOVE";
+          state.priceAlerts.set(alKey, {
+            symbol: state.symbol,
+            levelId,
+            label: lbl,
+            targetPrice: targetPx,
+            sideNeeded,
+            armedAt: Date.now()
+          });
+          state.lastAlertLineKey = "";
+          const dirTxt = sideNeeded === "BELOW" ? "giảm chạm" : "tăng chạm";
+          showPinToast(`🔔 Đã đặt chuông: báo ngay khi ${formatDisplayPair(state.symbol)} ${dirTxt} ${lbl} (${fmtCopyPrice(fmtPrice(targetPx))})!`);
+          renderUI(false);
+          return;
+        }
         const btn = e.target && e.target.closest ? e.target.closest(".sp-copy-vwap-btn") : null;
         if (!btn) return;
         const val = (btn.getAttribute("data-copy-price") || "").trim();
         const lbl = btn.getAttribute("data-copy-label") || "Giá";
         const mode = btn.getAttribute("data-copy-mode") || "price";
-        if (!val || val === "--" || (mode === "price" && !Number.isFinite(Number(val)))) {
+        const numericCheck = Number(val.replace(/,/g, "."));
+        if (!val || val === "--" || (mode === "price" && !Number.isFinite(numericCheck))) {
           showPinToast(`⏳ Chưa có giá ${lbl} hợp lệ để copy.`);
           return;
         }
         const doneMsg = () => showPinToast(
           mode === "summary"
             ? `📋 Đã copy ghi chú ${lbl}!`
-            : `📋 Đã copy ${lbl}: ${val} — dán thẳng vào Binance!`
+            : `📋 Đã copy ${lbl}: ${val} — dán thẳng vào Binance (Alt+H / Limit)!`
         );
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(val).then(doneMsg).catch(() => {
