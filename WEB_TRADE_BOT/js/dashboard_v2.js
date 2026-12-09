@@ -813,6 +813,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
     // 1) TUYỆT ĐỐI KHÔNG tự ghi `license_status` từ client (không bao giờ ghi đè ngược lệnh khóa của Admin!)
     // 2) KHÔNG xóa `latest_signal_snapshot` đang chờ PC2 đọc!
     const cmdPayload = {
+      action: deleteField(),
       only_tradfi: deleteField(),
       enabled: deleteField(),
       direction: deleteField(),
