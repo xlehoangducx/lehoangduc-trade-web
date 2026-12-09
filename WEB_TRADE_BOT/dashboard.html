@@ -1957,7 +1957,8 @@
                   <button data-tf="5m" class="sp-tf-btn px-2.5 py-1 rounded-md text-[11px] font-bold text-gray-300 hover:text-white">5p</button>
                   <button data-tf="15m" class="sp-tf-btn px-2.5 py-1 rounded-md text-[11px] font-bold text-gray-300 hover:text-white">15p</button>
                 </div>
-                <button id="spToggleVwap" title="Bật/tắt đường VWAP vàng (giá vốn cá mập 24h) + dải ±1σ / ±2σ" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-amber-400/40 bg-amber-400/15 text-amber-300">VWAP ±σ ✓</button>
+                <button id="spToggleVwap" title="Bật/tắt đường VWAP vàng (giá vốn cá mập theo khung đang xem) + dải ±1σ / ±2σ" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-amber-400/40 bg-amber-400/15 text-amber-300">VWAP ±σ ✓</button>
+                <button id="spToggleVwap3tf" title="Bật/tắt 3 đường VWAP đa khung (1p · 5p · 15p) kèm % khoảng cách ngay trên biểu đồ cả 3 khung + Thước Copy giá dán Binance" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-yellow-400/50 bg-yellow-400/20 text-yellow-200">VWAP 3K ✓</button>
                 <button id="spToggleEma" title="Bật/tắt EMA20 & EMA50" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-sky-400/40 bg-sky-400/15 text-sky-300">EMA ✓</button>
                 <button id="spToggleST" title="Bật/tắt SuperTrend (10,3) & Nhãn phá cấu trúc BOS / Quét thanh khoản SWEEP" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-fuchsia-400/40 bg-fuchsia-400/15 text-fuchsia-300">ST/BOS ✓</button>
                 <button id="spToggleVP" title="Bật/tắt Volume Profile 24h (POC vàng · VAH đỏ · VAL xanh)" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-cyan-400/40 bg-cyan-400/15 text-cyan-300">VP 24h ✓</button>
@@ -1977,6 +1978,11 @@
                 <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">1H --</span>
               </div>
               <span class="text-gray-400">Đang tính hợp lưu đa khung chuẩn quỹ V4.0...</span>
+            </div>
+
+            <!-- [V4.1.0 PRO]: ĐÈN HỘI TỤ ENTRY 3 KHUNG VWAP (1p · 5p · 15p) + POC 24H & THƯỚC COPY GIÁ DÁN BINANCE -->
+            <div id="spVwap3tfRulerBar" class="flex flex-col gap-1.5 px-2.5 py-2 rounded-lg bg-[#111626] border border-amber-400/30 text-[10px] mono-font">
+              <span class="text-gray-400">Đang tính Đèn Hội Tụ Entry 3 Khung VWAP (1p · 5p · 15p) + POC 24h...</span>
             </div>
 
             <!-- Thanh Legend Trực Tiếp Kiểu TradingView (Không đè lên nến!) -->
@@ -2317,8 +2323,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261209_pro_vi_v4_0_10"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261209_pro_vi_v4_0_10"></script>
+  <script src="js/signal_pro_terminal.js?v=20261209_pro_vi_v4_1_0"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261209_pro_vi_v4_1_0"></script>
   <script>
     lucide.createIcons();
   </script>

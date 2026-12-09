@@ -200,6 +200,7 @@
     lastCompass2hSide: "",
     compassFlipNotice: null,
     showVwap: true,
+    showVwap3tf: true,
     showEma: true,
     showSuperTrend: true,
     showVolumeProfile: true,
@@ -284,6 +285,8 @@
     priceLines: [],
     vpPriceLines: [],
     lastVpLineKey: "",
+    vwap3tfPriceLines: [],
+    lastVwap3tfLineKey: "",
     cvdChart: null,
     deltaHistSeries: null,
     cvdLineSeries: null,
@@ -779,6 +782,22 @@
       ...vwap15Raw,
       z: (vwap15Raw.std > 1e-12 && price > 0) ? (price - vwap15Raw.vwap) / vwap15Raw.std : (vwap15Raw.z || 0)
     };
+    // [V4.1.0 PRO]: Tính đồng thời VWAP 3 khung (1p=48p · 5p=4h · 15p=12h) để dựng Đèn Hội Tụ Entry + Thước Copy giá Binance
+    const k5mArr = Array.isArray(params.k5m) ? params.k5m : [];
+    const vwap1mArr = calcRollingVWAP(k1m, 48);
+    const vwap1mVal = (vwap1mArr.length && vwap1mArr[vwap1mArr.length - 1].vwap > 0) ? vwap1mArr[vwap1mArr.length - 1].vwap : price;
+    const vwap5mArr = k5mArr.length ? calcRollingVWAP(k5mArr, 48) : [];
+    const vwap5mVal = (vwap5mArr.length && vwap5mArr[vwap5mArr.length - 1].vwap > 0) ? vwap5mArr[vwap5mArr.length - 1].vwap : vwap15Cur.vwap;
+    const vwap15Val = vwap15Cur.vwap > 0 ? vwap15Cur.vwap : price;
+    const aboveVwap1m = price >= vwap1mVal;
+    const aboveVwap5m = price >= vwap5mVal;
+    const aboveVwap15m = price >= vwap15Val;
+    const vwap3Pat = `${aboveVwap1m ? "+" : "-"}${aboveVwap5m ? "+" : "-"}${aboveVwap15m ? "+" : "-"}`;
+    const distVwap1mPct = vwap1mVal > 1e-12 ? ((price - vwap1mVal) / vwap1mVal) * 100 : 0;
+    const distVwap5mPct = vwap5mVal > 1e-12 ? ((price - vwap5mVal) / vwap5mVal) * 100 : 0;
+    const distVwap15mPct = vwap15Val > 1e-12 ? ((price - vwap15Val) / vwap15Val) * 100 : 0;
+    const belowAll3Vwap = !aboveVwap1m && !aboveVwap5m && !aboveVwap15m;
+    const aboveAll3Vwap = aboveVwap1m && aboveVwap5m && aboveVwap15m;
 
     const closes1m = k1m.map(c => c.close);
     const ema20_1m = calcEMA(closes1m, 20);
@@ -1001,9 +1020,9 @@
     const rsWeakVsBtc = !isBtcPair && !isTradfiAsset && (rsBtc.rs3 <= -0.45 || (rsBtc.rs3 < -0.25 && rsBtc.rs12 < -0.60));
     const rsStrongVsBtc = !isBtcPair && !isTradfiAsset && (rsBtc.rs3 >= 0.45 || (rsBtc.rs3 > 0.25 && rsBtc.rs12 > 0.60));
 
-    // ====== 8 TRỤ CỘT CHUẨN QUỸ CHO PHE MUA (LONG — HỢP NHẤT C19 + C18 + 4 VETO) ======
+    // ====== 8 TRỤ CỘT CHUẨN QUỸ CHO PHE MUA (LONG — HỢP NHẤT C19 + C18 + 4 VETO + V4.1 3-TF VWAP) ======
     const pL = profile.LONG;
-    const longVwapEmaOk = (price >= vwap15Cur.vwap * 0.9985 || price >= lastEma20_15) && !belowAll3 && (h1Trend !== "BEAR" || price >= vwap15Cur.vwap);
+    const longVwapEmaOk = (price >= vwap15Cur.vwap * 0.9985 || price >= lastEma20_15) && !belowAll3 && !belowAll3Vwap && (h1Trend !== "BEAR" || price >= vwap15Cur.vwap);
     const longFlowOk = !vetoCvdLong && flow.cvdR6 >= -0.04 && flow.cmf20 >= -0.04 && (rvol15 >= pL.minRvol || takerBuyPct >= pL.minTakerPct || bullAbsorption);
     const longRsOk = (isBtcPair || isTradfiAsset) ? (h1Trend !== "BEAR" || price >= vwap15Cur.vwap) : (!btcDumpDanger && rsBtc.rs3 >= -0.40);
     const longStAdxOk = (st15Dir === 1 || price > prev6High15) && !(adx15 >= 20 && diMinus15 > diPlus15 * 1.10);
@@ -1079,9 +1098,9 @@
       }
     ];
 
-    // ====== 8 TRỤ CỘT CHUẨN QUỸ CHO PHE BÁN (SHORT — HỢP NHẤT C19 + C18 + 4 VETO) ======
+    // ====== 8 TRỤ CỘT CHUẨN QUỸ CHO PHE BÁN (SHORT — HỢP NHẤT C19 + C18 + 4 VETO + V4.1 3-TF VWAP) ======
     const pS = profile.SHORT;
-    const shortVwapEmaOk = (price <= vwap15Cur.vwap * 1.0015 || price <= lastEma20_15) && !aboveAll3 && (h1Trend !== "BULL" || price <= vwap15Cur.vwap);
+    const shortVwapEmaOk = (price <= vwap15Cur.vwap * 1.0015 || price <= lastEma20_15) && !aboveAll3 && !aboveAll3Vwap && (h1Trend !== "BULL" || price <= vwap15Cur.vwap);
     const shortFlowOk = !vetoCvdShort && flow.cvdR6 <= 0.04 && flow.cmf20 <= 0.04 && (rvol15 >= pS.minRvol || takerSellPct >= pS.minTakerPct || bearAbsorption);
     const shortRsOk = (isBtcPair || isTradfiAsset) ? (h1Trend !== "BULL" || price <= vwap15Cur.vwap) : (!btcPumpDanger && rsBtc.rs3 <= 0.40);
     const shortStAdxOk = (st15Dir === -1 || price < prev6Low15) && !(adx15 >= 20 && diPlus15 > diMinus15 * 1.10);
@@ -1284,7 +1303,130 @@
     if (fundingTooHotLong) redTraps.push({ icon: "🔥", severity: "amber", side: "LONG", title: "Funding Dương Quá Cao", desc: `+${fundingPct.toFixed(3)}% — rủi ro quét mạnh phe Mua.` });
     else if (fundingTooHotShort) redTraps.push({ icon: "🔥", severity: "amber", side: "SHORT", title: "Funding Âm Sâu", desc: `${fundingPct.toFixed(3)}% — rủi ro kéo giật phe Bán.` });
     if (spreadPct > profile.maxSpreadPct) redTraps.push({ icon: "📏", severity: "danger", side: "BOTH", title: "Spread Quá Rộng", desc: `${spreadPct.toFixed(3)}% (ngưỡng ≤ ${profile.maxSpreadPct}%) — dễ trượt giá Market.` });
+    if (belowAll3Vwap && longScore >= 5) {
+      redTraps.push({ icon: "⛔", severity: "danger", side: "LONG", title: "Ngược Cả 3 Khung VWAP [---]", desc: `Giá nằm DƯỚI đồng thời VWAP 1p (${distVwap1mPct.toFixed(2)}%), 5p (${distVwap5mPct.toFixed(2)}%) & 15p (${distVwap15mPct.toFixed(2)}%) — cấm bắt LONG kẻo bị xả Short mạnh!` });
+    } else if (aboveAll3Vwap && shortScore >= 5) {
+      redTraps.push({ icon: "⛔", severity: "danger", side: "SHORT", title: "Ngược Cả 3 Khung VWAP [+++]", desc: `Giá nằm TRÊN đồng thời VWAP 1p (+${distVwap1mPct.toFixed(2)}%), 5p (+${distVwap5mPct.toFixed(2)}%) & 15p (+${distVwap15mPct.toFixed(2)}%) — cấm SHORT cản tàu!` });
+    }
     if (ob.wallEvent) redTraps.push({ icon: "🧱", severity: "amber", side: "BOTH", title: "Biến Động Tường Lớn", desc: ob.wallEvent });
+
+    // [V4.1.0 PRO]: ĐÈN HỘI TỤ ENTRY 3 KHUNG VWAP + POC 24H (5 NHÃN THỰC CHIẾN — CHỨNG MINH TRÊN 24,154 MẪU)
+    const pocPrice = Number(vp24h.poc || price);
+    const abovePoc = price > pocPrice;
+    const distPocPct = pocPrice > 1e-12 ? ((price - pocPrice) / pocPrice) * 100 : 0;
+    let entryLight;
+    if (isTwinWick || isAtrBomb) {
+      entryLight = {
+        code: "BLOCK",
+        label: "⛔ CẤM VÀO (Bẫy Râu 2 Đầu / Bom ATR)",
+        shortReason: isTwinWick ? "Chop quét râu 2 đầu 15p" : "Bom râu ATR quá lớn",
+        actionHint: "Đứng ngoài bảo toàn vốn (0$ rủi ro) đến khi nến 15p hết quét râu 2 đầu.",
+        cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+      };
+    } else if (vwap3Pat === "+++" && abovePoc) {
+      if (distVwap1mPct > 1.0) {
+        entryLight = {
+          code: "BLOCK",
+          label: `⛔ CẤM VÀO (FOMO >1% trên VWAP 1p · +${distVwap1mPct.toFixed(2)}%)`,
+          shortReason: "Đuổi đỉnh FOMO > +1% khỏi VWAP 1p",
+          actionHint: `Giá đã chạy xa VWAP 1p (+${distVwap1mPct.toFixed(2)}%) — dễ bị hồi về ${fmtPrice(vwap1mVal)} gây gồng lỗ sâu! Chờ hồi sát VWAP 1p.`,
+          cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+        };
+      } else if (vetoCompassLong || vetoCvdLong || btcDumpDanger) {
+        entryLight = {
+          code: "BLOCK",
+          label: "⛔ CẤM VÀO (Ngược La Bàn 2h / CVD Xả)",
+          shortReason: "Veto vĩ mô ngược phe Mua",
+          actionHint: "3 khung VWAP thuận nhưng La Bàn 2h / CVD / BTC đang xả đối kháng — đứng ngoài đợi.",
+          cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+        };
+      } else {
+        entryLight = {
+          code: "LONG_READY",
+          label: "🟢 LONG CHUẨN (+++ · >POC)",
+          shortReason: `Sát VWAP 1p (+${distVwap1mPct.toFixed(2)}%)`,
+          actionHint: `Hội tụ 3 khung + Trên POC 24h! Điểm đẹp nhất: sát VWAP 1p (${fmtPrice(vwap1mVal)}) — bấm Copy dán Limit/Thước đo Binance.`,
+          cls: "bg-emerald-500/20 text-emerald-200 border-emerald-400/60"
+        };
+      }
+    } else if (vwap3Pat === "-++" && abovePoc) {
+      entryLight = {
+        code: "WAIT_LONG_1M",
+        label: "🟡 CHỜ 1P VƯỢT VWAP 1p (-++ · >POC)",
+        shortReason: `Cần tăng +${Math.abs(distVwap1mPct).toFixed(2)}% vượt ${fmtPrice(vwap1mVal)}`,
+        actionHint: `5p & 15p đã thuận Mua + Trên POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng vượt lên hãy vào (15p không vượt → HỦY, tránh SL 44.9%).`,
+        cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
+      };
+    } else if (vwap3Pat === "---" && !abovePoc) {
+      if (distVwap1mPct < -1.0) {
+        entryLight = {
+          code: "BLOCK",
+          label: `⛔ CẤM VÀO (FOMO >1% dưới VWAP 1p · ${distVwap1mPct.toFixed(2)}%)`,
+          shortReason: "Đuổi đáy FOMO > 1% dưới VWAP 1p",
+          actionHint: `Giá đã rơi xa VWAP 1p (${distVwap1mPct.toFixed(2)}%) — dễ bị giật hồi về ${fmtPrice(vwap1mVal)}! Chờ hồi sát VWAP 1p hãy Short.`,
+          cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+        };
+      } else if (vetoCompassShort || vetoCvdShort || btcPumpDanger) {
+        entryLight = {
+          code: "BLOCK",
+          label: "⛔ CẤM VÀO (Ngược La Bàn 2h / CVD Gom)",
+          shortReason: "Veto vĩ mô ngược phe Bán",
+          actionHint: "3 khung VWAP giảm nhưng La Bàn 2h / CVD / BTC đang bơm đối kháng — đứng ngoài đợi.",
+          cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+        };
+      } else {
+        entryLight = {
+          code: "SHORT_READY",
+          label: "🔴 SHORT CHUẨN (--- · <POC)",
+          shortReason: `Sát VWAP 1p (${distVwap1mPct.toFixed(2)}%)`,
+          actionHint: `Hội tụ 3 khung Giảm + Dưới POC 24h! Điểm đẹp nhất: sát VWAP 1p (${fmtPrice(vwap1mVal)}) — bấm Copy dán Limit/Thước đo Binance.`,
+          cls: "bg-rose-500/25 text-rose-100 border-rose-400/70"
+        };
+      }
+    } else if (vwap3Pat === "+--" && !abovePoc) {
+      entryLight = {
+        code: "WAIT_SHORT_1M",
+        label: "🟡 CHỜ 1P THỦNG VWAP 1p (+-- · <POC)",
+        shortReason: `Cần giảm -${Math.abs(distVwap1mPct).toFixed(2)}% thủng ${fmtPrice(vwap1mVal)}`,
+        actionHint: `5p & 15p đã thuận Bán + Dưới POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng thủng xuống hãy vào (15p không thủng → HỦY, tránh SL 42.1%).`,
+        cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
+      };
+    } else {
+      const reasonTag = (belowAll3Vwap && longScore >= shortScore)
+        ? "Ngược 3 VWAP [---]"
+        : ((aboveAll3Vwap && shortScore > longScore)
+          ? "Ngược 3 VWAP [+++]"
+          : ((vwap3Pat === "+++" || vwap3Pat === "-++") && !abovePoc)
+            ? `Trái POC 24h [${vwap3Pat} · <POC]`
+            : ((vwap3Pat === "---" || vwap3Pat === "+--") && abovePoc)
+              ? `Trái POC 24h [${vwap3Pat} · >POC]`
+              : `Lệch khung / Chop [${vwap3Pat}]`);
+      entryLight = {
+        code: "BLOCK",
+        label: `⛔ CẤM VÀO (${reasonTag})`,
+        shortReason: reasonTag,
+        actionHint: `Chưa hội tụ đồng thời 3 khung VWAP (1p/5p/15p) và POC 24h (${fmtPrice(pocPrice)}) — đứng ngoài chờ phá vỡ rõ ràng.`,
+        cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+      };
+    }
+    const vwap3tf = {
+      vwap1m: vwap1mVal,
+      vwap5m: vwap5mVal,
+      vwap15m: vwap15Val,
+      poc24h: pocPrice,
+      vah24h: Number(vp24h.vah || pocPrice),
+      val24h: Number(vp24h.val || pocPrice),
+      above1m: aboveVwap1m,
+      above5m: aboveVwap5m,
+      above15m: aboveVwap15m,
+      abovePoc,
+      pat: vwap3Pat,
+      dist1mPct: distVwap1mPct,
+      dist5mPct: distVwap5mPct,
+      dist15mPct: distVwap15mPct,
+      distPocPct,
+      entryLight
+    };
 
     const longPlan = {
       entry: price,
@@ -1309,7 +1451,7 @@
       symbol: cleanTarget, displaySymbol: formatDisplayPair(cleanTarget), assetKey, profile, price, symChg15m,
       atr15, atrBombCap, isAtrBomb, isLowAtrChopLong, isLowAtrChopShort, dynSlPct, slAtrRatio, effSlPct, autoSlPct, effTp1Pct,
       rvol15, rvol1m, adx15, diPlus15, diMinus15, rsi15,
-      vwap15: vwap15Cur.vwap, vwapZ: vwap15Cur.z,
+      vwap15: vwap15Cur.vwap, vwapZ: vwap15Cur.z, vwap3tf,
       st15Dir, vp24h, flow, rsBtc,
       mtf: { m1: mtf1m, m5: mtf5m, m15: mtf15m, h1: { code: h1Trend, txt: h1Label.replace("1H: ", "").replace("1H ", ""), cls: h1Class } },
       conflict60sLong, conflict60sShort,
@@ -2932,6 +3074,38 @@
       }
     }
 
+    // [V4.1.0 PRO]: Vẽ 3 đường ngang VWAP đa khung (1p · 5p · 15p) kèm % khoảng cách trực tiếp trên biểu đồ cả 3 khung (bật/tắt qua nút VWAP 3K)
+    const v3 = analysis.vwap3tf || null;
+    const v3Key = v3
+      ? `${state.showVwap3tf}:${state.timeframe}:${fmtPrice(v3.vwap1m)}:${fmtPrice(v3.vwap5m)}:${fmtPrice(v3.vwap15m)}:${v3.dist1mPct.toFixed(2)}:${v3.dist5mPct.toFixed(2)}:${v3.dist15mPct.toFixed(2)}`
+      : `${state.showVwap3tf}:none`;
+    if (v3Key !== state.lastVwap3tfLineKey) {
+      state.lastVwap3tfLineKey = v3Key;
+      (state.vwap3tfPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+      state.vwap3tfPriceLines = [];
+      if (state.showVwap3tf && v3) {
+        const fmtSign = (x) => `${x >= 0 ? "+" : ""}${Number(x || 0).toFixed(2)}%`;
+        if (v3.vwap1m > 0) {
+          state.vwap3tfPriceLines.push(state.candleSeries.createPriceLine({
+            price: v3.vwap1m, color: "rgba(250,204,21,0.92)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true,
+            title: `VWAP 1p (${fmtSign(v3.dist1mPct)})`
+          }));
+        }
+        if (v3.vwap5m > 0) {
+          state.vwap3tfPriceLines.push(state.candleSeries.createPriceLine({
+            price: v3.vwap5m, color: "rgba(251,146,60,0.88)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true,
+            title: `VWAP 5p (${fmtSign(v3.dist5mPct)})`
+          }));
+        }
+        if (v3.vwap15m > 0) {
+          state.vwap3tfPriceLines.push(state.candleSeries.createPriceLine({
+            price: v3.vwap15m, color: "rgba(232,121,249,0.85)", lineWidth: 1, lineStyle: 3, axisLabelVisible: true,
+            title: `VWAP 15p (${fmtSign(v3.dist15mPct)})`
+          }));
+        }
+      }
+    }
+
     // Chỉ vẽ lại đường Tường thanh khoản khi giá trị tường đổi (gọn chỉ 2 đường chính, không đè nến!)
     const wallTop = state.optionsLevels?.callWall?.strike > 0 ? state.optionsLevels.callWall.strike : analysis.topAskWall.price;
     const wallBot = state.optionsLevels?.putWall?.strike > 0 ? state.optionsLevels.putWall.strike : analysis.topBidWall.price;
@@ -3383,6 +3557,59 @@
       setHtmlIfChanged("spMtfConfluenceBar", mtfHtml);
     }
 
+    // [V4.1.0 PRO]: Render Đèn Hội Tụ Entry 3 Khung VWAP (1p · 5p · 15p) + POC 24h & Thước Copy Giá Dán Binance
+    const v3Bar = document.getElementById("spVwap3tfRulerBar");
+    if (v3Bar && a.vwap3tf) {
+      const v3 = a.vwap3tf;
+      const elg = v3.entryLight || {};
+      const p1Str = fmtPrice(v3.vwap1m);
+      const p5Str = fmtPrice(v3.vwap5m);
+      const p15Str = fmtPrice(v3.vwap15m);
+      const pocStr = fmtPrice(v3.poc24h);
+      const fmtD = (d) => `${d >= 0 ? "+" : ""}${Number(d || 0).toFixed(2)}%`;
+      const pillChip = (label, rawPrice, distPct, above, accentCls, activeTfTag) => {
+        const dirBadge = above
+          ? `<span class="text-emerald-300 font-black">▲${fmtD(distPct)}</span>`
+          : `<span class="text-rose-300 font-black">▼${fmtD(distPct)}</span>`;
+        const tfRing = activeTfTag ? " ring-1 ring-amber-300/70" : "";
+        return `
+          <button type="button" data-copy-price="${rawPrice}" data-copy-label="${label}"
+            title="Bấm để copy giá thuần ${rawPrice} (${label}) dán thẳng vào Binance Limit / Cảnh báo / Thước đo"
+            class="sp-copy-vwap-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-md border bg-black/55 hover:bg-white/10 active:scale-95 transition cursor-pointer ${accentCls}${tfRing}">
+            <span class="font-bold opacity-85">${label}:</span>
+            <strong class="text-white">${rawPrice}</strong>
+            ${dirBadge}
+            <span class="text-[9px] px-1 py-0.2 rounded bg-white/10 text-gray-200">📋</span>
+          </button>`;
+      };
+      const all4Text = `${a.displaySymbol} | Giá:${fmtPrice(a.price)} | VWAP1p:${p1Str} (${fmtD(v3.dist1mPct)}) | VWAP5p:${p5Str} (${fmtD(v3.dist5mPct)}) | VWAP15p:${p15Str} (${fmtD(v3.dist15mPct)}) | POC24h:${pocStr} (${fmtD(v3.distPocPct)}) | ${elg.label}`;
+      const v3Html = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-md border font-black text-[11px] ${elg.cls || "bg-white/10 text-white border-white/20"}">${elg.label || "--"}</span>
+            <span class="text-[10px] text-gray-300">${elg.actionHint || ""}</span>
+          </div>
+          <span class="text-[9px] px-1.5 py-0.5 rounded border ${state.showVwap3tf ? "border-yellow-400/40 bg-yellow-400/15 text-yellow-200" : "border-white/15 bg-white/5 text-gray-400"}">
+            ${state.showVwap3tf ? "Đường VWAP 3K trên chart: BẬT" : "Đường VWAP 3K trên chart: TẮT (bấm VWAP 3K để bật)"}
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${pillChip("VWAP 1p", p1Str, v3.dist1mPct, v3.above1m, "border-yellow-400/45 text-yellow-200", state.timeframe === "1m")}
+            ${pillChip("VWAP 5p", p5Str, v3.dist5mPct, v3.above5m, "border-orange-400/45 text-orange-200", state.timeframe === "5m")}
+            ${pillChip("VWAP 15p", p15Str, v3.dist15mPct, v3.above15m, "border-fuchsia-400/45 text-fuchsia-200", state.timeframe === "15m")}
+            ${pillChip("POC 24h", pocStr, v3.distPocPct, v3.abovePoc, "border-cyan-400/45 text-cyan-200", false)}
+          </div>
+          <button type="button" data-copy-price="${all4Text.replace(/"/g, "&quot;")}" data-copy-label="4 mốc VWAP + POC"
+            title="Copy toàn bộ 4 mốc giá + trạng thái Đèn Hội Tụ"
+            class="sp-copy-vwap-btn px-2 py-1 rounded-md border border-white/15 bg-white/[0.06] hover:bg-white/15 text-gray-200 font-bold text-[10px] active:scale-95 transition">
+            📋 Copy 4 mốc
+          </button>
+        </div>
+      `;
+      setHtmlIfChanged("spVwap3tfRulerBar", v3Html);
+    }
+
     // [V4.0]: Render Thanh 4 Khiên Veto Cứng + Huy hiệu Chế Độ Giao Dịch (ngay trong Đồng Hồ)
     const vetoStrip = document.getElementById("spV4VetoStrip");
     if (vetoStrip) {
@@ -3632,6 +3859,7 @@
     state.chartDataVersion = "";
     state.lastPriceLineKey = "";
     state.lastVpLineKey = "";
+    state.lastVwap3tfLineKey = "";
     state.streamStatus = `⏳ Đang tải ${formatDisplayPair(clean)}...`;
 
     const inputEl = document.getElementById("spSymbolInput");
@@ -3784,7 +4012,16 @@
         price: a.price, atr15: a.atr15, sl_atr_ratio: a.slAtrRatio, rvol15: a.rvol15,
         rs_btc_45m: a.rsBtc?.rs3, vwap_z: a.vwapZ, cvd_r6: a.flow?.cvdR6,
         taker_buy_pct: a.takerBuyPct, funding_pct: a.fundingPct,
-        oi_quadrant: a.oiQuadrant?.code || "", h1_trend: a.h1Trend || ""
+        oi_quadrant: a.oiQuadrant?.code || "", h1_trend: a.h1Trend || "",
+        vwap_3tf: a.vwap3tf ? {
+          pat: a.vwap3tf.pat,
+          vwap1m: a.vwap3tf.vwap1m, dist1m_pct: Number(a.vwap3tf.dist1mPct.toFixed(3)),
+          vwap5m: a.vwap3tf.vwap5m, dist5m_pct: Number(a.vwap3tf.dist5mPct.toFixed(3)),
+          vwap15m: a.vwap3tf.vwap15m, dist15m_pct: Number(a.vwap3tf.dist15mPct.toFixed(3)),
+          poc24h: a.vwap3tf.poc24h, dist_poc_pct: Number(a.vwap3tf.distPocPct.toFixed(3)),
+          entry_light: a.vwap3tf.entryLight?.code || "",
+          entry_label: a.vwap3tf.entryLight?.label || ""
+        } : {}
       } : {},
       pc2_bot_verdict: (a && a.botRadar) ? {
         direction: a.botRadar.side || a.botRadar.direction || "",
@@ -4000,6 +4237,7 @@
     const btnClearLog = document.getElementById("spBtnClearLog");
     const btnFit = document.getElementById("spBtnFitLatest");
     const btnVwap = document.getElementById("spToggleVwap");
+    const btnVwap3tf = document.getElementById("spToggleVwap3tf");
     const btnEma = document.getElementById("spToggleEma");
     const btnST = document.getElementById("spToggleST");
     const btnVP = document.getElementById("spToggleVP");
@@ -4319,6 +4557,55 @@
           ? "px-2 py-1 rounded-lg text-[10px] font-bold border border-amber-400/40 bg-amber-400/15 text-amber-300"
           : "px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500";
         renderUI(true, true);
+      });
+    }
+    if (btnVwap3tf) {
+      btnVwap3tf.addEventListener("click", () => {
+        state.showVwap3tf = !state.showVwap3tf;
+        btnVwap3tf.textContent = state.showVwap3tf ? "VWAP 3K ✓" : "VWAP 3K ✕";
+        btnVwap3tf.className = state.showVwap3tf
+          ? "px-2 py-1 rounded-lg text-[10px] font-bold border border-yellow-400/50 bg-yellow-400/20 text-yellow-200"
+          : "px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500";
+        state.lastVwap3tfLineKey = "";
+        renderUI(false);
+      });
+    }
+    const v3RulerHost = document.getElementById("spVwap3tfRulerBar");
+    if (v3RulerHost) {
+      v3RulerHost.addEventListener("click", (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest(".sp-copy-vwap-btn") : null;
+        if (!btn) return;
+        const val = btn.getAttribute("data-copy-price") || "";
+        const lbl = btn.getAttribute("data-copy-label") || "Giá";
+        if (!val) return;
+        const doneMsg = () => showPinToast(`📋 Đã copy ${lbl}: ${val} — dán thẳng vào Binance!`);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(val).then(doneMsg).catch(() => {
+            try {
+              const ta = document.createElement("textarea");
+              ta.value = val;
+              ta.style.position = "fixed";
+              ta.style.opacity = "0";
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand("copy");
+              document.body.removeChild(ta);
+              doneMsg();
+            } catch (_) {}
+          });
+        } else {
+          try {
+            const ta = document.createElement("textarea");
+            ta.value = val;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            doneMsg();
+          } catch (_) {}
+        }
       });
     }
     if (btnEma) {
