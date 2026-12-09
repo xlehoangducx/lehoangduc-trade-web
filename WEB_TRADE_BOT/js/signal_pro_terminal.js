@@ -3787,9 +3787,9 @@
         oi_quadrant: a.oiQuadrant?.code || "", h1_trend: a.h1Trend || ""
       } : {},
       pc2_bot_verdict: (a && a.botRadar) ? {
-        direction: a.botRadar.direction || "",
-        confidence: a.botRadar.confidence || 0,
-        reason: a.botRadar.reason || ""
+        direction: a.botRadar.side || a.botRadar.direction || "",
+        confidence: Number(a.botRadar.confidence_pct ?? a.botRadar.confidence ?? 0),
+        reason: a.botRadar.bottleneck_reason || a.botRadar.reason || ""
       } : {}
     };
   }

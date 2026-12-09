@@ -75,6 +75,8 @@ import {
 
   deleteDoc, 
 
+  deleteField,
+
   serverTimestamp 
 
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
@@ -807,16 +809,37 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
 
   try {
     const cmdRef = doc(db, "bot_commands", currentUser.uid);
-    // [V4.0.8 PRO — BOM #211 P0-1 FIX]: Ghi sạch trường lệnh mới NHƯNG BẮT BUỘC bảo toàn `license_status` (không bao giờ xóa trắng bản quyền trên Firestore)!
-    const preservedLicense = cachedBotCommandLicenseStatus || (currentProfile && currentProfile.status) || "approved";
-    await setDoc(cmdRef, {
+    // [V4.0.10 PRO — BOM #213 P0-2 FIX]: Dùng `{ merge: true }` + `deleteField()` dọn sạch tham số lệnh cũ:
+    // 1) TUYỆT ĐỐI KHÔNG tự ghi `license_status` từ client (không bao giờ ghi đè ngược lệnh khóa của Admin!)
+    // 2) KHÔNG xóa `latest_signal_snapshot` đang chờ PC2 đọc!
+    const cmdPayload = {
+      only_tradfi: deleteField(),
+      enabled: deleteField(),
+      direction: deleteField(),
+      symbol: deleteField(),
+      max_leverage: deleteField(),
+      max_open_trades: deleteField(),
+      score: deleteField(),
+      score_scale: deleteField(),
+      power_pct: deleteField(),
+      sl_pct: deleteField(),
+      tp_pct: deleteField(),
+      leverage: deleteField(),
+      margin_pct: deleteField(),
+      manual_protect: deleteField(),
+      decision_snapshot: deleteField(),
+      auto_adopt_manual_positions: deleteField(),
+      free_roll_recycling: deleteField(),
+      tradfi_enabled: deleteField(),
+      result_message: deleteField(),
+      executed_at: deleteField(),
+      ...extraData,
       command_id: cmdId,
       command: command,
-      ...extraData,
       status: "pending",
-      license_status: preservedLicense,
       updatedAt: serverTimestamp()
-    });
+    };
+    await setDoc(cmdRef, cmdPayload, { merge: true });
 
     let label = command.toUpperCase();
     if (command === 'close_position') label = `Đóng ${extraData.symbol || 'vị thế'}`;
@@ -1526,6 +1549,8 @@ window.toggleUserStatus = async function(userId, newStatus) {
 
       await setDoc(cmdRef, {
 
+        command_id: `admin_status_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+
         command: newStatus === "revoked" ? "stop" : "status_update",
 
         license_status: newStatus,
@@ -1675,6 +1700,8 @@ window.deleteMember = async function(userId, memberName) {
       const cmdRef = doc(db, "bot_commands", userId);
 
       await setDoc(cmdRef, {
+
+        command_id: `admin_revoke_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
 
         command: "stop",
 
