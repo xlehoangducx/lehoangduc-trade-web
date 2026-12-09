@@ -223,7 +223,14 @@
     verificationLog: [],
     lastAutoEnterTs: new Map(),
     lastKlineMsgTs: 0,
+    lastAggTradeTs: 0,
     lastLiveResyncTs: 0,
+    _pendingFastTick: null,
+    _fastRafId: 0,
+    _lastFastPrice: 0,
+    _lastHeavyRenderTs: 0,
+    _closedCvdBase: { key: "", sum: 0 },
+    _watchScanCursor: 0,
 
     klines1m: [],
     klines5m: [],
@@ -2386,27 +2393,75 @@
     }
   }
 
-  function pushLiveCandleToChart(tfKey, candle) {
-    if (!state.chart || !state.candleSeries || state.timeframe !== tfKey) return;
-    try {
-      state.candleSeries.update({
-        time: candle.time,
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close
-      });
-      if (state.deltaHistSeries) {
-        const dVal = candleRealDelta(candle, tfKey === "1m");
-        state.deltaHistSeries.update({
+  // [V4.1.3 PRO — 60FPS ZERO-LAG FAST-PATH]: Gom luồng @aggTrade/@bookTicker/@kline vào 1 khung hình requestAnimationFrame (~16ms),
+  // tách riêng DOM giá (#spCurrentPrice) khỏi canvas nến & deltaHistSeries (chặn đứng lỗi try/catch nuốt giá & bão vẽ 300x/s!).
+  function flushFastTickPaint() {
+    state._fastRafId = 0;
+    const tick = state._pendingFastTick;
+    state._pendingFastTick = null;
+    if (!tick || !state.activeTab) return;
+    const px = Number(tick.price || 0);
+    if (Number.isFinite(px) && px > 0) {
+      const prevPx = Number(state._lastFastPrice || 0);
+      state._lastFastPrice = px;
+      try {
+        const pxText = fmtPrice(px);
+        const elP = document.getElementById("spCurrentPrice");
+        if (elP && elP.textContent !== pxText) {
+          elP.textContent = pxText;
+          if (prevPx > 0 && px !== prevPx) {
+            elP.style.color = px > prevPx ? "#34d399" : "#fb7185";
+          }
+        }
+        const elObPx = document.getElementById("spOrderbookLivePx");
+        if (elObPx) {
+          const obTxt = `Giá khớp hiện tại: ${pxText}`;
+          if (elObPx.textContent !== obTxt) elObPx.textContent = obTxt;
+        }
+      } catch (_) {}
+      try { checkPriceAlerts(state.symbol, px); } catch (_) {}
+    }
+    const candle = tick.candle;
+    if (candle && state.chart && state.candleSeries && state.timeframe === tick.tfKey) {
+      try {
+        state.candleSeries.update({
           time: candle.time,
-          value: dVal,
-          color: dVal >= 0 ? "rgba(16,185,129,0.72)" : "rgba(244,63,94,0.72)"
+          open: candle.open,
+          high: candle.high,
+          low: candle.low,
+          close: candle.close
         });
+      } catch (_) {}
+      if (state.subpaneMode === "cvd" && state.deltaHistSeries) {
+        try {
+          const dVal = candleRealDelta(candle, tick.tfKey === "1m");
+          state.deltaHistSeries.update({
+            time: candle.time,
+            value: dVal,
+            color: dVal >= 0 ? "rgba(16,185,129,0.72)" : "rgba(244,63,94,0.72)"
+          });
+        } catch (_) {}
       }
-      const elP = document.getElementById("spCurrentPrice");
-      if (elP) elP.textContent = fmtPrice(candle.close);
-    } catch (_) {}
+    }
+  }
+
+  function pushLiveCandleToChart(tfKey, candle, overridePrice = 0) {
+    const px = Number(overridePrice || (candle && candle.close) || 0);
+    const keepCandle = (candle && state.timeframe === tfKey)
+      ? candle
+      : (state._pendingFastTick && state._pendingFastTick.tfKey === state.timeframe ? state._pendingFastTick.candle : null);
+    state._pendingFastTick = {
+      tfKey: keepCandle ? state.timeframe : tfKey,
+      candle: keepCandle,
+      price: px > 0 ? px : (state._pendingFastTick?.price || 0)
+    };
+    if (!state._fastRafId) {
+      if (typeof window.requestAnimationFrame === "function") {
+        state._fastRafId = window.requestAnimationFrame(flushFastTickPaint);
+      } else {
+        state._fastRafId = setTimeout(flushFastTickPaint, 16);
+      }
+    }
   }
 
   function connectMainWs(symbol, mySeq) {
@@ -2414,6 +2469,7 @@
     const lower = normalizePair(symbol).toLowerCase();
     const streams = [
       `${lower}@aggTrade`,
+      `${lower}@bookTicker`,
       `${lower}@kline_1m`,
       `${lower}@kline_5m`,
       `${lower}@kline_15m`,
@@ -2425,7 +2481,7 @@
       state.mainWs = ws;
       ws.onopen = () => {
         if (mySeq !== state.loadSeq) { try { ws.close(); } catch (_) {} return; }
-        state.streamStatus = "🟢 Trực tiếp Binance 100ms";
+        state.streamStatus = "🟢 Trực tiếp Binance 60fps";
       };
       ws.onmessage = (ev) => {
         if (mySeq !== state.loadSeq || normalizePair(symbol) !== state.symbol) {
@@ -2433,8 +2489,8 @@
           return;
         }
         try {
-          if (state.streamStatus !== "🟢 Trực tiếp Binance 100ms") {
-            state.streamStatus = "🟢 Trực tiếp Binance 100ms";
+          if (state.streamStatus !== "🟢 Trực tiếp Binance 60fps") {
+            state.streamStatus = "🟢 Trực tiếp Binance 60fps";
           }
           const msg = JSON.parse(ev.data);
           const stream = msg.stream || "";
@@ -2442,11 +2498,13 @@
           if (!d) return;
 
           if (stream.endsWith("@aggTrade")) {
-            state.lastKlineMsgTs = Date.now();
+            const nowMs = Date.now();
+            state.lastKlineMsgTs = nowMs;
+            state.lastAggTradeTs = nowMs;
             const price = Number(d.p);
             const qty = Number(d.q);
             const quoteQty = price * qty;
-            const t = Number(d.T || Date.now());
+            const t = Number(d.T || nowMs);
             const isBuyerMaker = Boolean(d.m);
             state.trades60s.push({ t, qty, quoteQty, isBuyerMaker, price });
             if (state.trades60s.length > 2500) state.trades60s.splice(0, state.trades60s.length - 2000);
@@ -2458,7 +2516,7 @@
               const oldestKey = state.cvdSeries1m.keys().next().value;
               if (oldestKey !== undefined) state.cvdSeries1m.delete(oldestKey);
             }
-            // [V4.1.1 PRO P0-2 FIX]: Kiểm tra rollover bucket ĐÚNG cho cả 1m (60s), 5m (300s) & 15m (900s) -> không bao giờ làm bẩn prev5m/prev15m!
+            // [V4.1.1 PRO P0-2 + V4.1.3 FAST-PATH]: Cập nhật nến 1m/5m/15m & đẩy rAF 60fps tách riêng DOM giá!
             const updateTfLive = (arr, tfKey, tfSec) => {
               if (!arr.length) return;
               const bTime = Math.floor(vnSec / tfSec) * tfSec;
@@ -2472,12 +2530,27 @@
                 if (price > cur.high) cur.high = price;
                 if (price < cur.low) cur.low = price;
               }
-              if (state.timeframe === tfKey) pushLiveCandleToChart(tfKey, arr[arr.length - 1]);
+              if (state.timeframe === tfKey) pushLiveCandleToChart(tfKey, arr[arr.length - 1], price);
             };
             state.markPrice = price;
             updateTfLive(state.klines1m, "1m", 60);
             updateTfLive(state.klines5m, "5m", 300);
             updateTfLive(state.klines15m, "15m", 900);
+            // Đảm bảo giá header luôn cập nhật tức thì kể cả khi klines đang nạp hoặc bTime nhỏ hơn cur.time
+            pushLiveCandleToChart(state.timeframe, null, price);
+          } else if (stream.endsWith("@bookTicker")) {
+            const bidPx = Number(d.b || 0);
+            const askPx = Number(d.a || 0);
+            if (bidPx > 0 && askPx > 0) {
+              state.orderbook.bestBid = bidPx;
+              state.orderbook.bestAsk = askPx;
+              // Với coin ít giao dịch (>600ms chưa có @aggTrade), giữ nhịp giá tươi theo mid Best Bid/Ask
+              if ((Date.now() - (state.lastAggTradeTs || 0)) > 600) {
+                const midPx = (bidPx + askPx) * 0.5;
+                state.markPrice = midPx;
+                pushLiveCandleToChart(state.timeframe, null, midPx);
+              }
+            }
           } else if (stream.includes("@kline_")) {
             state.lastKlineMsgTs = Date.now();
             const k = d.k;
@@ -2689,12 +2762,17 @@
     }
   }
 
+  // [V4.1.3 PRO]: Quét Watchlist xoay vòng giãn nhịp (Staggered Round-Robin: 1 mã mỗi 3s thay vì dồn 10 mã 1 lúc gây khựng chart 1.5s–5s!)
   async function scanWatchlistOnce() {
     if (!state.activeTab || !state.autoWatchEnabled || state.isScanningWatchlist) return;
+    const allPairs = getAllScanPairs().filter(p => p && p !== state.symbol);
+    if (!allPairs.length) return;
     state.isScanningWatchlist = true;
     try {
-    for (const pair of getAllScanPairs()) {
-      if (pair === state.symbol) continue;
+      const idx = state._watchScanCursor % allPairs.length;
+      state._watchScanCursor = (idx + 1) % allPairs.length;
+      const batch = [allPairs[idx]];
+      for (const pair of batch) {
       try {
         // [V4.1.1 PRO P1-1 FIX]: Quét ngầm lấy ĐỦ 60 nến 1m (VWAP 48p + CVD 60p) + 60 nến 5m (cache 60s, VWAP 4h) + 15m + 1h + Funding + Depth20!
         const [k15, k5, k1, obSnap, k1h, fundSnap] = await Promise.all([
@@ -3284,11 +3362,19 @@
             state.rsLineSeries.update({ time: last.time, value: curRs });
           }
         } else {
-          let runCvd = 0;
-          for (const c of src) runCvd += candleRealDelta(c, state.timeframe === "1m");
-          const dLast = candleRealDelta(last, state.timeframe === "1m");
+          // [V4.1.3 PRO]: Cache O(1) tổng CVD các nến đóng (chỉ tính lại khi đổi mã/khung/nến mới), loại bỏ vòng for 150 nến mỗi giây!
+          const is1mTf = state.timeframe === "1m";
+          const cvdKey = `${state.symbol}:${state.timeframe}:${src.length}:${src.length > 1 ? src[src.length - 2].time : 0}`;
+          let baseCvd = 0;
+          if (state._closedCvdBase && state._closedCvdBase.key === cvdKey) {
+            baseCvd = state._closedCvdBase.sum;
+          } else {
+            for (let i = 0; i < src.length - 1; i++) baseCvd += candleRealDelta(src[i], is1mTf);
+            state._closedCvdBase = { key: cvdKey, sum: baseCvd };
+          }
+          const dLast = candleRealDelta(last, is1mTf);
           state.deltaHistSeries.update({ time: last.time, value: dLast, color: dLast >= 0 ? "rgba(16,185,129,0.72)" : "rgba(244,63,94,0.72)" });
-          state.cvdLineSeries.update({ time: last.time, value: runCvd });
+          state.cvdLineSeries.update({ time: last.time, value: baseCvd + dLast });
         }
       } catch (_) {}
     }
@@ -3517,7 +3603,7 @@
     const rs3Val = Number(a.rsBtc?.rs3 || 0);
     const rs12Val = Number(a.rsBtc?.rs12 || 0);
 
-    box.innerHTML = `
+    const metersHtml = `
       <div class="flex items-center justify-between">
         <span class="text-xs font-black text-white uppercase">📊 DÒNG TIỀN QUỸ &amp; RỦI RO ATR</span>
         <span class="text-[10px] ${a.isAtrBomb ? "text-rose-300 font-black animate-pulse" : "text-amber-300 font-bold"}">${a.isAtrBomb ? `💣 SL ĐỘNG ${a.dynSlPct}%` : "Vạch vàng = Chuẩn"}</span>
@@ -3605,6 +3691,7 @@
         </div>
       </div>
     `;
+    setHtmlIfChanged("spVisualMetersBox", metersHtml);
   }
 
   // Tách 2 cột song song: TƯỜNG ĐỠ MUA (Trái - Xanh) vs TƯỜNG CHẶN BÁN (Phải - Đỏ) kiểu bàn chuyên gia Long/Short!
@@ -3647,7 +3734,7 @@
       `;
     }).join("") : `<div class="text-[10px] text-gray-500 text-center py-2">Đang tải...</div>`;
 
-    el.innerHTML = `
+    const obHtml = `
       ${optNote}
       <div class="flex justify-between text-[10px] font-bold mb-1">
         <span class="text-emerald-400">Tường Đỡ Mua: ${a.obBidPct.toFixed(0)}%</span>
@@ -3667,10 +3754,11 @@
           ${renderWallList(topAsks, true)}
         </div>
       </div>
-      <div class="mt-1.5 py-0.5 text-center text-[10px] font-bold text-amber-300 mono-font bg-amber-400/10 rounded border border-amber-400/20">
+      <div id="spOrderbookLivePx" class="mt-1.5 py-0.5 text-center text-[10px] font-bold text-amber-300 mono-font bg-amber-400/10 rounded border border-amber-400/20">
         Giá khớp hiện tại: ${fmtPrice(a.price)}
       </div>
     `;
+    setHtmlIfChanged("spOrderbookLadder", obHtml);
   }
 
   function renderCompactSideCard(side, score, checks, plan, profile, cleanPair) {
@@ -3790,7 +3878,7 @@
       clearChartOverlaysAndSeries();
       const box = document.getElementById("spDualSidesContainer");
       if (box) {
-        box.innerHTML = `
+        const metersHtml = `
           <div class="col-span-1 lg:col-span-2 kenzo-card p-6 border-amber-400/30 text-center space-y-2">
             <div class="text-2xl">📡</div>
             <div class="text-sm font-bold text-white">Cặp ${formatDisplayPair(state.symbol)} hiện không có luồng trực tiếp trên Binance Futures công khai</div>
@@ -3825,7 +3913,7 @@
     const elAssetNote = document.getElementById("spAssetClassNote");
     const elTopBin = document.getElementById("spTopBinanceBtn");
     if (elSym) elSym.textContent = a.displaySymbol;
-    if (elPrice) elPrice.textContent = fmtPrice(a.price);
+    if (elPrice && (Date.now() - (state.lastAggTradeTs || 0)) > 600) elPrice.textContent = fmtPrice(a.price);
     if (elTopBin) elTopBin.href = `https://www.binance.com/vi/futures/${a.symbol}`;
     if (elChg) {
       elChg.textContent = `${a.symChg15m >= 0 ? "+" : ""}${a.symChg15m.toFixed(2)}% (15p)`;
@@ -4215,6 +4303,10 @@
     state.orderbook = { bids: [], asks: [], bestBid: 0, bestAsk: 0, prevTopBidWall: null, prevTopAskWall: null, wallEvent: "", wallEventTs: 0 };
     state.optionsLevels = null;
     state.markPrice = 0;
+    state._lastFastPrice = 0;
+    state.lastAggTradeTs = 0;
+    state._pendingFastTick = null;
+    state._closedCvdBase = { key: "", sum: 0 };
     state.chartDataVersion = "";
     state.lastChartBarTime = 0;
     state.lastPriceLineKey = "";
@@ -4576,9 +4668,10 @@
       }, 20000);
     }
     if (!state.watchPollTimer) {
+      // [V4.1.3 PRO]: Quét xoay vòng 1 mã / 3 giây thay vì dồn 10 mã mỗi 15 giây -> triệt tiêu 100% hiện tượng khựng nến!
       state.watchPollTimer = setInterval(() => {
         if (state.activeTab) scanWatchlistOnce();
-      }, 15000);
+      }, 3000);
     }
   }
 
