@@ -808,6 +808,12 @@
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                 <span>Quét 1 Chu Kỳ</span>
               </button>
+              <button id="btnResetDisplayEra" class="flex items-center justify-center space-x-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/35 px-3.5 py-2 rounded-xl text-xs font-semibold transition active:scale-95" title="Làm mới hiển thị PnL, Phí & Lịch sử về $0.00 riêng cho tài khoản này (bảo toàn 100% dữ liệu gốc trong DB, có thể khôi phục bất kỳ lúc nào)">
+                <span>✨ Làm Mới Sổ</span>
+              </button>
+              <button id="btnRestoreDisplayEra" class="hidden flex items-center justify-center space-x-1.5 bg-white/[0.05] hover:bg-white/10 text-gray-300 border border-white/15 px-3 py-2 rounded-xl text-xs font-semibold transition active:scale-95" title="Hiện lại toàn bộ lịch sử giao dịch gốc trước mốc làm mới">
+                <span>↩️ Hiện Lịch Sử Cũ</span>
+              </button>
               <button id="btnEmergencyClose" class="flex items-center justify-center space-x-1.5 bg-red-600 hover:bg-red-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition uppercase tracking-wider active:scale-95 shadow-md shadow-red-600/30">
                 <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
                 <span>Đóng Toàn Bộ</span>
@@ -2325,7 +2331,7 @@
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
   <script src="js/signal_pro_terminal.js?v=20261210_pro_vi_v4_1_3"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261209_pro_vi_v4_1_1"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261210_pro_vi_v4_1_4"></script>
   <script>
     lucide.createIcons();
   </script>

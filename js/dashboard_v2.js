@@ -973,6 +973,18 @@ document.getElementById("btnStopBot")?.addEventListener("click", (e) => {
   sendBotCommand("stop", {}, e.currentTarget);
 });
 document.getElementById("btnTriggerCycle")?.addEventListener("click", (e) => sendBotCommand("run_cycle", {}, e.currentTarget));
+document.getElementById("btnResetDisplayEra")?.addEventListener("click", (e) => {
+  if (confirm("✨ LÀM MỚI SỔ HIỂN THỊ (KỶ NGUYÊN MỚI):\n\n• Đưa Tổng PnL, Phí sàn, Lãi hôm nay & Lịch sử giao dịch về $0.00 tính từ bây giờ cho RIÊNG tài khoản Gmail + API Key này.\n• Không ảnh hưởng bất kỳ thành viên nào khác.\n• Dữ liệu gốc & 12 Vũ Khí Bot được bảo toàn 100% (có thể bấm 'Hiện Lịch Sử Cũ' để khôi phục bất kỳ lúc nào).\n\nBạn muốn làm mới ngay?")) {
+    try { if (currentUser?.uid) localStorage.removeItem(`telemetry_cache_${currentUser.uid}`); } catch (_) {}
+    sendBotCommand("reset_display_era", { action: "reset" }, e.currentTarget);
+  }
+});
+document.getElementById("btnRestoreDisplayEra")?.addEventListener("click", (e) => {
+  if (confirm("↩️ Hiện lại toàn bộ lịch sử giao dịch, PnL và phí gốc trước mốc làm mới cho tài khoản này?")) {
+    try { if (currentUser?.uid) localStorage.removeItem(`telemetry_cache_${currentUser.uid}`); } catch (_) {}
+    sendBotCommand("reset_display_era", { action: "restore" }, e.currentTarget);
+  }
+});
 document.getElementById("btnEmergencyClose")?.addEventListener("click", (e) => {
   if (confirm("CẢNH BÁO: Bạn có chắc chắn muốn ĐÓNG TẤT CẢ VỊ THẾ ngay lập tức?")) {
     sendBotCommand("emergency_close", {}, e.currentTarget);
@@ -1959,13 +1971,21 @@ function listenToBotTelemetry(userId, isAdmin) {
       const statTotalTrades = document.getElementById("statTotalTrades");
 
       if (statTotalTrades) {
-        // [SỔ VỐN] Nối thêm PnL toàn bộ tài khoản (equity - tổng nạp/rút thật) nếu backend cung cấp.
-        let subTotalTradesLive = `${totalTrades} lệnh lịch sử`;
+        // [SỔ VỐN + BOM #218]: Khi Kỷ Nguyên Hiển Thị Mới đang bật, hiển thị mốc làm mới rõ ràng và hiện nút Khôi Phục!
+        const eraActive = Boolean(data.display_era_active);
+        const eraAt = String(data.display_reset_at || "").trim();
+        let subTotalTradesLive = eraActive ? `${totalTrades} lệnh (mới)` : `${totalTrades} lệnh lịch sử`;
         if (data.session_pnl !== undefined && data.session_pnl !== null) {
           const spAllLive = Number(data.session_pnl);
-          if (Number.isFinite(spAllLive)) subTotalTradesLive += ` · Cả TK: ${spAllLive >= 0 ? '+' : ''}${spAllLive.toFixed(4)}`;
+          if (Number.isFinite(spAllLive)) {
+            subTotalTradesLive += eraActive && eraAt
+              ? ` · Từ ${eraAt}: ${spAllLive >= 0 ? '+' : ''}${spAllLive.toFixed(2)}`
+              : ` · Cả TK: ${spAllLive >= 0 ? '+' : ''}${spAllLive.toFixed(4)}`;
+          }
         }
         statTotalTrades.textContent = subTotalTradesLive;
+        const btnRestoreEra = document.getElementById("btnRestoreDisplayEra");
+        if (btnRestoreEra) btnRestoreEra.classList.toggle("hidden", !eraActive);
       }
 
 
