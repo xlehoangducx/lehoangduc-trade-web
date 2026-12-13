@@ -1530,7 +1530,7 @@
 
     // [V4.1.5 PRO]: ICT OTE (0.62 · 0.705 · 0.79) + FVG (M5/M15) + Smart Limit (100% nến đã đóng Zero-Repaint)
     const ictSide = (shortScore > longScore || (shortScore === longScore && bearPower > bullPower)) ? "SHORT" : "LONG";
-    const ict = computeIctOteFvg(k5m, k15m, price, ictSide, atr15);
+    const ict = computeIctOteFvg(k5mArr, k15m, price, ictSide, atr15);
 
     const longPlan = {
       entry: price,
