@@ -1916,6 +1916,7 @@
                 <span id="spPriceChgBadge" class="px-2 py-0.5 rounded-lg text-[11px] font-black mono-font bg-white/10 text-gray-300">0.00%</span>
                 <span id="spAssetClassBadge" class="px-2 py-0.5 rounded-full text-[10px] font-black border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
                 <span id="spH1TrendBadge" class="px-2 py-0.5 rounded-full text-[10px] font-black border bg-white/5 text-gray-300 border-white/15" title="Xu hướng khung lớn 1H (EMA20/EMA50 + VWAP 1H) chống vào ngược sóng chính">1H: --</span>
+                <span id="spLiveSignalPulseBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-black border" title="Tín hiệu của cặp anh đang xem vẫn đang giữ lực mạnh (đã xác nhận xem — giữ hiệu ứng nháy nhẹ để yên tâm gồng)"></span>
                 <a id="spTopBinanceBtn" href="https://www.binance.com/vi/futures/BTCUSDT" target="_blank" rel="noopener noreferrer"
                   title="Mở ngay cặp này trên sàn Binance Futures"
                   class="px-2 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 text-[11px] font-bold transition inline-flex items-center gap-1">
@@ -1969,6 +1970,7 @@
                 <button id="spToggleST" title="Bật/tắt SuperTrend (10,3) & Nhãn phá cấu trúc BOS / Quét thanh khoản SWEEP" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-fuchsia-400/40 bg-fuchsia-400/15 text-fuchsia-300">ST/BOS ✓</button>
                 <button id="spToggleVP" title="Bật/tắt Volume Profile 24h (POC vàng · VAH đỏ · VAL xanh)" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-cyan-400/40 bg-cyan-400/15 text-cyan-300">VP 24h ✓</button>
                 <button id="spToggleDailyLevels" title="Bật/tắt 3 Mốc Ngày chuẩn quỹ: PDH (Đỉnh hôm qua) · PDL (Đáy hôm qua) · Mở ngày (07:00 VN) — mặc định TẮT cho gọn" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500">Mốc Ngày ✕</button>
+                <button id="spToggleOteFvg" title="Bật/tắt đường ICT OTE (0.62 · 0.705 · 0.79) & tâm FVG (M5/M15) trên biểu đồ — mặc định TẮT cho gọn (vẫn hiện nút Copy & Chuông bên dưới)" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500">OTE/FVG ✕</button>
                 <button id="spToggleWalls" title="Bật/tắt Tường thanh khoản Sổ lệnh & Options" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-emerald-400/40 bg-emerald-400/15 text-emerald-300">Tường ✓</button>
                 <button id="spBtnFitLatest" title="Cuộn về nến mới nhất đang nhảy" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/[0.06] hover:bg-white/15 text-white">⏩ Mới nhất</button>
                 <button id="spBtnResetLayout" title="Đặt lại kích thước khung biểu đồ về mặc định (hoặc bấm đúp vào thanh kéo màu vàng)" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/[0.04] hover:bg-white/10 text-gray-300">↺ Khung</button>
@@ -2330,7 +2332,7 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261213_pro_vi_v4_1_4"></script>
+  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_5"></script>
   <script type="module" src="js/dashboard_v2.js?v=20261210_pro_vi_v4_1_4"></script>
   <script>
     lucide.createIcons();

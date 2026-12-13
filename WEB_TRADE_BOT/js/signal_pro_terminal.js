@@ -209,6 +209,7 @@
     showVwap: true,
     showVwap3tf: false, // [V4.1.2 PRO]: Mặc định TẮT — chỉ hiện đúng 1 VWAP của khung đang xem (1p/5p/15p), bấm VWAP 3K mới hiện cả 3!
     showDailyLevels: false, // [V4.1.2 PRO]: Mốc Ngày (PDH / PDL / Mở ngày 07:00 VN) — mặc định TẮT cho gọn
+    showOteFvg: false, // [V4.1.5 PRO]: Đường ICT OTE (0.62 · 0.705 · 0.79) & tâm CE FVG (M5/M15) — mặc định TẮT cho gọn chart
     copyDecimalComma: true, // [V4.1.2 PRO]: Mặc định dấu phẩy VN (0,01759) khớp 100% Binance Tiếng Việt (/vi/futures/)
     showEma: true,
     showSuperTrend: true,
@@ -256,6 +257,8 @@
     dailyLevels: { pdh: 0, pdl: 0, dayOpen: 0 },
     dailyPriceLines: [],
     lastDailyLineKey: "",
+    oteFvgPriceLines: [],
+    lastOteFvgLineKey: "",
     priceAlerts: new Map(), // key `${symbol}:${levelId}` -> { symbol, levelId, label, targetPrice, sideNeeded, armedAt }
     alertPriceLines: [],
     lastAlertLineKey: "",
@@ -274,6 +277,7 @@
     watchScores: new Map(),
     lastAlertTs: new Map(),
     activeAlertChips: new Map(),
+    ackedAlerts: new Map(), // [V4.1.5 PRO]: pair -> { side, ts } — xác nhận người dùng đã bấm/đang xem mã này để không spam banner "Bấm xem ngay"
     latestAlertBanner: null,
     hasSyncedPositionsOnce: false,
     lastFillSoundByKey: new Map(),
@@ -1524,6 +1528,10 @@
       entryLight
     };
 
+    // [V4.1.5 PRO]: ICT OTE (0.62 · 0.705 · 0.79) + FVG (M5/M15) + Smart Limit (100% nến đã đóng Zero-Repaint)
+    const ictSide = (shortScore > longScore || (shortScore === longScore && bearPower > bullPower)) ? "SHORT" : "LONG";
+    const ict = computeIctOteFvg(k5m, k15m, price, ictSide, atr15);
+
     const longPlan = {
       entry: price,
       sl: price * (1 - effSlPct / 100),
@@ -1547,7 +1555,7 @@
       symbol: cleanTarget, displaySymbol: formatDisplayPair(cleanTarget), assetKey, profile, price, symChg15m,
       atr15, atrBombCap, isAtrBomb, isLowAtrChopLong, isLowAtrChopShort, dynSlPct, slAtrRatio, effSlPct, autoSlPct, effTp1Pct,
       rvol15, rvol1m, adx15, diPlus15, diMinus15, rsi15,
-      vwap15: vwap15Cur.vwap, vwapZ: vwap15Cur.z, vwap3tf,
+      vwap15: vwap15Cur.vwap, vwapZ: vwap15Cur.z, vwap3tf, ict,
       st15Dir, vp24h, flow, rsBtc,
       mtf: { m1: mtf1m, m5: mtf5m, m15: mtf15m, h1: { code: h1Trend, txt: h1Label.replace("1H: ", "").replace("1H ", ""), cls: h1Class } },
       conflict60sLong, conflict60sShort,
@@ -1672,6 +1680,180 @@
       const savedDl = localStorage.getItem("tm_sp_daily_levels_v1");
       if (savedDl === "1" || savedDl === "true") state.showDailyLevels = true;
     } catch (_) {}
+    try {
+      const savedOte = localStorage.getItem("tm_sp_ote_fvg_v1");
+      if (savedOte === "1" || savedOte === "true") state.showOteFvg = true;
+    } catch (_) {}
+  }
+
+  // [V4.1.5 PRO]: Tính ICT OTE (0.50 / 0.62 / 0.705 / 0.79) + FVG chưa lấp (M5 ưu tiên, fallback M15) + Smart Limit (CE FVG -> OTE 0.62)
+  // Dùng thuần nến ĐÃ ĐÓNG (slice 0..-1) để chống nhấp nháy repaint từng giây.
+  function computeIctOteFvg(k5m, k15m, price, side, atr15Pct) {
+    const px = Number(price || 0);
+    const s = String(side || "LONG").toUpperCase();
+    const atrFrac = Math.max(0.003, Number(atr15Pct || 1.2) / 100);
+    const empty = {
+      side: s, hasDr: false, fibPos: 0.5, ote50: 0, ote62: 0, ote705: 0, ote79: 0, slSwing: 0, tpSwing: 0,
+      fvgEdge: 0, fvgCe: 0, fvgFar: 0, fvgTf: "", hasFvg: false, hasOppFvg: false,
+      smartLimit: 0, smartLabel: "", zoneCode: "NONE", zoneLabel: "", zoneCls: ""
+    };
+    if (!(px > 0)) return empty;
+
+    const findDR = (bars, lb) => {
+      if (!Array.isArray(bars) || bars.length < 10) return null;
+      const closed = bars.slice(0, -1); // chỉ lấy nến đã đóng
+      if (closed.length < 8) return null;
+      const slice = closed.slice(-lb);
+      let hSw = -Infinity, lSw = Infinity, hiIdx = 0, loIdx = 0;
+      for (let i = 0; i < slice.length; i++) {
+        if (slice[i].high > hSw) { hSw = slice[i].high; hiIdx = i; }
+        if (slice[i].low < lSw) { lSw = slice[i].low; loIdx = i; }
+      }
+      if (s === "SHORT") {
+        let lowAfter = Infinity;
+        for (let i = hiIdx; i < slice.length; i++) {
+          if (slice[i].low < lowAfter) lowAfter = slice[i].low;
+        }
+        lSw = (hiIdx < slice.length - 1 && Number.isFinite(lowAfter)) ? lowAfter : lSw;
+      } else {
+        let hiAfter = -Infinity;
+        for (let i = loIdx; i < slice.length; i++) {
+          if (slice[i].high > hiAfter) hiAfter = slice[i].high;
+        }
+        hSw = (loIdx < slice.length - 1 && Number.isFinite(hiAfter)) ? hiAfter : hSw;
+      }
+      const rng = hSw - lSw;
+      if (!(rng > 0) || (rng / px) < Math.max(0.004, 0.70 * atrFrac)) return null;
+      return { hSw, lSw, rng };
+    };
+
+    const dr = findDR(k15m, 16) || findDR(k5m, 24);
+    let hasDr = false, fibPos = 0.5, ote50 = 0, ote62 = 0, ote705 = 0, ote79 = 0, slSwing = 0, tpSwing = 0;
+    if (dr) {
+      hasDr = true;
+      const { hSw, lSw, rng } = dr;
+      if (s === "SHORT") {
+        fibPos = (px - lSw) / rng;
+        ote50 = lSw + 0.50 * rng;
+        ote62 = lSw + 0.62 * rng;
+        ote705 = lSw + 0.705 * rng;
+        ote79 = lSw + 0.79 * rng;
+        slSwing = hSw * 1.001;
+        tpSwing = lSw;
+      } else {
+        fibPos = (hSw - px) / rng;
+        ote50 = hSw - 0.50 * rng;
+        ote62 = hSw - 0.62 * rng;
+        ote705 = hSw - 0.705 * rng;
+        ote79 = hSw - 0.79 * rng;
+        slSwing = lSw * 0.999;
+        tpSwing = hSw;
+      }
+    }
+
+    const scanFvg = (bars, lb, tfLabel) => {
+      if (!Array.isArray(bars) || bars.length < 6) return { aligned: null, hasOpp: false };
+      const closed = bars.slice(0, -1);
+      const start = Math.max(2, closed.length - lb);
+      const alignedList = [];
+      let hasOpp = false;
+      for (let k = start; k < closed.length; k++) {
+        const b0 = closed[k - 2], b2 = closed[k];
+        // Bearish FVG: low[k-2] > high[k]
+        if (b0.low > b2.high && ((b0.low - b2.high) / Math.max(b2.close, 1e-12)) >= 0.0005) {
+          let mitigated = false;
+          for (let m = k + 1; m < closed.length; m++) {
+            if (closed[m].close > b0.low) { mitigated = true; break; }
+          }
+          if (!mitigated) {
+            const lo = b2.high, hi = b0.low, ce = 0.5 * (lo + hi);
+            if (s === "SHORT" && lo >= px * 0.997) {
+              alignedList.push({ edge: lo, ce, far: hi, tf: tfLabel, dist: Math.abs(lo - px) });
+            } else if (s === "LONG" && lo > px * 1.001) {
+              const d = (lo - px) / px;
+              if (d >= 0.001 && d <= 0.0135) hasOpp = true;
+            }
+          }
+        }
+        // Bullish FVG: high[k-2] < low[k]
+        if (b0.high < b2.low && ((b2.low - b0.high) / Math.max(b2.close, 1e-12)) >= 0.0005) {
+          let mitigated = false;
+          for (let m = k + 1; m < closed.length; m++) {
+            if (closed[m].close < b0.high) { mitigated = true; break; }
+          }
+          if (!mitigated) {
+            const lo = b0.high, hi = b2.low, ce = 0.5 * (lo + hi);
+            if (s === "LONG" && hi <= px * 1.003) {
+              alignedList.push({ edge: hi, ce, far: lo, tf: tfLabel, dist: Math.abs(hi - px) });
+            } else if (s === "SHORT" && hi < px * 0.999) {
+              const d = (px - hi) / px;
+              if (d >= 0.001 && d <= 0.0135) hasOpp = true;
+            }
+          }
+        }
+      }
+      alignedList.sort((a, b) => a.dist - b.dist);
+      return { aligned: alignedList[0] || null, hasOpp };
+    };
+
+    const f5 = scanFvg(k5m, 18, "5p");
+    const f15 = scanFvg(k15m, 12, "15p");
+    const bestFvg = f5.aligned || f15.aligned || null;
+    const hasOppFvg = Boolean(f5.hasOpp || f15.hasOpp);
+
+    // Smart Limit chuẩn thực nghiệm (#7 trên Web: Fill 49%, WR 65.3%, PF 1.13, +20.97%): ưu tiên CE FVG nếu trong <= 2.2 ATR, fallback OTE 0.62
+    let smartLimit = 0, smartLabel = "";
+    if (bestFvg && (Math.abs(bestFvg.ce - px) / px) <= Math.max(0.025, 2.2 * atrFrac)) {
+      smartLimit = bestFvg.ce;
+      smartLabel = `Smart Limit (CE FVG ${bestFvg.tf})`;
+    } else if (hasDr && ote62 > 0) {
+      smartLimit = ote62;
+      smartLabel = "Smart Limit (OTE 0.62)";
+    } else if (bestFvg) {
+      smartLimit = bestFvg.ce;
+      smartLabel = `Smart Limit (CE FVG ${bestFvg.tf})`;
+    }
+
+    let zoneCode = "NONE", zoneLabel = "", zoneCls = "bg-white/5 text-gray-300 border-white/15";
+    if (hasDr) {
+      const fpTxt = Math.max(0, Math.min(1.5, fibPos)).toFixed(2);
+      if (fibPos >= 0.62 && fibPos <= 0.79) {
+        zoneCode = "SWEET_OTE";
+        zoneLabel = `🔥 VÙNG VÀNG OTE (${fpTxt})`;
+        zoneCls = "bg-emerald-500/20 text-emerald-200 border-emerald-400/60";
+      } else if (fibPos >= 0.50 && fibPos < 0.62) {
+        zoneCode = "DISCOUNT_50";
+        zoneLabel = `🟢 CHIẾT KHẤU ≥0.50 (${fpTxt})`;
+        zoneCls = "bg-teal-500/20 text-teal-200 border-teal-400/50";
+      } else if (fibPos >= 0.20 && fibPos < 0.50) {
+        zoneCode = "MID_CHASE";
+        zoneLabel = `⚠️ LƯNG CHỪNG (${fpTxt}) · Chờ Limit`;
+        zoneCls = "bg-amber-400/20 text-amber-200 border-amber-400/50";
+      } else if (fibPos < 0.20) {
+        zoneCode = "CHASING_LOW";
+        zoneLabel = `⚡ CĂNG SÓNG (${fpTxt}) · Ưu tiên hồi Limit`;
+        zoneCls = "bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-400/45";
+      } else {
+        zoneCode = "DEEP_SL";
+        zoneLabel = `🛡️ SÁT ĐỈNH/ĐÁY SL (${fpTxt})`;
+        zoneCls = "bg-rose-500/15 text-rose-200 border-rose-400/45";
+      }
+    }
+
+    return {
+      side: s, hasDr, fibPos, ote50, ote62, ote705, ote79, slSwing, tpSwing,
+      fvgEdge: bestFvg ? bestFvg.edge : 0,
+      fvgCe: bestFvg ? bestFvg.ce : 0,
+      fvgFar: bestFvg ? bestFvg.far : 0,
+      fvgTf: bestFvg ? bestFvg.tf : "",
+      hasFvg: Boolean(bestFvg),
+      hasOppFvg,
+      smartLimit,
+      smartLabel,
+      zoneCode,
+      zoneLabel,
+      zoneCls
+    };
   }
 
   // [V4.1.2 PRO]: Định dạng giá Copy cho Binance Tiếng Việt (dấu phẩy 0,01759) hoặc Quốc tế (dấu chấm 0.01759)
@@ -2075,11 +2257,101 @@
     }).join("");
   }
 
+  // [V4.1.5 PRO]: Thông Báo Thông Minh — Xác nhận đã xem mã (ẩn banner "Bấm xem ngay" của chính mã đó, tự đẩy mã KHÁC chưa xem lên banner, và giữ nháy chip + huy hiệu CÒN LỰC!)
+  function promoteNextUnackedBanner(excludePair) {
+    const now = Date.now();
+    const excl = normalizePair(excludePair || "");
+    let best = null;
+    for (const [pair, chip] of (state.activeAlertChips || new Map()).entries()) {
+      if (!chip || (now - chip.ts) > 120000) continue;
+      if (pair === excl || pair === state.symbol) continue;
+      const ack = state.ackedAlerts && state.ackedAlerts.get(pair);
+      const isAckedSame = Boolean(ack && ack.side === chip.side && ack.ts >= chip.ts);
+      if (isAckedSame) continue;
+      if (!best || chip.ts > best.ts) {
+        best = {
+          pair,
+          side: chip.side,
+          score: chip.score || 0,
+          powerPct: chip.powerPct || 0,
+          price: chip.price || 0,
+          count15m: chip.count15m || 1,
+          count60m: chip.count60m || 1,
+          ts: chip.ts
+        };
+      }
+    }
+    state.latestAlertBanner = best;
+  }
+
+  function ackAlertForPair(rawPair, sideHint) {
+    const clean = normalizePair(rawPair);
+    if (!clean) return;
+    const now = Date.now();
+    const chip = state.activeAlertChips && state.activeAlertChips.get(clean);
+    const curBanner = state.latestAlertBanner;
+    const effSide = sideHint
+      || (curBanner && curBanner.pair === clean ? curBanner.side : "")
+      || (chip ? chip.side : "")
+      || (state.watchScores && state.watchScores.get(clean)?.readySide)
+      || "";
+    if (!state.ackedAlerts) state.ackedAlerts = new Map();
+    state.ackedAlerts.set(clean, { side: effSide, ts: now });
+    // Giữ nguyên chip phát sáng trong activeAlertChips (đánh dấu acked=true) để anh thấy tín hiệu vẫn còn lực trên hàng TOP BOT PC2!
+    if (chip) {
+      chip.acked = true;
+    }
+    if (curBanner && curBanner.pair === clean) {
+      promoteNextUnackedBanner(clean);
+      renderAlertBanner();
+    }
+    renderLiveSignalPulseBadge();
+    renderWatchlistBar();
+  }
+
+  function renderLiveSignalPulseBadge() {
+    const el = document.getElementById("spLiveSignalPulseBadge");
+    if (!el) return;
+    const now = Date.now();
+    const chip = state.activeAlertChips && state.activeAlertChips.get(state.symbol);
+    const isFresh = Boolean(chip && (now - chip.ts) <= 120000);
+    if (!isFresh) {
+      if (!el.classList.contains("hidden")) {
+        el.className = "hidden px-2 py-0.5 rounded-full text-[10px] font-black border";
+        el.textContent = "";
+      }
+      return;
+    }
+    const isLong = chip.side === "LONG";
+    const tStr = new Date(chip.ts).toLocaleTimeString("vi-VN", { hour12: false, hour: "2-digit", minute: "2-digit" });
+    const nextCls = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${
+      isLong
+        ? "sp-chip-alert-long text-emerald-200 border-emerald-400/70"
+        : "sp-chip-alert-short text-rose-200 border-rose-400/70"
+    }`;
+    const txt = `🔔 CÒN LỰC ${isLong ? "MUA" : "BÁN"} (${tStr} · ${chip.score}/8 ${chip.powerPct}%)`;
+    if (el.className !== nextCls) el.className = nextCls;
+    if (el.textContent !== txt) el.textContent = txt;
+  }
+
   function renderAlertBanner() {
     const el = document.getElementById("spAlertBanner");
     if (!el) return;
     const b = state.latestAlertBanner;
-    if (!b || (Date.now() - b.ts) > 120000) {
+    // [V4.1.5 PRO]: Tự ẩn nếu đang xem ĐÚNG mã đó cùng chiều (không phải đảo chiều hay chuông chạm giá)
+    if (b && !b.isPriceAlert && !b.isReversal && b.pair === state.symbol) {
+      promoteNextUnackedBanner(b.pair);
+      if (!state.latestAlertBanner) {
+        if (!el.classList.contains("hidden")) {
+          el.className = "hidden";
+          el.innerHTML = "";
+          state.lastHtmlCache.delete("spAlertBanner");
+        }
+        return;
+      }
+    }
+    const cur = state.latestAlertBanner;
+    if (!cur || (Date.now() - cur.ts) > 120000) {
       if (!el.classList.contains("hidden")) {
         el.className = "hidden";
         el.innerHTML = "";
@@ -2087,36 +2359,47 @@
       }
       return;
     }
-    const isLong = b.side === "LONG";
-    const timeStr = new Date(b.ts).toLocaleTimeString("vi-VN", { hour12: false });
-    const cntTag = b.count60m > 1 ? ` · Lần #${b.count60m}/60p` : "";
+    const isLong = cur.side === "LONG";
+    const timeStr = new Date(cur.ts).toLocaleTimeString("vi-VN", { hour12: false });
+    const cntTag = cur.count60m > 1 ? ` · Lần #${cur.count60m}/60p` : "";
     const nextCls = `flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] font-black transition ${
-      b.isPriceAlert
+      cur.isPriceAlert
         ? "border-sky-400/70 bg-sky-500/20 text-sky-100"
         : (isLong ? "sp-chip-alert-long text-emerald-100" : "sp-chip-alert-short text-rose-100")
     }`;
     if (el.className !== nextCls) el.className = nextCls;
-    const html = b.isPriceAlert
+    const html = cur.isPriceAlert
       ? `
-      <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${escapeHtml(b.pair)}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${escapeHtml(cur.pair)}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
         <span class="animate-bounce inline-block text-sm">🔔</span>
         <span>CHẠM MỐC CANH GIÁ (${timeStr}):</span>
-        <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(b.pair)}</span>
-        <span class="text-amber-200">${escapeHtml(b.alertLabel || "Mốc giá")}: ${escapeHtml(b.alertPriceDisp || "")}</span>
+        <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(cur.pair)}</span>
+        <span class="text-amber-200">${escapeHtml(cur.alertLabel || "Mốc giá")}: ${escapeHtml(cur.alertPriceDisp || "")}</span>
         <span class="text-[10px] font-bold opacity-90">→ Soi nến 1p &amp; CVD ngay ↗</span>
       </button>
-      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Ẩn thông báo" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Xác nhận đã xem &amp; ẩn thông báo" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
     `
-      : `
-      <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${escapeHtml(b.pair)}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
+      : (cur.isReversal
+        ? `
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" class="flex flex-wrap items-center gap-2 text-left hover:underline">
+        <span class="animate-bounce inline-block text-sm">⚠️</span>
+        <span>ĐẢO CHIỀU SÓNG NGAY (${timeStr}):</span>
+        <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(cur.pair)}</span>
+        <span>${isLong ? "🟢 CHUYỂN MUA (LONG)" : "🔴 CHUYỂN BÁN (SHORT)"} ${cur.score}/8 · ${cur.powerPct}%</span>
+        <span class="text-[10px] font-bold opacity-90">→ Bấm xác nhận đã biết ✓</span>
+      </button>
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Xác nhận đã xem" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
+    `
+        : `
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${escapeHtml(cur.pair)}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
         <span class="animate-bounce inline-block text-sm">🔔</span>
         <span>VỪA BÁO CHUÔNG (${timeStr}${cntTag}):</span>
-        <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(b.pair)}</span>
-        <span>${isLong ? "🟢 MUA (LONG)" : "🔴 BÁN (SHORT)"} ${b.score}/8 · ${b.powerPct}%</span>
+        <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(cur.pair)}</span>
+        <span>${isLong ? "🟢 MUA (LONG)" : "🔴 BÁN (SHORT)"} ${cur.score}/8 · ${cur.powerPct}%</span>
         <span class="text-[10px] font-bold opacity-90">→ Bấm xem ngay ↗</span>
       </button>
-      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Ẩn thông báo" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
-    `;
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Xác nhận đã xem &amp; ẩn thông báo" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
+    `);
     setHtmlIfChanged("spAlertBanner", html);
   }
 
@@ -2162,6 +2445,12 @@
     const bellCnt15m = bellList.filter(x => (now - x.ts) <= 900000).length;
     const bellCnt60m = bellList.length;
 
+    const isViewingCur = clean === state.symbol;
+    const ackRec = state.ackedAlerts && state.ackedAlerts.get(clean);
+    const isDirectionFlip = Boolean(ackRec && ackRec.side && ackRec.side !== side);
+    // Nếu đang mở xem đúng mã này và cùng chiều -> tự xem là đã xác nhận xem (chỉ nháy chip + huy hiệu CÒN LỰC + giữ chuông âm thanh, KHÔNG hiện banner "Bấm xem ngay")
+    const isSameSideAcked = Boolean((isViewingCur && !isDirectionFlip) || (ackRec && ackRec.side === side && (now - ackRec.ts) < 180000));
+
     const prevChip = state.activeAlertChips.get(clean);
     const chipNeedsRefresh = shouldCountBell || !prevChip || prevChip.side !== side || prevChip.score !== (meta?.score || 0) || (now - prevChip.ts) >= 45000;
     if (chipNeedsRefresh) {
@@ -2172,24 +2461,37 @@
         price: meta?.price || 0,
         count15m: bellCnt15m,
         count60m: bellCnt60m,
+        acked: isSameSideAcked,
         ts: now
       });
       renderWatchlistBar();
+      renderLiveSignalPulseBadge();
     }
     const prevBanner = state.latestAlertBanner;
-    const bannerNeedsRefresh = shouldCountBell || !prevBanner || prevBanner.pair !== clean || prevBanner.side !== side || Number(prevBanner.score || 0) < Number(meta?.score || 0);
-    if (bannerNeedsRefresh) {
-      state.latestAlertBanner = {
-        pair: clean,
-        side,
-        score: meta?.score || 0,
-        powerPct: meta?.powerPct || 0,
-        price: meta?.price || 0,
-        count15m: bellCnt15m,
-        count60m: bellCnt60m,
-        ts: now
-      };
-      renderAlertBanner();
+    if (isViewingCur && !isDirectionFlip) {
+      // Đang xem đúng mã này cùng chiều -> cập nhật ackedAlerts và ẩn banner cũ của chính mã này (nhường chỗ cho mã khác nếu có)
+      if (!state.ackedAlerts) state.ackedAlerts = new Map();
+      state.ackedAlerts.set(clean, { side, ts: now });
+      if (prevBanner && !prevBanner.isPriceAlert && prevBanner.pair === clean) {
+        promoteNextUnackedBanner(clean);
+        renderAlertBanner();
+      }
+    } else if (!isSameSideAcked || isDirectionFlip) {
+      const bannerNeedsRefresh = isDirectionFlip || shouldCountBell || !prevBanner || prevBanner.pair !== clean || prevBanner.side !== side || Number(prevBanner.score || 0) < Number(meta?.score || 0);
+      if (bannerNeedsRefresh) {
+        state.latestAlertBanner = {
+          pair: clean,
+          side,
+          score: meta?.score || 0,
+          powerPct: meta?.powerPct || 0,
+          price: meta?.price || 0,
+          count15m: bellCnt15m,
+          count60m: bellCnt60m,
+          isReversal: isViewingCur && isDirectionFlip,
+          ts: now
+        };
+        renderAlertBanner();
+      }
     }
 
     const analysisForSnap = meta?.analysis || (clean === state.symbol ? state.lastAnalysis : null);
@@ -3208,6 +3510,7 @@
         (state.vpPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
         (state.vwap3tfPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
         (state.dailyPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+        (state.oteFvgPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
         (state.alertPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
       }
       if (state.vwapSeries) state.vwapSeries.setData([]);
@@ -3228,11 +3531,13 @@
     state.vpPriceLines = [];
     state.vwap3tfPriceLines = [];
     state.dailyPriceLines = [];
+    state.oteFvgPriceLines = [];
     state.alertPriceLines = [];
     state.lastPriceLineKey = "";
     state.lastVpLineKey = "";
     state.lastVwap3tfLineKey = "";
     state.lastDailyLineKey = "";
+    state.lastOteFvgLineKey = "";
     state.lastAlertLineKey = "";
     state.chartDataVersion = "";
     state.lastChartBarTime = 0;
@@ -3516,6 +3821,43 @@
         if (dl.pdl > 0) {
           state.dailyPriceLines.push(state.candleSeries.createPriceLine({
             price: dl.pdl, color: "rgba(52,211,153,0.85)", lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: "PDL"
+          }));
+        }
+      }
+    }
+
+    // [V4.1.5 PRO]: Vẽ đường ICT OTE (0.62 · 0.705 · 0.79) & tâm CE FVG (M5/M15) khi người dùng bật nút OTE/FVG
+    const ict = analysis.ict || null;
+    const oteKey = ict
+      ? `${state.showOteFvg}:${ict.side}:${fmtPrice(ict.fvgCe)}:${fmtPrice(ict.ote62)}:${fmtPrice(ict.ote705)}:${fmtPrice(ict.ote79)}`
+      : `${state.showOteFvg}:none`;
+    if (oteKey !== state.lastOteFvgLineKey) {
+      state.lastOteFvgLineKey = oteKey;
+      (state.oteFvgPriceLines || []).forEach(pl => { try { state.candleSeries.removePriceLine(pl); } catch (_) {} });
+      state.oteFvgPriceLines = [];
+      if (state.showOteFvg && ict) {
+        if (ict.hasFvg && ict.fvgCe > 0) {
+          state.oteFvgPriceLines.push(state.candleSeries.createPriceLine({
+            price: ict.fvgCe, color: "rgba(192,132,252,0.95)", lineWidth: 2, lineStyle: 2, axisLabelVisible: true,
+            title: `CE FVG ${ict.fvgTf}`
+          }));
+        }
+        if (ict.hasDr && ict.ote62 > 0) {
+          state.oteFvgPriceLines.push(state.candleSeries.createPriceLine({
+            price: ict.ote62, color: "rgba(56,189,248,0.85)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true,
+            title: "OTE 0.62"
+          }));
+        }
+        if (ict.hasDr && ict.ote705 > 0) {
+          state.oteFvgPriceLines.push(state.candleSeries.createPriceLine({
+            price: ict.ote705, color: "rgba(45,212,191,0.92)", lineWidth: 2, lineStyle: 2, axisLabelVisible: true,
+            title: "OTE 0.705"
+          }));
+        }
+        if (ict.hasDr && ict.ote79 > 0) {
+          state.oteFvgPriceLines.push(state.candleSeries.createPriceLine({
+            price: ict.ote79, color: "rgba(129,140,248,0.80)", lineWidth: 1, lineStyle: 3, axisLabelVisible: true,
+            title: "OTE 0.79"
           }));
         }
       }
@@ -3960,6 +4302,7 @@
     });
     renderWatchlistBar();
     renderAlertBanner();
+    renderLiveSignalPulseBadge();
 
     // Header Cặp + Giá + Phân Lớp
     const elSym = document.getElementById("spCurrentSymbol");
@@ -4059,7 +4402,6 @@
       const dl = state.dailyLevels || { pdh: 0, pdl: 0, dayOpen: 0 };
       let dailyRowHtml = "";
       if (state.showDailyLevels && (dl.pdh > 0 || dl.pdl > 0 || dl.dayOpen > 0)) {
-        const pxNow = Math.max(a.price || 1e-12, 1e-12);
         const mkDlChip = (id, lbl, val, cls) => {
           if (!(val > 0)) return "";
           const rawD = fmtPrice(val);
@@ -4074,6 +4416,33 @@
             ${mkDlChip("PDL", "PDL", dl.pdl, "border-emerald-400/45 text-emerald-200")}
           </div>`;
       }
+      // [V4.1.5 PRO]: Dòng ICT Smart Limit (CE FVG + OTE 0.62 / 0.705) siêu gọn với Copy dấu VN/EN & Chuông 1-click 🔔
+      const ict = a.ict || null;
+      let ictRowHtml = "";
+      if (ict && (ict.smartLimit > 0 || ict.hasDr || ict.hasFvg)) {
+        const mkIctChip = (id, lbl, val, cls, ring) => {
+          if (!(val > 0)) return "";
+          const rawD = fmtPrice(val);
+          const dPct = ((a.price - val) / val) * 100;
+          return pillChip(id, lbl, rawD, fmtCopyPrice(rawD), dPct, a.price >= val, cls, ring);
+        };
+        const oppBadge = ict.hasOppFvg
+          ? `<span class="text-[9px] px-1.5 py-0.5 rounded border border-amber-400/45 bg-amber-400/15 text-amber-200 font-bold" title="Có vùng FVG ngược chiều nằm ngay trước TP1 — cân nhắc chốt từng phần hoặc đợi hồi sâu hơn">⚠️ FVG Cản TP1</span>`
+          : "";
+        ictRowHtml = `
+          <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
+            <span class="text-[9px] font-black text-violet-300 uppercase" title="Mốc chờ Limit chuẩn thực nghiệm V4.1.5 (Smart Limit = ưu tiên tâm CE 50% FVG, không có lấy OTE 0.62 — giúp giảm gồng lỗ MAE & nâng PF)">🎯 ICT Limit (${ict.side === "SHORT" ? "BÁN" : "MUA"}):</span>
+            ${ict.smartLimit > 0 ? mkIctChip("ICT_SMART", ict.smartLabel || "Smart Limit", ict.smartLimit, "border-violet-400/70 text-violet-200", true) : ""}
+            ${ict.hasFvg && ict.fvgCe > 0 && Math.abs(ict.fvgCe - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_FVG", `CE FVG ${ict.fvgTf}`, ict.fvgCe, "border-purple-400/45 text-purple-200", false) : ""}
+            ${ict.hasDr && ict.ote62 > 0 && Math.abs(ict.ote62 - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_OTE62", "OTE 0.62", ict.ote62, "border-sky-400/45 text-sky-200", false) : ""}
+            ${ict.hasDr && ict.ote705 > 0 ? mkIctChip("ICT_OTE705", "OTE 0.705", ict.ote705, "border-teal-400/50 text-teal-200", false) : ""}
+            ${state.showOteFvg && ict.hasDr && ict.ote79 > 0 ? mkIctChip("ICT_OTE79", "OTE 0.79", ict.ote79, "border-indigo-400/45 text-indigo-200", false) : ""}
+            ${oppBadge}
+          </div>`;
+      }
+      const ictZonePill = (ict && ict.zoneLabel)
+        ? `<span class="px-1.5 py-0.5 rounded-md border font-black text-[10px] ${ict.zoneCls}" title="Vị trí giá hiện tại trong vùng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ict.zoneLabel)}</span>`
+        : "";
       const chartModeTxt = state.showVwap3tf
         ? "VWAP trên chart: 3 khung (1p·5p·15p)"
         : (state.showVwap ? `VWAP trên chart: 1 khung (${tfViName})` : "VWAP trên chart: TẮT");
@@ -4081,6 +4450,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="px-2 py-0.5 rounded-md border font-black text-[11px] ${elg.cls || "bg-white/10 text-white border-white/20"}">${escapeHtml(elg.label || "--")}</span>
+            ${ictZonePill}
             <span class="text-[10px] text-gray-300">${escapeHtml(elg.actionHint || "")}</span>
           </div>
           <span class="text-[9px] px-1.5 py-0.5 rounded border ${state.showVwap3tf ? "border-yellow-400/40 bg-yellow-400/15 text-yellow-200" : "border-white/15 bg-white/5 text-gray-300"}">
@@ -4107,6 +4477,7 @@
             </button>
           </div>
         </div>
+        ${ictRowHtml}
         ${dailyRowHtml}
       `;
       setHtmlIfChanged("spVwap3tfRulerBar", v3Html);
@@ -4370,6 +4741,7 @@
     state.lastVpLineKey = "";
     state.lastVwap3tfLineKey = "";
     state.lastDailyLineKey = "";
+    state.lastOteFvgLineKey = "";
     state.lastAlertLineKey = "";
     state.dailyLevels = { pdh: 0, pdl: 0, dayOpen: 0 };
     state.oiChange15mPct = 0;
@@ -4380,7 +4752,7 @@
 
     const inputEl = document.getElementById("spSymbolInput");
     if (inputEl && document.activeElement !== inputEl) inputEl.value = clean;
-    renderWatchlistBar();
+    ackAlertForPair(clean);
     closeMainWs();
 
     try {
@@ -4776,6 +5148,7 @@
     const btnVwap = document.getElementById("spToggleVwap");
     const btnVwap3tf = document.getElementById("spToggleVwap3tf");
     const btnDailyLevels = document.getElementById("spToggleDailyLevels");
+    const btnOteFvg = document.getElementById("spToggleOteFvg");
     const btnEma = document.getElementById("spToggleEma");
     const btnST = document.getElementById("spToggleST");
     const btnVP = document.getElementById("spToggleVP");
@@ -5129,6 +5502,22 @@
         renderUI(false);
       });
     }
+    if (btnOteFvg) {
+      const syncOteFvgBtn = () => {
+        btnOteFvg.textContent = state.showOteFvg ? "OTE/FVG ✓" : "OTE/FVG ✕";
+        btnOteFvg.className = state.showOteFvg
+          ? "px-2 py-1 rounded-lg text-[10px] font-bold border border-violet-400/60 bg-violet-500/20 text-violet-200"
+          : "px-2 py-1 rounded-lg text-[10px] font-bold border border-white/15 bg-white/5 text-gray-500";
+      };
+      syncOteFvgBtn();
+      btnOteFvg.addEventListener("click", () => {
+        state.showOteFvg = !state.showOteFvg;
+        try { localStorage.setItem("tm_sp_ote_fvg_v1", state.showOteFvg ? "1" : "0"); } catch (_) {}
+        syncOteFvgBtn();
+        state.lastOteFvgLineKey = "";
+        renderUI(false);
+      });
+    }
     const v3RulerHost = document.getElementById("spVwap3tfRulerBar");
     if (v3RulerHost) {
       v3RulerHost.addEventListener("click", (e) => {
@@ -5328,12 +5717,19 @@
     },
     openSymbol(rawSymbol) {
       const clean = normalizePair(rawSymbol);
-      state.activeAlertChips.delete(clean);
+      // [V4.1.5 PRO]: Xác nhận đã xem mã này -> ẩn banner "Bấm xem ngay" của chính mã đó (nhường banner cho mã khác nếu có) nhưng GIỮ chip nháy 🔔 trên TOP BOT PC2!
+      ackAlertForPair(clean);
       if (state.activeTab) {
         // [V4.1.1 PRO P1-3 FIX]: Đã ở trong tab Signal Pro -> tải trực tiếp 1 lần, không click navBtn gây double loadSymbol!
         bindControlsOnce();
         startBackgroundLoops();
-        requestAnimationFrame(() => loadSymbol(clean));
+        if (clean !== state.symbol || !state.loadedSymbol) {
+          requestAnimationFrame(() => loadSymbol(clean));
+        } else {
+          renderLiveSignalPulseBadge();
+          renderWatchlistBar();
+          renderAlertBanner();
+        }
       } else {
         state.pendingOpenSymbol = clean;
         const navBtn = document.querySelector('.nav-tab[data-tab="tab-signal-pro"]');
@@ -5346,8 +5742,13 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
     dismissAlertBanner() {
-      state.latestAlertBanner = null;
-      renderAlertBanner();
+      const b = state.latestAlertBanner;
+      if (b && b.pair) {
+        ackAlertForPair(b.pair, b.side);
+      } else {
+        state.latestAlertBanner = null;
+        renderAlertBanner();
+      }
     },
     unpinSymbol(rawSymbol) {
       const val = normalizePair(rawSymbol);
