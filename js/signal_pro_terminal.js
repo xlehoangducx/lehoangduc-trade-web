@@ -210,6 +210,7 @@
     showVwap3tf: false, // [V4.1.2 PRO]: Mặc định TẮT — chỉ hiện đúng 1 VWAP của khung đang xem (1p/5p/15p), bấm VWAP 3K mới hiện cả 3!
     showDailyLevels: false, // [V4.1.2 PRO]: Mốc Ngày (PDH / PDL / Mở ngày 07:00 VN) — mặc định TẮT cho gọn
     showOteFvg: false, // [V4.1.5 PRO]: Đường ICT OTE (0.62 · 0.705 · 0.79) & tâm CE FVG (M5/M15) — mặc định TẮT cho gọn chart
+    showIctGuide: false, // [V4.1.6 PRO]: Hộp hướng dẫn nhanh cách phối hợp Đồng Hồ + VWAP + ICT (mặc định đóng)
     copyDecimalComma: true, // [V4.1.2 PRO]: Mặc định dấu phẩy VN (0,01759) khớp 100% Binance Tiếng Việt (/vi/futures/)
     showEma: true,
     showSuperTrend: true,
@@ -1528,9 +1529,9 @@
       entryLight
     };
 
-    // [V4.1.5 PRO]: ICT OTE (0.62 · 0.705 · 0.79) + FVG (M5/M15) + Smart Limit (100% nến đã đóng Zero-Repaint)
+    // [V4.1.5/V4.1.6 PRO]: ICT OTE (0.62 · 0.705 · 0.79) + FVG (M5/M15) + Smart Limit (100% nến đã đóng, khớp TP1 4 lớp tài sản)
     const ictSide = (shortScore > longScore || (shortScore === longScore && bearPower > bullPower)) ? "SHORT" : "LONG";
-    const ict = computeIctOteFvg(k5mArr, k15m, price, ictSide, atr15);
+    const ict = computeIctOteFvg(k5mArr, k15m, price, ictSide, atr15, effTp1Pct);
 
     const longPlan = {
       entry: price,
@@ -1686,16 +1687,17 @@
     } catch (_) {}
   }
 
-  // [V4.1.5 PRO]: Tính ICT OTE (0.50 / 0.62 / 0.705 / 0.79) + FVG chưa lấp (M5 ưu tiên, fallback M15) + Smart Limit (CE FVG -> OTE 0.62)
-  // Dùng thuần nến ĐÃ ĐÓNG (slice 0..-1) để chống nhấp nháy repaint từng giây.
-  function computeIctOteFvg(k5m, k15m, price, side, atr15Pct) {
+  // [V4.1.5/V4.1.6 PRO]: Tính ICT OTE (0.50 / 0.62 / 0.705 / 0.79) + FVG chưa lấp (M5 ưu tiên, fallback M15) + Smart Limit (CE FVG -> OTE 0.62)
+  // Dùng thuần nến ĐÃ ĐÓNG (slice 0..-1) để chống nhấp nháy repaint từng giây; hỗ trợ TP1 theo đúng 4 lớp tài sản.
+  function computeIctOteFvg(k5m, k15m, price, side, atr15Pct, tp1Pct) {
     const px = Number(price || 0);
     const s = String(side || "LONG").toUpperCase();
     const atrFrac = Math.max(0.003, Number(atr15Pct || 1.2) / 100);
+    const oppTp1Cap = Math.max(0.005, (Number(tp1Pct || 1.35) / 100) * 0.90);
     const empty = {
       side: s, hasDr: false, fibPos: 0.5, ote50: 0, ote62: 0, ote705: 0, ote79: 0, slSwing: 0, tpSwing: 0,
       fvgEdge: 0, fvgCe: 0, fvgFar: 0, fvgTf: "", hasFvg: false, hasOppFvg: false,
-      smartLimit: 0, smartLabel: "", zoneCode: "NONE", zoneLabel: "", zoneCls: ""
+      smartLimit: 0, smartLabel: "", smartDistPct: 0, isFarLimit: false, zoneCode: "NONE", zoneLabel: "", zoneCls: ""
     };
     if (!(px > 0)) return empty;
 
@@ -1771,7 +1773,7 @@
               alignedList.push({ edge: lo, ce, far: hi, tf: tfLabel, dist: Math.abs(lo - px) });
             } else if (s === "LONG" && lo > px * 1.001) {
               const d = (lo - px) / px;
-              if (d >= 0.001 && d <= 0.0135) hasOpp = true;
+              if (d >= 0.001 && d <= oppTp1Cap) hasOpp = true;
             }
           }
         }
@@ -1787,7 +1789,7 @@
               alignedList.push({ edge: hi, ce, far: lo, tf: tfLabel, dist: Math.abs(hi - px) });
             } else if (s === "SHORT" && hi < px * 0.999) {
               const d = (px - hi) / px;
-              if (d >= 0.001 && d <= 0.0135) hasOpp = true;
+              if (d >= 0.001 && d <= oppTp1Cap) hasOpp = true;
             }
           }
         }
@@ -1840,6 +1842,8 @@
       }
     }
 
+    const smartDistPct = (smartLimit > 0 && px > 0) ? (Math.abs(smartLimit - px) / px * 100) : 0;
+    const isFarLimit = smartDistPct > 1.20;
     return {
       side: s, hasDr, fibPos, ote50, ote62, ote705, ote79, slSwing, tpSwing,
       fvgEdge: bestFvg ? bestFvg.edge : 0,
@@ -1850,6 +1854,8 @@
       hasOppFvg,
       smartLimit,
       smartLabel,
+      smartDistPct,
+      isFarLimit,
       zoneCode,
       zoneLabel,
       zoneCls
@@ -3844,7 +3850,7 @@
         }
         if (ict.hasDr && ict.ote62 > 0) {
           state.oteFvgPriceLines.push(state.candleSeries.createPriceLine({
-            price: ict.ote62, color: "rgba(56,189,248,0.85)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true,
+            price: ict.ote62, color: "rgba(56,189,248,0.85)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false,
             title: "OTE 0.62"
           }));
         }
@@ -3856,7 +3862,7 @@
         }
         if (ict.hasDr && ict.ote79 > 0) {
           state.oteFvgPriceLines.push(state.candleSeries.createPriceLine({
-            price: ict.ote79, color: "rgba(129,140,248,0.80)", lineWidth: 1, lineStyle: 3, axisLabelVisible: true,
+            price: ict.ote79, color: "rgba(129,140,248,0.80)", lineWidth: 1, lineStyle: 3, axisLabelVisible: false,
             title: "OTE 0.79"
           }));
         }
@@ -4427,18 +4433,32 @@
           return pillChip(id, lbl, rawD, fmtCopyPrice(rawD), dPct, a.price >= val, cls, ring);
         };
         const oppBadge = ict.hasOppFvg
-          ? `<span class="text-[9px] px-1.5 py-0.5 rounded border border-amber-400/45 bg-amber-400/15 text-amber-200 font-bold" title="Có vùng FVG ngược chiều nằm ngay trước TP1 — cân nhắc chốt từng phần hoặc đợi hồi sâu hơn">⚠️ FVG Cản TP1</span>`
+          ? `<span class="text-[9px] px-1.5 py-0.5 rounded border border-amber-400/45 bg-amber-400/15 text-amber-200 font-bold" title="Có vùng FVG ngược chiều nằm ngay trước TP1 — không FOMO Market, ưu tiên chờ hồi về Smart Limit / OTE 0.705">⚠️ FVG Cản TP1</span>`
           : "";
+        const farBadge = ict.isFarLimit
+          ? `<span class="text-[9px] px-1.5 py-0.5 rounded border border-sky-400/45 bg-sky-500/15 text-sky-200 font-bold" title="Mốc ICT đang cách giá > 1.2% (sóng đã chạy mạnh). Nếu Đồng Hồ >= 6/8 & 3 khung VWAP thuận, ưu tiên bám VWAP 1p / 5p thay vì chờ OTE tít xa!">📍 Mốc xa (${ict.smartDistPct.toFixed(1)}%) → Bám VWAP 1p/5p</span>`
+          : "";
+        const guideBtnHtml = `<button type="button" class="sp-toggle-ict-guide-btn text-[9px] px-1.5 py-0.5 rounded border cursor-pointer transition font-bold ${state.showIctGuide ? "border-violet-400/70 bg-violet-500/25 text-violet-100" : "border-white/20 bg-white/[0.06] text-gray-300 hover:bg-white/15"}" title="Mở/đóng hướng dẫn nhanh cách phối hợp Đồng Hồ + VWAP + ICT OTE/FVG theo khung 1p/5p/15p">❓ Cách dùng</button>`;
+        const guidePanelHtml = state.showIctGuide ? `
+          <div class="mt-1.5 p-2 rounded-lg border border-violet-400/35 bg-violet-950/35 text-[10px] text-gray-200 leading-relaxed space-y-1">
+            <div class="font-black text-violet-200">📘 QUY TẮC PHỐI HỢP NHANH: ĐỒNG HỒ LỰC + VWAP 3 KHUNG + ICT OTE/FVG</div>
+            <div>• <b>1. Xác nhận hướng (Xương sống):</b> Chỉ đánh khi <b>Đồng Hồ ≥ 6/8 &amp; ≥ 70%</b> + nhãn <b>MUA/SHORT CHUẨN</b> (3 khung VWAP + POC cùng chiều).</div>
+            <div>• <b>2. Mốc ICT nằm GẦN (≤ 1.0%, sát VWAP 1p/5p — kèo hồi VK4/VK6):</b> Bấm Copy <b>Smart Limit (CE FVG / OTE 0.62)</b> hoặc <b>OTE 0.705</b> dán Limit Binance (nhất là khi thấy <b>⚠️ LƯNG CHỪNG</b> hoặc <b>⚠️ FVG Cản TP1</b>).</div>
+            <div>• <b>3. Mốc ICT nằm TÍT XA (&gt; 1.2% — sóng bơm/thác đổ VK1/VK5/VK8):</b> <u>ĐỪNG chờ OTE tít xa</u> dễ tuột tàu → bám <b>VWAP 1p (40–50%)</b> và <b>VWAP 5p (50–60%)</b> khi Đồng Hồ &amp; 3 khung VWAP cùng thuận.</div>
+            <div>• <b>4. Chọn khung nến:</b> <b>15p</b> xem hướng &amp; bật <code>OTE/FVG ✓</code> → <b>5p</b> soi <code>CE FVG 5p</code> đặt Limit → <b>1p</b> bóp cò theo <code>VWAP 1p</code> (nên tắt <code>OTE/FVG ✕</code> ở 1p cho thoáng nến).</div>
+          </div>` : "";
         ictRowHtml = `
           <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
-            <span class="text-[9px] font-black text-violet-300 uppercase" title="Mốc chờ Limit chuẩn thực nghiệm V4.1.5 (Smart Limit = ưu tiên tâm CE 50% FVG, không có lấy OTE 0.62 — giúp giảm gồng lỗ MAE & nâng PF)">🎯 ICT Limit (${ict.side === "SHORT" ? "BÁN" : "MUA"}):</span>
+            <span class="text-[9px] font-black text-violet-300 uppercase" title="Mốc chờ Limit chuẩn thực nghiệm V4.1.6 (Smart Limit = ưu tiên tâm CE 50% FVG 5p/15p, không có lấy OTE 0.62)">🎯 ICT Limit (${ict.side === "SHORT" ? "BÁN" : "MUA"}):</span>
             ${ict.smartLimit > 0 ? mkIctChip("ICT_SMART", ict.smartLabel || "Smart Limit", ict.smartLimit, "border-violet-400/70 text-violet-200", true) : ""}
             ${ict.hasFvg && ict.fvgCe > 0 && Math.abs(ict.fvgCe - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_FVG", `CE FVG ${ict.fvgTf}`, ict.fvgCe, "border-purple-400/45 text-purple-200", false) : ""}
             ${ict.hasDr && ict.ote62 > 0 && Math.abs(ict.ote62 - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_OTE62", "OTE 0.62", ict.ote62, "border-sky-400/45 text-sky-200", false) : ""}
             ${ict.hasDr && ict.ote705 > 0 ? mkIctChip("ICT_OTE705", "OTE 0.705", ict.ote705, "border-teal-400/50 text-teal-200", false) : ""}
             ${state.showOteFvg && ict.hasDr && ict.ote79 > 0 ? mkIctChip("ICT_OTE79", "OTE 0.79", ict.ote79, "border-indigo-400/45 text-indigo-200", false) : ""}
             ${oppBadge}
-          </div>`;
+            ${farBadge}
+            ${guideBtnHtml}
+          </div>${guidePanelHtml}`;
       }
       const ictZonePill = (ict && ict.zoneLabel)
         ? `<span class="px-1.5 py-0.5 rounded-md border font-black text-[10px] ${ict.zoneCls}" title="Vị trí giá hiện tại trong vùng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ict.zoneLabel)}</span>`
@@ -5521,6 +5541,12 @@
     const v3RulerHost = document.getElementById("spVwap3tfRulerBar");
     if (v3RulerHost) {
       v3RulerHost.addEventListener("click", (e) => {
+        const ictGuideBtn = e.target && e.target.closest ? e.target.closest(".sp-toggle-ict-guide-btn") : null;
+        if (ictGuideBtn) {
+          state.showIctGuide = !state.showIctGuide;
+          renderUI(false);
+          return;
+        }
         const commaBtn = e.target && e.target.closest ? e.target.closest(".sp-toggle-comma-btn") : null;
         if (commaBtn) {
           state.copyDecimalComma = !state.copyDecimalComma;
