@@ -11,7 +11,9 @@
   "use strict";
 
   const FAPI_BASE = "https://fapi.binance.com";
-  const WS_BASE = "wss://fstream.binance.com/stream?streams=";
+  // [V4.1.4 PRO / BOM #225 P1-4 FIX]: Tách 2 luồng WS chuẩn Binance Futures 2026 (/market/stream cho aggTrade/kline/markPrice & /public/stream cho bookTicker/depth20)!
+  const WS_MARKET_BASE = "wss://fstream.binance.com/market/stream?streams=";
+  const WS_PUBLIC_BASE = "wss://fstream.binance.com/public/stream?streams=";
   const DERIBIT_BASE = "https://www.deribit.com/api/v2/public";
   const VN_TZ_OFFSET_SEC = 7 * 3600; // Giờ Việt Nam (UTC+7) khớp 100% app Binance VN
 
@@ -169,8 +171,8 @@
       label: "ETF ĐÒN BẨY 2x–3x (Biến Động Siêu Mạnh)",
       shortBadge: "ETF 2x–3x",
       badgeClass: "bg-orange-500/15 text-orange-300 border-orange-500/35",
-      note: "Chuẩn quỹ ETF 2x–3x: SL 1.8%–3.5% (1.3×ATR), TP1 2.30% (hold_0), Hòa vốn +1.80%, trần cứng 2x!",
-      slMin: 1.80, slMax: 3.50, slPct: 2.75, slAtrMult: 1.30, scalpPct: 0.90, bePct: 1.80, tp1Min: 2.30, tp1Max: 4.50, tp1Pct: 2.30, tpAtrMult: 1.30, autoMaxLev: 2, maxChasePct: 0.55, maxSpreadPct: 0.10,
+      note: "Chuẩn quỹ ETF 2x–3x: SL 1.8%–3.5% (1.3×ATR), TP1 2.00% (Soft 50%), Hòa vốn +2.00%, trần cứng 2x!",
+      slMin: 1.80, slMax: 3.50, slPct: 2.75, slAtrMult: 1.30, scalpPct: 0.90, bePct: 2.00, tp1Min: 2.00, tp1Max: 4.50, tp1Pct: 2.00, tpAtrMult: 1.30, autoMaxLev: 2, maxChasePct: 0.55, maxSpreadPct: 0.10,
       LONG: { minAtrPct: 1.85, sweetAtrPct: 1.95, minRvol: 1.20, sweetRvol: 2.28, minAdx: 17, rsiMin: 40, rsiMax: 64, z15Min: -0.60, z15Max: 1.80, maxUpperWick: 30, minTakerPct: 57, hint: "Nến xanh thân sạch (râu trên ≤ 30%) + tiền vào mạnh." },
       SHORT: { minAtrPct: 2.10, sweetAtrPct: 2.30, minRvol: 1.10, sweetRvol: 1.45, minAdx: 18, rsiMin: 35, rsiMax: 58, z15Min: -1.80, z15Max: 0.30, maxLowerWick: 35, minTakerPct: 57, hint: "Nến đỏ thân sạch (râu dưới ≤ 35%), tránh bán khi có đỡ đáy." }
     }
@@ -292,6 +294,7 @@
     splittersBound: false,
 
     mainWs: null,
+    publicWs: null,
     btcWs: null,
     pollTimer: null,
     uiTimer: null,
@@ -2400,6 +2403,10 @@
       try { state.mainWs.onclose = null; state.mainWs.onerror = null; state.mainWs.close(); } catch (_) {}
       state.mainWs = null;
     }
+    if (state.publicWs) {
+      try { state.publicWs.onclose = null; state.publicWs.onerror = null; state.publicWs.close(); } catch (_) {}
+      state.publicWs = null;
+    }
   }
 
   // [V4.1.3 PRO — 60FPS ZERO-LAG FAST-PATH]: Gom luồng @aggTrade/@bookTicker/@kline vào 1 khung hình requestAnimationFrame (~16ms),
@@ -2477,149 +2484,180 @@
   function connectMainWs(symbol, mySeq) {
     closeMainWs();
     const lower = normalizePair(symbol).toLowerCase();
-    const streams = [
+    const marketStreams = [
       `${lower}@aggTrade`,
-      `${lower}@bookTicker`,
       `${lower}@kline_1m`,
       `${lower}@kline_5m`,
       `${lower}@kline_15m`,
-      `${lower}@depth20@100ms`,
       `${lower}@markPrice@1s`
     ].join("/");
+    const publicStreams = [
+      `${lower}@bookTicker`,
+      `${lower}@depth20@100ms`
+    ].join("/");
+
+    const handleWsMessage = (ev, wsRef) => {
+      if (mySeq !== state.loadSeq || normalizePair(symbol) !== state.symbol) {
+        try { wsRef.close(); } catch (_) {}
+        return;
+      }
+      try {
+        if (state.streamStatus !== "🟢 Trực tiếp Binance 60fps") {
+          state.streamStatus = "🟢 Trực tiếp Binance 60fps";
+        }
+        const msg = JSON.parse(ev.data);
+        const stream = msg.stream || "";
+        const d = msg.data;
+        if (!d) return;
+
+        if (stream.endsWith("@aggTrade")) {
+          const nowMs = Date.now();
+          state.lastKlineMsgTs = nowMs;
+          state.lastAggTradeTs = nowMs;
+          const price = Number(d.p);
+          const qty = Number(d.q);
+          const quoteQty = price * qty;
+          const t = Number(d.T || nowMs);
+          const isBuyerMaker = Boolean(d.m);
+          state.trades60s.push({ t, qty, quoteQty, isBuyerMaker, price });
+          if (state.trades60s.length > 2500) state.trades60s.splice(0, state.trades60s.length - 2000);
+          const vnSec = toVnSec(t);
+          const minBucket = Math.floor(vnSec / 60) * 60;
+          state.cvdSeries1mSymbol = state.symbol;
+          state.cvdSeries1m.set(minBucket, (state.cvdSeries1m.get(minBucket) || 0) + (isBuyerMaker ? -quoteQty : quoteQty));
+          if (state.cvdSeries1m.size > 240) {
+            const oldestKey = state.cvdSeries1m.keys().next().value;
+            if (oldestKey !== undefined) state.cvdSeries1m.delete(oldestKey);
+          }
+          // [V4.1.1 PRO P0-2 + V4.1.3 FAST-PATH]: Cập nhật nến 1m/5m/15m & đẩy rAF 60fps tách riêng DOM giá!
+          const updateTfLive = (arr, tfKey, tfSec) => {
+            if (!arr.length) return;
+            const bTime = Math.floor(vnSec / tfSec) * tfSec;
+            const cur = arr[arr.length - 1];
+            if (bTime < cur.time) return;
+            if (bTime > cur.time) {
+              arr.push({ time: bTime, open: price, high: price, low: price, close: price, volume: qty, quoteVol: quoteQty, takerBuyQuote: isBuyerMaker ? 0 : quoteQty });
+              if (arr.length > 180) arr.shift();
+            } else {
+              cur.close = price;
+              if (price > cur.high) cur.high = price;
+              if (price < cur.low) cur.low = price;
+            }
+            if (state.timeframe === tfKey) pushLiveCandleToChart(tfKey, arr[arr.length - 1], price);
+          };
+          state.markPrice = price;
+          updateTfLive(state.klines1m, "1m", 60);
+          updateTfLive(state.klines5m, "5m", 300);
+          updateTfLive(state.klines15m, "15m", 900);
+          // Đảm bảo giá header luôn cập nhật tức thì kể cả khi klines đang nạp hoặc bTime nhỏ hơn cur.time
+          pushLiveCandleToChart(state.timeframe, null, price);
+        } else if (stream.endsWith("@bookTicker")) {
+          const bidPx = Number(d.b || 0);
+          const askPx = Number(d.a || 0);
+          if (bidPx > 0 && askPx > 0) {
+            state.orderbook.bestBid = bidPx;
+            state.orderbook.bestAsk = askPx;
+            // Với coin ít giao dịch (>600ms chưa có @aggTrade), giữ nhịp giá tươi theo mid Best Bid/Ask
+            if ((Date.now() - (state.lastAggTradeTs || 0)) > 600) {
+              const midPx = (bidPx + askPx) * 0.5;
+              state.markPrice = midPx;
+              pushLiveCandleToChart(state.timeframe, null, midPx);
+            }
+          }
+        } else if (stream.includes("@kline_")) {
+          state.lastKlineMsgTs = Date.now();
+          const k = d.k;
+          if (!k) return;
+          const candle = {
+            time: toVnSec(k.t),
+            open: Number(k.o),
+            high: Number(k.h),
+            low: Number(k.l),
+            close: Number(k.c),
+            volume: Number(k.v),
+            quoteVol: Number(k.q),
+            takerBuyQuote: Number(k.Q)
+          };
+          const tfKey = stream.endsWith("@kline_1m") ? "1m" : (stream.endsWith("@kline_5m") ? "5m" : "15m");
+          const targetArr = tfKey === "1m" ? state.klines1m : (tfKey === "5m" ? state.klines5m : state.klines15m);
+          upsertSortedCandle(targetArr, candle, 180);
+          const newest = targetArr.length ? targetArr[targetArr.length - 1] : candle;
+          // [V4.1.3 PRO AUDIT FIX]: Không để gói @kline_* trễ 100-250ms giật lùi giá mới hơn vừa nhận từ @aggTrade!
+          const aggFresh = (Date.now() - (state.lastAggTradeTs || 0)) < 1200 && state._lastFastPrice > 0;
+          if (aggFresh && candle.time >= newest.time) {
+            newest.close = state._lastFastPrice;
+            if (state._lastFastPrice > newest.high) newest.high = state._lastFastPrice;
+            if (state._lastFastPrice < newest.low) newest.low = state._lastFastPrice;
+          }
+          if (tfKey === "1m" && !aggFresh) state.markPrice = newest.close;
+          if (candle.time >= newest.time) pushLiveCandleToChart(tfKey, newest, aggFresh ? state._lastFastPrice : newest.close);
+        } else if (stream.includes("@depth20")) {
+          const bids = (d.b || []).map(x => [Number(x[0]), Number(x[1])]);
+          const asks = (d.a || []).map(x => [Number(x[0]), Number(x[1])]);
+          if (bids.length && asks.length) {
+            const newTopBid = bids.reduce((m, x) => (x[0] * x[1] > m.usd ? { price: x[0], usd: x[0] * x[1] } : m), { price: 0, usd: 0 });
+            const newTopAsk = asks.reduce((m, x) => (x[0] * x[1] > m.usd ? { price: x[0], usd: x[0] * x[1] } : m), { price: 0, usd: 0 });
+            const prevBid = state.orderbook.prevTopBidWall;
+            const prevAsk = state.orderbook.prevTopAskWall;
+            if (prevBid && prevBid.usd > 150000 && newTopBid.usd < prevBid.usd * 0.40) {
+              state.orderbook.wallEvent = `Tường Mua lớn (${fmtCompactUsd(prevBid.usd)} tại ${fmtPrice(prevBid.price)}) vừa bị rút!`;
+              state.orderbook.wallEventTs = Date.now();
+            } else if (prevAsk && prevAsk.usd > 150000 && newTopAsk.usd < prevAsk.usd * 0.40) {
+              state.orderbook.wallEvent = `Tường Bán lớn (${fmtCompactUsd(prevAsk.usd)} tại ${fmtPrice(prevAsk.price)}) vừa bị rút!`;
+              state.orderbook.wallEventTs = Date.now();
+            }
+            state.orderbook.prevTopBidWall = newTopBid;
+            state.orderbook.prevTopAskWall = newTopAsk;
+            state.orderbook.bids = bids;
+            state.orderbook.asks = asks;
+            state.orderbook.bestBid = bids[0][0];
+            state.orderbook.bestAsk = asks[0][0];
+          }
+        } else if (stream.includes("@markPrice")) {
+          if (d.r !== undefined) state.fundingRate = Number(d.r);
+          if (d.T !== undefined) state.nextFundingTime = Number(d.T);
+        }
+      } catch (_) {}
+    };
+
+    const openPublicWs = () => {
+      if (state.publicWs) {
+        try { state.publicWs.onclose = null; state.publicWs.onerror = null; state.publicWs.close(); } catch (_) {}
+        state.publicWs = null;
+      }
+      try {
+        const pws = new WebSocket(WS_PUBLIC_BASE + publicStreams);
+        state.publicWs = pws;
+        pws.onopen = () => {
+          if (mySeq !== state.loadSeq) { try { pws.close(); } catch (_) {} }
+        };
+        pws.onmessage = (ev) => handleWsMessage(ev, pws);
+        pws.onclose = () => {
+          if (state.publicWs !== pws) return;
+          state.publicWs = null;
+          if (state.activeTab && !state.unsupportedSymbol && mySeq === state.loadSeq && state.symbol === normalizePair(symbol)) {
+            setTimeout(() => {
+              if (state.activeTab && mySeq === state.loadSeq && state.symbol === normalizePair(symbol)) openPublicWs();
+            }, 2200);
+          }
+        };
+      } catch (_) {}
+    };
+
     try {
-      const ws = new WebSocket(WS_BASE + streams);
+      const ws = new WebSocket(WS_MARKET_BASE + marketStreams);
       state.mainWs = ws;
       ws.onopen = () => {
         if (mySeq !== state.loadSeq) { try { ws.close(); } catch (_) {} return; }
         state.streamStatus = "🟢 Trực tiếp Binance 60fps";
       };
-      ws.onmessage = (ev) => {
-        if (mySeq !== state.loadSeq || normalizePair(symbol) !== state.symbol) {
-          try { ws.close(); } catch (_) {}
-          return;
-        }
-        try {
-          if (state.streamStatus !== "🟢 Trực tiếp Binance 60fps") {
-            state.streamStatus = "🟢 Trực tiếp Binance 60fps";
-          }
-          const msg = JSON.parse(ev.data);
-          const stream = msg.stream || "";
-          const d = msg.data;
-          if (!d) return;
-
-          if (stream.endsWith("@aggTrade")) {
-            const nowMs = Date.now();
-            state.lastKlineMsgTs = nowMs;
-            state.lastAggTradeTs = nowMs;
-            const price = Number(d.p);
-            const qty = Number(d.q);
-            const quoteQty = price * qty;
-            const t = Number(d.T || nowMs);
-            const isBuyerMaker = Boolean(d.m);
-            state.trades60s.push({ t, qty, quoteQty, isBuyerMaker, price });
-            if (state.trades60s.length > 2500) state.trades60s.splice(0, state.trades60s.length - 2000);
-            const vnSec = toVnSec(t);
-            const minBucket = Math.floor(vnSec / 60) * 60;
-            state.cvdSeries1mSymbol = state.symbol;
-            state.cvdSeries1m.set(minBucket, (state.cvdSeries1m.get(minBucket) || 0) + (isBuyerMaker ? -quoteQty : quoteQty));
-            if (state.cvdSeries1m.size > 240) {
-              const oldestKey = state.cvdSeries1m.keys().next().value;
-              if (oldestKey !== undefined) state.cvdSeries1m.delete(oldestKey);
-            }
-            // [V4.1.1 PRO P0-2 + V4.1.3 FAST-PATH]: Cập nhật nến 1m/5m/15m & đẩy rAF 60fps tách riêng DOM giá!
-            const updateTfLive = (arr, tfKey, tfSec) => {
-              if (!arr.length) return;
-              const bTime = Math.floor(vnSec / tfSec) * tfSec;
-              const cur = arr[arr.length - 1];
-              if (bTime < cur.time) return;
-              if (bTime > cur.time) {
-                arr.push({ time: bTime, open: price, high: price, low: price, close: price, volume: qty, quoteVol: quoteQty, takerBuyQuote: isBuyerMaker ? 0 : quoteQty });
-                if (arr.length > 180) arr.shift();
-              } else {
-                cur.close = price;
-                if (price > cur.high) cur.high = price;
-                if (price < cur.low) cur.low = price;
-              }
-              if (state.timeframe === tfKey) pushLiveCandleToChart(tfKey, arr[arr.length - 1], price);
-            };
-            state.markPrice = price;
-            updateTfLive(state.klines1m, "1m", 60);
-            updateTfLive(state.klines5m, "5m", 300);
-            updateTfLive(state.klines15m, "15m", 900);
-            // Đảm bảo giá header luôn cập nhật tức thì kể cả khi klines đang nạp hoặc bTime nhỏ hơn cur.time
-            pushLiveCandleToChart(state.timeframe, null, price);
-          } else if (stream.endsWith("@bookTicker")) {
-            const bidPx = Number(d.b || 0);
-            const askPx = Number(d.a || 0);
-            if (bidPx > 0 && askPx > 0) {
-              state.orderbook.bestBid = bidPx;
-              state.orderbook.bestAsk = askPx;
-              // Với coin ít giao dịch (>600ms chưa có @aggTrade), giữ nhịp giá tươi theo mid Best Bid/Ask
-              if ((Date.now() - (state.lastAggTradeTs || 0)) > 600) {
-                const midPx = (bidPx + askPx) * 0.5;
-                state.markPrice = midPx;
-                pushLiveCandleToChart(state.timeframe, null, midPx);
-              }
-            }
-          } else if (stream.includes("@kline_")) {
-            state.lastKlineMsgTs = Date.now();
-            const k = d.k;
-            if (!k) return;
-            const candle = {
-              time: toVnSec(k.t),
-              open: Number(k.o),
-              high: Number(k.h),
-              low: Number(k.l),
-              close: Number(k.c),
-              volume: Number(k.v),
-              quoteVol: Number(k.q),
-              takerBuyQuote: Number(k.Q)
-            };
-            const tfKey = stream.endsWith("@kline_1m") ? "1m" : (stream.endsWith("@kline_5m") ? "5m" : "15m");
-            const targetArr = tfKey === "1m" ? state.klines1m : (tfKey === "5m" ? state.klines5m : state.klines15m);
-            upsertSortedCandle(targetArr, candle, 180);
-            const newest = targetArr.length ? targetArr[targetArr.length - 1] : candle;
-            // [V4.1.3 PRO AUDIT FIX]: Không để gói @kline_* trễ 100-250ms giật lùi giá mới hơn vừa nhận từ @aggTrade!
-            const aggFresh = (Date.now() - (state.lastAggTradeTs || 0)) < 1200 && state._lastFastPrice > 0;
-            if (aggFresh && candle.time >= newest.time) {
-              newest.close = state._lastFastPrice;
-              if (state._lastFastPrice > newest.high) newest.high = state._lastFastPrice;
-              if (state._lastFastPrice < newest.low) newest.low = state._lastFastPrice;
-            }
-            if (tfKey === "1m" && !aggFresh) state.markPrice = newest.close;
-            if (candle.time >= newest.time) pushLiveCandleToChart(tfKey, newest, aggFresh ? state._lastFastPrice : newest.close);
-          } else if (stream.includes("@depth20")) {
-            const bids = (d.b || []).map(x => [Number(x[0]), Number(x[1])]);
-            const asks = (d.a || []).map(x => [Number(x[0]), Number(x[1])]);
-            if (bids.length && asks.length) {
-              const newTopBid = bids.reduce((m, x) => (x[0] * x[1] > m.usd ? { price: x[0], usd: x[0] * x[1] } : m), { price: 0, usd: 0 });
-              const newTopAsk = asks.reduce((m, x) => (x[0] * x[1] > m.usd ? { price: x[0], usd: x[0] * x[1] } : m), { price: 0, usd: 0 });
-              const prevBid = state.orderbook.prevTopBidWall;
-              const prevAsk = state.orderbook.prevTopAskWall;
-              if (prevBid && prevBid.usd > 150000 && newTopBid.usd < prevBid.usd * 0.40) {
-                state.orderbook.wallEvent = `Tường Mua lớn (${fmtCompactUsd(prevBid.usd)} tại ${fmtPrice(prevBid.price)}) vừa bị rút!`;
-                state.orderbook.wallEventTs = Date.now();
-              } else if (prevAsk && prevAsk.usd > 150000 && newTopAsk.usd < prevAsk.usd * 0.40) {
-                state.orderbook.wallEvent = `Tường Bán lớn (${fmtCompactUsd(prevAsk.usd)} tại ${fmtPrice(prevAsk.price)}) vừa bị rút!`;
-                state.orderbook.wallEventTs = Date.now();
-              }
-              state.orderbook.prevTopBidWall = newTopBid;
-              state.orderbook.prevTopAskWall = newTopAsk;
-              state.orderbook.bids = bids;
-              state.orderbook.asks = asks;
-              state.orderbook.bestBid = bids[0][0];
-              state.orderbook.bestAsk = asks[0][0];
-            }
-          } else if (stream.includes("@markPrice")) {
-            if (d.r !== undefined) state.fundingRate = Number(d.r);
-            if (d.T !== undefined) state.nextFundingTime = Number(d.T);
-          }
-        } catch (_) {}
-      };
+      ws.onmessage = (ev) => handleWsMessage(ev, ws);
       ws.onerror = () => {
         if (mySeq === state.loadSeq) state.streamStatus = "🟡 Đang tự nối lại luồng trực tiếp...";
       };
       ws.onclose = () => {
+        if (state.mainWs !== ws) return;
+        state.mainWs = null;
         if (state.activeTab && !state.unsupportedSymbol && mySeq === state.loadSeq) {
           state.streamStatus = "🟡 Đang tự nối lại luồng trực tiếp...";
           setTimeout(() => {
@@ -2628,6 +2666,7 @@
         }
       };
     } catch (_) {}
+    openPublicWs();
   }
 
   function ensureBtcLeaderStream(forceReconnect = false) {
@@ -2648,7 +2687,7 @@
       updateBtcStats();
     }).catch(() => {});
     try {
-      const ws = new WebSocket(`${WS_BASE}btcusdt@kline_1m/btcusdt@kline_5m/btcusdt@kline_15m`);
+      const ws = new WebSocket(`${WS_MARKET_BASE}btcusdt@kline_1m/btcusdt@kline_5m/btcusdt@kline_15m`);
       state.btcWs = ws;
       ws.onmessage = (ev) => {
         try {
@@ -2909,8 +2948,8 @@
         fetchOrderbookSnapshot(sym, mySeq)
       ]);
       if (mySeq !== state.loadSeq) return;
-      // Nếu WS đã chết hoặc quá lâu không có tin -> mở kết nối mới ngay
-      if (!state.mainWs || state.mainWs.readyState !== 1 || staleMs > 12000) {
+      // Nếu WS (/market hoặc /public) đã chết hoặc quá lâu không có tin -> mở kết nối mới ngay
+      if (!state.mainWs || state.mainWs.readyState !== 1 || !state.publicWs || state.publicWs.readyState !== 1 || staleMs > 12000) {
         connectMainWs(sym, mySeq);
       }
       // [V2.5 FIX]: Giữ nguyên đúng vùng biểu đồ người dùng đang kéo xem (preserveViewport=true), KHÔNG giật ngược!
