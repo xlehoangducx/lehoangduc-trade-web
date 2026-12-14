@@ -1489,13 +1489,24 @@
         };
       }
     } else if (vwap3Pat === "-++" && abovePoc) {
-      entryLight = {
-        code: "WAIT_LONG_1M",
-        label: "🟡 CHỜ 1P VƯỢT VWAP 1p (-++ · >POC)",
-        shortReason: `Cần tăng +${Math.abs(distVwap1mPct).toFixed(2)}% vượt ${fmtPrice(vwap1mVal)}`,
-        actionHint: `5p & 15p đã thuận Mua + Trên POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng vượt lên hãy vào (15p không vượt → HỦY).`,
-        cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
-      };
+      if (h1Trend === "BEAR" || h4Trend === "BEAR") {
+        const tfHit = (h1Trend === "BEAR" && h4Trend === "BEAR") ? "1H & 4H" : (h1Trend === "BEAR" ? "1H" : "4H");
+        entryLight = {
+          code: "BLOCK",
+          label: `⛔ KHÓA MUA — NGƯỢC XU HƯỚNG ${tfHit} GIẢM`,
+          shortReason: `Ngược sóng lớn ${tfHit} GIẢM`,
+          actionHint: `🚫 CẤM ĐẶT LIMIT MUA NGƯỢC SÓNG LỚN! Khung ${tfHit} đang GIẢM — đứng ngoài chờ ${tfHit} đảo chiều!`,
+          cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
+        };
+      } else {
+        entryLight = {
+          code: "WAIT_LONG_1M",
+          label: "🟡 CHỜ 1P VƯỢT VWAP 1p (-++ · >POC)",
+          shortReason: `Cần tăng +${Math.abs(distVwap1mPct).toFixed(2)}% vượt ${fmtPrice(vwap1mVal)}`,
+          actionHint: `5p & 15p đã thuận Mua + Trên POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng vượt lên hãy vào (15p không vượt → HỦY).`,
+          cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
+        };
+      }
     } else if (vwap3Pat === "---" && belowPoc) {
       if (vetoCompassShort || vetoCvdShort || btcPumpDanger || hasBlockingTrapForSide(redTraps, "SHORT")) {
         const blkTrap = redTraps.find(t => t && t.severity === "danger" && (!t.side || t.side === "BOTH" || t.side === "SHORT"));
@@ -1550,13 +1561,24 @@
         };
       }
     } else if (vwap3Pat === "+--" && belowPoc) {
-      entryLight = {
-        code: "WAIT_SHORT_1M",
-        label: "🟡 CHỜ 1P THỦNG VWAP 1p (+-- · <POC)",
-        shortReason: `Cần giảm -${Math.abs(distVwap1mPct).toFixed(2)}% thủng ${fmtPrice(vwap1mVal)}`,
-        actionHint: `5p & 15p đã thuận Bán + Dưới POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng thủng xuống hãy vào (15p không thủng → HỦY).`,
-        cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
-      };
+      if (h1Trend === "BULL" || h4Trend === "BULL") {
+        const tfHit = (h1Trend === "BULL" && h4Trend === "BULL") ? "1H & 4H" : (h1Trend === "BULL" ? "1H" : "4H");
+        entryLight = {
+          code: "BLOCK",
+          label: `⛔ KHÓA SHORT — NGƯỢC XU HƯỚNG ${tfHit} TĂNG`,
+          shortReason: `Ngược sóng lớn ${tfHit} TĂNG`,
+          actionHint: `🚫 CẤM ĐẶT LIMIT SHORT NGƯỢC SÓNG LỚN! Khung ${tfHit} đang TĂNG — đứng ngoài chờ ${tfHit} đảo chiều!`,
+          cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
+        };
+      } else {
+        entryLight = {
+          code: "WAIT_SHORT_1M",
+          label: "🟡 CHỜ 1P THỦNG VWAP 1p (+-- · <POC)",
+          shortReason: `Cần giảm -${Math.abs(distVwap1mPct).toFixed(2)}% thủng ${fmtPrice(vwap1mVal)}`,
+          actionHint: `5p & 15p đã thuận Bán + Dưới POC! Copy mốc VWAP 1p (${fmtPrice(vwap1mVal)}) chờ 1p đóng thủng xuống hãy vào (15p không thủng → HỦY).`,
+          cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
+        };
+      }
     } else if ((belowAll3Vwap && longScore >= shortScore) || (aboveAll3Vwap && shortScore > longScore)) {
       const reasonTag = belowAll3Vwap ? "Ngược 3 VWAP [---]" : "Ngược 3 VWAP [+++]";
       entryLight = {
@@ -1568,21 +1590,37 @@
       };
     } else if (((vwap3Pat === "+++" || vwap3Pat === "-++") && !abovePoc) || ((vwap3Pat === "---" || vwap3Pat === "+--") && !belowPoc)) {
       const isLongSidePoc = (vwap3Pat === "+++" || vwap3Pat === "-++");
-      const isAll3Aligned = (vwap3Pat === "+++" || vwap3Pat === "---");
-      const sidePocTxt = isLongSidePoc ? (atPoc ? "Sát POC" : "<POC") : (atPoc ? "Sát POC" : ">POC");
-      const reasonTag = `Trái POC 24h [${vwap3Pat} · ${sidePocTxt}]`;
-      const actionTxt = isAll3Aligned
-        ? `3 khung VWAP đang thuận nhưng giá chưa qua POC 24h (${fmtPrice(pocPrice)}) — chờ phá rõ POC để tăng tỷ lệ thắng!`
-        : (isLongSidePoc
-            ? `5p & 15p đã thuận TĂNG nhưng 1p vẫn đỏ và chưa vượt POC 24h (${fmtPrice(pocPrice)}) — chờ 1p vượt VWAP 1p + POC!`
-            : `5p & 15p đã thuận GIẢM nhưng 1p vẫn xanh và chưa thủng POC 24h (${fmtPrice(pocPrice)}) — chờ 1p thủng VWAP 1p + POC!`);
-      entryLight = {
-        code: "WARN_POC",
-        label: `⚠️ CHỜ VƯỢT POC 24h (${reasonTag})`,
-        shortReason: reasonTag,
-        actionHint: actionTxt,
-        cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
-      };
+      const counterHtfPoc = isLongSidePoc
+        ? (h1Trend === "BEAR" || h4Trend === "BEAR")
+        : (h1Trend === "BULL" || h4Trend === "BULL");
+      if (counterHtfPoc) {
+        const tfHit = isLongSidePoc
+          ? ((h1Trend === "BEAR" && h4Trend === "BEAR") ? "1H & 4H" : (h1Trend === "BEAR" ? "1H" : "4H"))
+          : ((h1Trend === "BULL" && h4Trend === "BULL") ? "1H & 4H" : (h1Trend === "BULL" ? "1H" : "4H"));
+        entryLight = {
+          code: "BLOCK",
+          label: isLongSidePoc ? `⛔ KHÓA MUA — NGƯỢC XU HƯỚNG ${tfHit} GIẢM` : `⛔ KHÓA SHORT — NGƯỢC XU HƯỚNG ${tfHit} TĂNG`,
+          shortReason: `Ngược sóng lớn ${tfHit} (${isLongSidePoc ? "GIẢM" : "TĂNG"})`,
+          actionHint: `🚫 ĐANG KHÓA ĐỒNG BỘ (Chip + HUD + Đồng Hồ + Nút)! Khung ${tfHit} đang ${isLongSidePoc ? "GIẢM" : "TĂNG"} — đứng ngoài bảo toàn vốn!`,
+          cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
+        };
+      } else {
+        const isAll3Aligned = (vwap3Pat === "+++" || vwap3Pat === "---");
+        const sidePocTxt = isLongSidePoc ? (atPoc ? "Sát POC" : "<POC") : (atPoc ? "Sát POC" : ">POC");
+        const reasonTag = `Trái POC 24h [${vwap3Pat} · ${sidePocTxt}]`;
+        const actionTxt = isAll3Aligned
+          ? `3 khung VWAP đang thuận nhưng giá chưa qua POC 24h (${fmtPrice(pocPrice)}) — chờ phá rõ POC để tăng tỷ lệ thắng!`
+          : (isLongSidePoc
+              ? `5p & 15p đã thuận TĂNG nhưng 1p vẫn đỏ và chưa vượt POC 24h (${fmtPrice(pocPrice)}) — chờ 1p vượt VWAP 1p + POC!`
+              : `5p & 15p đã thuận GIẢM nhưng 1p vẫn xanh và chưa thủng POC 24h (${fmtPrice(pocPrice)}) — chờ 1p thủng VWAP 1p + POC!`);
+        entryLight = {
+          code: "WARN_POC",
+          label: `⚠️ CHỜ VƯỢT POC 24h (${reasonTag})`,
+          shortReason: reasonTag,
+          actionHint: actionTxt,
+          cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
+        };
+      }
     } else {
       const reasonTag = `Lệch khung / Chop [${vwap3Pat}]`;
       entryLight = {
@@ -2014,7 +2052,7 @@
       pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN MỞ KHÓA OOS + TAM TẦNG V4.1] (${sideTxt} · ≥${state.minScoreThreshold}/8 & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
       pill.className = "text-[10.5px] font-black text-amber-300";
     } else {
-      pill.textContent = `V4.1.13 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · ≥${state.minScoreThreshold}/8 Trụ & ≥${state.minPowerThreshold}%)`;
+      pill.textContent = `V4.1.16 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · ≥${state.minScoreThreshold}/8 Trụ & ≥${state.minPowerThreshold}%)`;
       pill.className = "text-[10.5px] font-bold text-gray-400";
     }
   }
