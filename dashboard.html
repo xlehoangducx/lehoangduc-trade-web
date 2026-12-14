@@ -1932,8 +1932,8 @@
               <span class="text-[10px] font-black text-purple-300 uppercase">⚙️ NGƯỠNG CANH:</span>
               <select id="spMinScoreSelect" class="bg-black/70 border border-purple-400/40 rounded-lg px-2 py-1 text-[11px] font-black text-white mono-font focus:outline-none">
                 <option value="5">≥ 5/8 Trụ</option>
-                <option value="6" selected>≥ 6/8 Trụ</option>
-                <option value="7">≥ 7/8 Trụ</option>
+                <option value="6" selected>6–7/8 Trụ (Auto bỏ 8/8)</option>
+                <option value="7">7/8 Trụ (Auto bỏ 8/8)</option>
                 <option value="8">8/8 Tuyệt đối</option>
               </select>
               <select id="spMinPowerSelect" class="bg-black/70 border border-purple-400/40 rounded-lg px-2 py-1 text-[11px] font-black text-white mono-font focus:outline-none">
@@ -1952,7 +1952,7 @@
                 <input id="spAutoWatchToggle" type="checkbox" checked class="accent-purple-400 w-3.5 h-3.5">
                 <span>⚡ Canh &amp; Báo Chuông</span>
               </label>
-              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-400/45 bg-amber-500/15 text-amber-200 font-bold cursor-pointer" title="Phe nào chạm đủ Mốc & % đã chọn trước (đạt chuẩn Mở Khóa OOS: 3 VWAP + POC + 1H thuận + 4H sạch + 0 Bẫy Đỏ) sẽ tự bắn lệnh sang PC2 + cài Full Tam Tầng V4.1!">
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-400/45 bg-amber-500/15 text-amber-200 font-bold cursor-pointer" title="V4.1.18 PRO: Auto chỉ đánh 6/8 & 7/8 (tự bỏ 8/8 kéo căng cuối sóng), đạt chuẩn Mở Khóa OOS + La bàn 2h + 0 Bẫy Đỏ sẽ tự bắn lệnh sang PC2 + cài Full Tam Tầng V4.1!">
                 <input id="spAutoEnterToggle" type="checkbox" class="accent-amber-400 w-3.5 h-3.5">
                 <span>🤖 Tự Vào Lệnh PC2</span>
               </label>
@@ -2419,8 +2419,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_17"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261214_pro_vi_v4_1_17"></script>
+  <script src="js/signal_pro_terminal.js?v=20261215_pro_vi_v4_1_18"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261215_pro_vi_v4_1_18"></script>
   <script>
     lucide.createIcons();
   </script>

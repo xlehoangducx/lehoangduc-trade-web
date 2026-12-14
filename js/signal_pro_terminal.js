@@ -2049,13 +2049,16 @@
     const pill = document.getElementById("spAutoEntryStatusPill");
     if (!pill) return;
     const sideTxt = state.autoSideFilter === "LONG" ? "Chỉ MUA" : (state.autoSideFilter === "SHORT" ? "Chỉ BÁN" : "Cả 2 chiều");
+    const scoreRangeTxt = state.minScoreThreshold <= 7
+      ? (state.minScoreThreshold === 7 ? "7/8 (bỏ 8/8)" : `${state.minScoreThreshold}–7/8 (bỏ 8/8)`)
+      : "8/8";
     if (state.autoEnterEnabled) {
       const scanCount = getAllScanPairs().length;
       const ackPart = state.lastAutoAckText ? ` · ${state.lastAutoAckText}` : "";
-      pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN MỞ KHÓA OOS + TAM TẦNG V4.1] (${sideTxt} · ≥${state.minScoreThreshold}/8 & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
+      pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN OOS + TAM TẦNG V4.1] (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
       pill.className = "text-[10.5px] font-black text-amber-300";
     } else {
-      pill.textContent = `V4.1.17 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · ≥${state.minScoreThreshold}/8 Trụ & ≥${state.minPowerThreshold}%)`;
+      pill.textContent = `V4.1.18 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · Auto ${scoreRangeTxt} & ≥${state.minPowerThreshold}%)`;
       pill.className = "text-[10.5px] font-bold text-gray-400";
     }
   }
@@ -2660,10 +2663,21 @@
       }
     }
 
-    // 2. [V4.1.13 PRO — OOS UNLOCK GATE + TAM TẦNG V4.1]: Tự Động Gửi Lệnh Sang PC2 CHỈ KHI ĐÃ MỞ KHÓA CHUẨN OOS!
+    // 2. [V4.1.18 PRO — OOS UNLOCK GATE + CAP 6–7/8 (BỎ 8/8 CUỐI SÓNG) + TAM TẦNG V4.1]: Tự Động Gửi Lệnh Sang PC2!
     // (1H THUẬN + 4H KHÔNG NGƯỢC + 3 VWAP + POC 24H + Sát VWAP 1p <0.85% + Râu ngược <40% + 0 Bẫy Đỏ -> PC2 tự quản bằng FULL Tam Tầng V4.1!)
     if (!state.autoEnterEnabled || !meta || meta.hasRedTrap) return;
     if (state.autoSideFilter !== "BOTH" && state.autoSideFilter !== side) return;
+    const _autoScoreVal = Number(meta.score || 0);
+    // [V4.1.18 PRO EXHAUSTION CAP]: Thực nghiệm 3 tập dữ liệu (45d 65c, 45d 529c, 500 log thật) chứng minh 8/8 là vùng kéo căng cực đại cuối sóng (SL 40–51%, PF 0.62–0.80, Gồng 46–67%).
+    // Khi ngưỡng canh ≤ 7/8 (mặc định 6–7/8), Auto chỉ vào 6/8 & 7/8 và TỰ ĐỘNG bỏ qua 8/8 (chuông vẫn báo để anh xem tay nếu muốn).
+    if (state.minScoreThreshold <= 7 && _autoScoreVal >= 8) {
+      const nextMsg = `⏭️ Bỏ qua ${extractBase(clean)} (${side} 8/8 cực đại cuối sóng · chỉ Auto ${state.minScoreThreshold === 7 ? "7/8" : `${state.minScoreThreshold}–7/8`})`;
+      if (state.lastAutoAckText !== nextMsg) {
+        state.lastAutoAckText = nextMsg;
+        updateAutoStatusPill();
+      }
+      return;
+    }
     const _reqAutoElg = side === "LONG" ? "LONG_READY" : "SHORT_READY";
     const _curAutoElg = analysisForSnap?.vwap3tf?.entryLight?.code || "";
     if (_curAutoElg !== _reqAutoElg) return;
@@ -4537,7 +4551,7 @@
       clearChartOverlaysAndSeries();
       const box = document.getElementById("spDualSidesContainer");
       if (box) {
-        const metersHtml = `
+        box.innerHTML = `
           <div class="col-span-1 lg:col-span-2 kenzo-card p-6 border-amber-400/30 text-center space-y-2">
             <div class="text-2xl">📡</div>
             <div class="text-sm font-bold text-white">Cặp ${formatDisplayPair(state.symbol)} hiện không có luồng trực tiếp trên Binance Futures công khai</div>
@@ -5756,7 +5770,7 @@
             `XÁC NHẬN BẬT 🤖 TỰ ĐỘNG VÀO LỆNH PC2 [CHUẨN MỞ KHÓA OOS + TAM TẦNG V4.1]?\n\n` +
             `• Chiều cho phép: ${sideDesc}\n` +
             `• Điều kiện kích hoạt BẮT BUỘC (kiểm chứng trên 21,000+ mẫu tháng 10–12):\n` +
-            `  1. ≥ ${state.minScoreThreshold}/8 Trụ & ≥ ${state.minPowerThreshold}% Lực phe + Sạch 4 Khiên Veto & 0 Bẫy Đỏ.\n` +
+            `  1. ${state.minScoreThreshold <= 7 ? `${state.minScoreThreshold === 7 ? "7/8" : `${state.minScoreThreshold}–7/8`} Trụ (TỰ ĐỘNG BỎ 8/8 cuối sóng)` : "8/8 Trụ"} & ≥ ${state.minPowerThreshold}% Lực phe + Sạch 4 Khiên Veto & 0 Bẫy Đỏ.\n` +
             `  2. ĐÈN ĐÃ MỞ KHÓA CHUẨN OOS (LONG_READY / SHORT_READY): 1H THUẬN + 4H KHÔNG NGƯỢC + 3 VWAP + Đúng phía POC + Sát VWAP 1p (<0.85%) + Râu xả ngược <40%.\n` +
             `• Phạm vi canh: Cặp đang mở + Mã anh đã ghim + TOP 1..4 Bot (khi tab Web đang mở).\n` +
             `• Quản trị rủi ro & chốt lời trên PC2: FULL TAM TẦNG V4.1 (SL 1.5×ATR, Cushion SL, Flash Hard BE, Soft 50% TP1 + 50% Gồng Runner, ISOLATED, trần đòn bẩy an toàn 5x/4x/2x).\n\n` +
