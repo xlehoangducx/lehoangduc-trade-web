@@ -2632,11 +2632,36 @@
     }
     const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === clean);
     if (alreadyOpen) return;
+    // [V4.1.15 PRO FIX — BOM #185 ALT CORR CAP PRE-CHECK]: Không bắn lặp sang PC2 khi đang giữ sẵn 1 Altcoin rủi ro cùng chiều chưa hòa vốn!
+    const autoAc = classifyAsset(clean);
+    if (autoAc?.key === "ALTCOIN") {
+      const blockingAlt = (state.openPositions || []).find(p => {
+        const pSym = normalizePair(p.symbol);
+        const pSide = String(p.side || p.direction || "").toUpperCase();
+        const normPSide = (pSide === "BUY" || pSide === "LONG") ? "LONG" : ((pSide === "SELL" || pSide === "SHORT") ? "SHORT" : pSide);
+        if (normPSide !== side) return false;
+        if (classifyAsset(pSym)?.key !== "ALTCOIN") return false;
+        const pEntry = Number(p.entry_price || 0);
+        const pSl = Number(p.stop_loss || 0);
+        const tsTxt = String(p.trailing_status || "");
+        const isRiskFree = (pEntry > 0 && pSl > 0 && ((normPSide === "LONG" && pSl >= pEntry) || (normPSide === "SHORT" && pSl <= pEntry)))
+          || /Hòa Vốn|khóa lãi|Khóa Lãi|chốt TP1|Sau BE/i.test(tsTxt);
+        return !isRiskFree;
+      });
+      if (blockingAlt) {
+        const blkBase = extractBase(normalizePair(blockingAlt.symbol));
+        const nextMsg = `🛡️ Giữ trần 1 Altcoin ${side} (BOM #185): Đang mở ${blkBase} chưa hòa vốn — chưa vào thêm ${extractBase(clean)}`;
+        if (state.lastAutoAckText !== nextMsg) {
+          state.lastAutoAckText = nextMsg;
+          updateAutoStatusPill();
+        }
+        return;
+      }
+    }
     if (now - (state.lastAutoEnterTs.get(key) || 0) < 180000) return; // Giãn cách 3 phút chống bắn lặp
     if (now - (state.lastGlobalAutoEnterTs || 0) < 4000) return; // [V4.0.4 PRO FIX]: Chờ PC2 (poller 3s) nuốt lệnh trước khi gửi mã kế tiếp!
     if (typeof window.sendBotCommand !== "function") return;
 
-    const autoAc = classifyAsset(clean);
     const autoSlSafe = Number(meta.autoSlPct || meta.profile?.slPct || 2.0);
     const autoParams = getEffectiveQuickOrderParams(autoAc, clean, autoSlSafe, true);
     state.lastAutoEnterTs.set(key, now);
@@ -6091,7 +6116,7 @@
         state.lastAutoAckText = `✅ PC2 KHỚP: ${ack.direction || ""} ${ack.symbol || ""} (${ack.executedAt || "vừa xong"})`;
         showPinToast(`💰 PC2 XÁC NHẬN KHỚP LỆNH: ${ack.message || ""}`);
       } else {
-        state.lastAutoAckText = `⚠️ PC2 từ chối: ${String(ack.message || "").slice(0, 60)}`;
+        state.lastAutoAckText = `⚠️ PC2 từ chối ${ack.symbol ? extractBase(normalizePair(ack.symbol)) + ": " : ""}${String(ack.message || "").slice(0, 120)}`;
         showPinToast(`⚠️ PC2 chưa mở lệnh: ${ack.message || "Vui lòng kiểm tra số vị thế tối đa / trạng thái Bot."}`);
       }
       updateAutoStatusPill();

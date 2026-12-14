@@ -780,10 +780,23 @@ function showToast(message, type = "success") {
 
 
 // Send Remote Commands to Bot via Firestore (Non-blocking & Sub-second Feedback)
+// [V4.1.15 PRO FIX]: Dùng Map theo dõi command_id (TTL 35s thay vì 9s đơn lẻ) để KHÔNG BAO GIỜ rớt phản hồi
+// từ chối/thành công của PC2 khi Binance API hoặc Cloud Sync mất 7-15s!
 let currentPendingCmdId = null;
 let currentPendingBtn = null;
 let currentPendingOriginalHtml = "";
 let currentPendingTimeout = null;
+const pendingCmdMap = new Map();
+const handledCmdAckIds = new Set();
+
+function _restorePendingBtn(entry) {
+  if (!entry || !entry.btnEl || entry.btnRestored) return;
+  entry.btnRestored = true;
+  entry.btnEl.innerHTML = entry.origHtml;
+  entry.btnEl.disabled = false;
+  entry.btnEl.style.opacity = "1";
+  if (currentPendingBtn === entry.btnEl) currentPendingBtn = null;
+}
 
 async function sendBotCommand(command, extraData = {}, btnEl = null) {
   if (!currentUser) {
@@ -791,6 +804,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
     return;
   }
 
+  let origHtmlForCmd = "";
   if (btnEl) {
     if (currentPendingBtn && currentPendingBtn !== btnEl) {
       currentPendingBtn.innerHTML = currentPendingOriginalHtml;
@@ -799,6 +813,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
     }
     currentPendingBtn = btnEl;
     currentPendingOriginalHtml = btnEl.innerHTML;
+    origHtmlForCmd = btnEl.innerHTML;
     btnEl.disabled = true;
     btnEl.style.opacity = "0.7";
     btnEl.innerHTML = `<span class="inline-block w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"></span> Đang gửi...`;
@@ -806,6 +821,18 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
 
   const cmdId = `${command}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   currentPendingCmdId = cmdId;
+  const cmdEntry = {
+    cmdId,
+    command,
+    symbol: extraData?.symbol || "",
+    direction: extraData?.direction || "",
+    btnEl,
+    origHtml: origHtmlForCmd,
+    btnRestored: false,
+    btnTimer: null,
+    ackTimer: null
+  };
+  pendingCmdMap.set(cmdId, cmdEntry);
 
   try {
     const cmdRef = doc(db, "bot_commands", currentUser.uid);
@@ -857,29 +884,38 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
 
     if (btnEl) {
       btnEl.innerHTML = `<span class="inline-block w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"></span> Đang thi hành...`;
+      cmdEntry.btnTimer = setTimeout(() => _restorePendingBtn(cmdEntry), 15000);
     }
 
     if (currentPendingTimeout) clearTimeout(currentPendingTimeout);
     currentPendingTimeout = setTimeout(() => {
-      if (currentPendingBtn) {
-        currentPendingBtn.innerHTML = currentPendingOriginalHtml;
-        currentPendingBtn.disabled = false;
-        currentPendingBtn.style.opacity = "1";
-        currentPendingBtn = null;
+      if (currentPendingCmdId === cmdId) currentPendingCmdId = null;
+    }, 35000);
+
+    cmdEntry.ackTimer = setTimeout(() => {
+      if (!pendingCmdMap.has(cmdId)) return;
+      pendingCmdMap.delete(cmdId);
+      _restorePendingBtn(cmdEntry);
+      if (currentPendingCmdId === cmdId) currentPendingCmdId = null;
+      if (command === 'signal_pro_entry' && window.SignalProTerminal && typeof window.SignalProTerminal.onAutoEntryAck === 'function') {
+        window.SignalProTerminal.onAutoEntryAck({
+          status: 'failed',
+          symbol: cmdEntry.symbol,
+          direction: cmdEntry.direction,
+          message: 'Quá 35s chưa nhận phản hồi từ PC2 — kiểm tra kết nối Cloud Sync / Bot PC2!',
+          executedAt: ''
+        });
       }
-      currentPendingCmdId = null;
-    }, 9000);
+    }, 35000);
 
   } catch (err) {
     console.error("Command error:", err);
     showToast("Gửi lệnh thất bại: " + err.message, "error");
-    if (btnEl) {
-      btnEl.innerHTML = currentPendingOriginalHtml;
-      btnEl.disabled = false;
-      btnEl.style.opacity = "1";
-      currentPendingBtn = null;
-      currentPendingCmdId = null;
-    }
+    pendingCmdMap.delete(cmdId);
+    if (cmdEntry.btnTimer) clearTimeout(cmdEntry.btnTimer);
+    if (cmdEntry.ackTimer) clearTimeout(cmdEntry.ackTimer);
+    _restorePendingBtn(cmdEntry);
+    if (currentPendingCmdId === cmdId) currentPendingCmdId = null;
   }
 }
 
@@ -917,36 +953,47 @@ function listenToBotCommands(userId) {
         cachedBotCommandLicenseStatus = String(data.license_status);
       }
       if (data.command === 'signal_pro_snapshot') return; // Lệnh cache ngầm — không bật toast hay đè nút đang chạy!
+      if (data.status !== 'completed' && data.status !== 'failed') return;
 
-      if (currentPendingCmdId && (data.command_id === currentPendingCmdId || !data.command_id)) {
-        if (data.status === 'completed') {
-          const cmdLabel = (data.command || '').toUpperCase();
-          showToast(`✅ Đã thi hành thành công [${cmdLabel}] trên PC2!`, "success");
-          if (data.command === 'signal_pro_entry' && window.SignalProTerminal && typeof window.SignalProTerminal.onAutoEntryAck === 'function') {
-            window.SignalProTerminal.onAutoEntryAck({ status: 'completed', symbol: data.symbol, direction: data.direction, message: data.result_message || 'PC2 đã mở vị thế thành công!', executedAt: data.executed_at || '' });
-          }
-          if (currentPendingBtn) {
-            currentPendingBtn.innerHTML = currentPendingOriginalHtml;
-            currentPendingBtn.disabled = false;
-            currentPendingBtn.style.opacity = "1";
-            currentPendingBtn = null;
-          }
-          currentPendingCmdId = null;
-          if (currentPendingTimeout) clearTimeout(currentPendingTimeout);
-        } else if (data.status === 'failed') {
-          const cmdLabel = (data.command || '').toUpperCase();
-          showToast(`❌ Lệnh [${cmdLabel}] thất bại: ${data.result_message || 'Thất bại'}`, "error");
-          if (data.command === 'signal_pro_entry' && window.SignalProTerminal && typeof window.SignalProTerminal.onAutoEntryAck === 'function') {
-            window.SignalProTerminal.onAutoEntryAck({ status: 'failed', symbol: data.symbol, direction: data.direction, message: data.result_message || 'PC2 từ chối mở lệnh.', executedAt: data.executed_at || '' });
-          }
-          if (currentPendingBtn) {
-            currentPendingBtn.innerHTML = currentPendingOriginalHtml;
-            currentPendingBtn.disabled = false;
-            currentPendingBtn.style.opacity = "1";
-            currentPendingBtn = null;
-          }
-          currentPendingCmdId = null;
-          if (currentPendingTimeout) clearTimeout(currentPendingTimeout);
+      const ackId = String(data.command_id || "");
+      const matchedEntry = ackId ? pendingCmdMap.get(ackId) : (currentPendingCmdId ? pendingCmdMap.get(currentPendingCmdId) : null);
+      const isLegacyMatch = !matchedEntry && Boolean(currentPendingCmdId) && (!ackId || ackId === currentPendingCmdId);
+      if (!matchedEntry && !isLegacyMatch) return;
+      if (ackId && handledCmdAckIds.has(ackId)) return;
+      if (ackId) {
+        handledCmdAckIds.add(ackId);
+        if (handledCmdAckIds.size > 40) {
+          const firstKey = handledCmdAckIds.values().next().value;
+          if (firstKey) handledCmdAckIds.delete(firstKey);
+        }
+      }
+
+      if (matchedEntry) {
+        pendingCmdMap.delete(matchedEntry.cmdId);
+        if (matchedEntry.btnTimer) clearTimeout(matchedEntry.btnTimer);
+        if (matchedEntry.ackTimer) clearTimeout(matchedEntry.ackTimer);
+        _restorePendingBtn(matchedEntry);
+      } else if (currentPendingBtn) {
+        currentPendingBtn.innerHTML = currentPendingOriginalHtml;
+        currentPendingBtn.disabled = false;
+        currentPendingBtn.style.opacity = "1";
+        currentPendingBtn = null;
+      }
+      if (!ackId || currentPendingCmdId === ackId) {
+        currentPendingCmdId = null;
+        if (currentPendingTimeout) clearTimeout(currentPendingTimeout);
+      }
+
+      const cmdLabel = (data.command || '').toUpperCase();
+      if (data.status === 'completed') {
+        showToast(`✅ Đã thi hành thành công [${cmdLabel}] trên PC2!`, "success");
+        if (data.command === 'signal_pro_entry' && window.SignalProTerminal && typeof window.SignalProTerminal.onAutoEntryAck === 'function') {
+          window.SignalProTerminal.onAutoEntryAck({ status: 'completed', symbol: data.symbol || matchedEntry?.symbol || '', direction: data.direction || matchedEntry?.direction || '', message: data.result_message || 'PC2 đã mở vị thế thành công!', executedAt: data.executed_at || '' });
+        }
+      } else if (data.status === 'failed') {
+        showToast(`❌ Lệnh [${cmdLabel}] thất bại: ${data.result_message || 'Thất bại'}`, "error");
+        if (data.command === 'signal_pro_entry' && window.SignalProTerminal && typeof window.SignalProTerminal.onAutoEntryAck === 'function') {
+          window.SignalProTerminal.onAutoEntryAck({ status: 'failed', symbol: data.symbol || matchedEntry?.symbol || '', direction: data.direction || matchedEntry?.direction || '', message: data.result_message || 'PC2 từ chối mở lệnh.', executedAt: data.executed_at || '' });
         }
       }
     }, (err) => {
