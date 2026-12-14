@@ -1047,7 +1047,7 @@
                     <span id="manualAdoptBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-white/5 text-gray-400 border border-white/10">TẮT</span>
                   </div>
                   <p class="text-[10px] sm:text-[11px] text-gray-400 mt-0.5">
-                    Khi BẬT: Tool tự nhận diện lệnh vào tay trên Binance, tự đặt SL bảo vệ sàn và gồng lãi Trailing Stop + Chốt lời 50%.
+                    Khi BẬT: Tool tự nhận diện lệnh bạn vào tay trên Binance, tự đặt SL/TP cứng theo chuẩn ATR 4 lớp + Trailing SL. Muốn tự chốt 50% tại TP1 &amp; gồng 50% Runner khi bận rời máy → bật thêm ô Tam Tầng V4.1 bên dưới.
                   </p>
                 </div>
               </div>
@@ -1059,6 +1059,33 @@
                 </button>
                 <button type="button" id="btnManualAdoptOn" class="px-3 py-1.5 rounded-lg text-[11px] font-bold mono-font transition text-gray-400 hover:text-white border border-transparent">
                   BẬT BẢO HỘ
+                </button>
+              </div>
+            </div>
+
+            <!-- [BOM #229] Manual Tam Tang V4.1 Separate Toggle (Chốt 50% TP1 + Kéo BE + Gồng 50% Runner cho Lệnh Tay) -->
+            <div class="mt-4 pt-4 border-t border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <div class="w-7 h-7 rounded-lg bg-teal-500/10 border border-teal-500/30 flex items-center justify-center text-teal-400 shrink-0">
+                  <i data-lucide="shield-check" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs font-bold text-white mono-font tracking-wide">TAM TẦNG V4.1 CHO LỆNH TAY (CHỐT 50% + GỒNG RUNNER)</span>
+                    <span id="manualTamTangBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-white/5 text-gray-400 border border-white/10">TẮT (CHỈ SL/TP CỨNG)</span>
+                  </div>
+                  <p class="text-[10px] sm:text-[11px] text-gray-400 mt-0.5">
+                    Tách riêng với Tự Vào Lệnh: Khi BẬT, mọi lệnh bạn vào tay trên Binance (khi có việc bận rời máy) sẽ tự chạy <span class="text-emerald-300 font-semibold">Cushion SL (-0.25%) + Flash BE (+0.22%) + Chốt 50% tại TP1 &amp; Gồng 50% Runner</span> (vẫn tôn trọng nếu bạn tự kéo SL/TP trên app Binance).
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1.5 p-1 rounded-xl bg-white/[0.03] border border-white/10 shrink-0">
+                <button type="button" id="btnManualTamTangOff" class="px-3 py-1.5 rounded-lg text-[11px] font-bold mono-font transition bg-white/10 text-white border border-white/20">
+                  CHỈ SL/TP CỨNG
+                </button>
+                <button type="button" id="btnManualTamTangOn" class="px-3 py-1.5 rounded-lg text-[11px] font-bold mono-font transition text-gray-400 hover:text-white border border-transparent">
+                  BẬT TAM TẦNG V4.1
                 </button>
               </div>
             </div>
@@ -1925,9 +1952,13 @@
                 <input id="spAutoWatchToggle" type="checkbox" checked class="accent-purple-400 w-3.5 h-3.5">
                 <span>⚡ Canh &amp; Báo Chuông</span>
               </label>
-              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-400/45 bg-amber-500/15 text-amber-200 font-bold cursor-pointer" title="Phe nào chạm đủ Mốc & % đã chọn trước (phe đối diện ≤ 4/8, sạch 4 Khiên Veto & Bẫy Đỏ cùng chiều, chưa có vị thế mở) sẽ tự bắn lệnh sang PC2 theo Risk Parity + cài Tam Tầng SL bảo vệ!">
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-400/45 bg-amber-500/15 text-amber-200 font-bold cursor-pointer" title="Phe nào chạm đủ Mốc & % đã chọn trước (đạt chuẩn Mở Khóa OOS: 3 VWAP + POC + 1H thuận + 4H sạch + 0 Bẫy Đỏ) sẽ tự bắn lệnh sang PC2 + cài Full Tam Tầng V4.1!">
                 <input id="spAutoEnterToggle" type="checkbox" class="accent-amber-400 w-3.5 h-3.5">
                 <span>🤖 Tự Vào Lệnh PC2</span>
+              </label>
+              <label id="spManualTamTangLabel" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-400/45 bg-emerald-500/15 text-emerald-200 font-bold cursor-pointer" title="Ô tích RIÊNG cho lệnh bạn tự bấm tay trên Binance (hoặc nút MUA/BÁN NGAY): Khi BẬT, PC2 tự chốt 50% tiền tươi tại TP1 + kéo Hòa Vốn BE + gồng 50% Runner theo Tam Tầng V4.1 khi bạn bận rời máy! Tắt = chỉ giữ SL/TP cứng + Trailing.">
+                <input id="spManualTamTangToggle" type="checkbox" class="accent-emerald-400 w-3.5 h-3.5">
+                <span>🛡️ Tam Tầng V4.1 Lệnh Tay</span>
               </label>
             </div>
             <span id="spAutoEntryStatusPill" class="text-[10px] font-bold text-gray-400">Chế độ xem &amp; đánh tay: Chỉ báo chuông (chưa tự đặt lệnh thật)</span>
@@ -2388,8 +2419,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_15"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261214_pro_vi_v4_1_15"></script>
+  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_16"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261214_pro_vi_v4_1_16"></script>
   <script>
     lucide.createIcons();
   </script>

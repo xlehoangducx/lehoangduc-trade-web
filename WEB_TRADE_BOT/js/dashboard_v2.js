@@ -821,17 +821,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
 
   const cmdId = `${command}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   currentPendingCmdId = cmdId;
-  const cmdEntry = {
-    cmdId,
-    command,
-    symbol: extraData?.symbol || "",
-    direction: extraData?.direction || "",
-    btnEl,
-    origHtml: origHtmlForCmd,
-    btnRestored: false,
-    btnTimer: null,
-    ackTimer: null
-  };
+  const cmdEntry = { cmdId, command, symbol: extraData?.symbol || "", direction: extraData?.direction || "", btnEl, origHtml: origHtmlForCmd, btnRestored: false, btnTimer: null, ackTimer: null };
   pendingCmdMap.set(cmdId, cmdEntry);
 
   try {
@@ -857,6 +847,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
       manual_protect: deleteField(),
       decision_snapshot: deleteField(),
       auto_adopt_manual_positions: deleteField(),
+      manual_tam_tang_v41: deleteField(),
       free_roll_recycling: deleteField(),
       tradfi_enabled: deleteField(),
       result_message: deleteField(),
@@ -878,6 +869,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
     else if (command === 'toggle_tradfi') label = extraData.only_tradfi ? 'CHỈ CỔ PHIẾU' : (extraData.enabled ? 'CẢ HAI (CRYPTO + CỔ PHIẾU)' : 'TẮT CỔ PHIẾU');
     else if (command === 'update_config') label = `ĐÒN BẨY ${extraData.max_leverage || ''}X & ${extraData.max_open_trades || ''} LỆNH`;
     else if (command === 'signal_pro_entry') label = `TỰ ĐỘNG VÀO ${extraData.direction || ''} ${extraData.symbol || ''} (${extraData.score || ''}/${extraData.score_scale || 8} · ${extraData.power_pct || ''}%)`;
+    else if (command === 'toggle_manual_tam_tang') label = extraData.enabled ? 'BẬT TAM TẦNG V4.1 LỆNH TAY (CHỐT 50% + GỒNG RUNNER)' : 'TẮT TAM TẦNG V4.1 LỆNH TAY (CHỈ SL/TP CỨNG)';
     else if (command === 'signal_pro_archive_reset') label = 'LƯU TRỮ & LÀM MỚI NHẬT KÝ XÁC SUẤT 24/7 (PC2 + WEB)';
 
     showToast(`⚡ Đã gửi lệnh [${label}]! PC2 đang xử lý...`, "info");
@@ -1065,6 +1057,18 @@ document.getElementById("btnManualAdoptOff")?.addEventListener("click", (e) => {
 });
 document.getElementById("btnManualAdoptOn")?.addEventListener("click", (e) => {
   sendBotCommand("toggle_manual_adopt", { enabled: true }, e.currentTarget);
+});
+
+// [BOM #229] Manual Tam Tang V4.1 Toggle Buttons & Signal Pro Checkbox (tách riêng với Tự Vào Lệnh PC2)
+document.getElementById("btnManualTamTangOff")?.addEventListener("click", (e) => {
+  sendBotCommand("toggle_manual_tam_tang", { enabled: false }, e.currentTarget);
+});
+document.getElementById("btnManualTamTangOn")?.addEventListener("click", (e) => {
+  sendBotCommand("toggle_manual_tam_tang", { enabled: true }, e.currentTarget);
+});
+document.getElementById("spManualTamTangToggle")?.addEventListener("change", (e) => {
+  const checked = Boolean(e.currentTarget.checked);
+  sendBotCommand("toggle_manual_tam_tang", { enabled: checked });
 });
 
 // TradFi US Stocks Mode Toggle Buttons
@@ -2165,6 +2169,46 @@ function listenToBotTelemetry(userId, isAdmin) {
         }
       }
 
+      // Sync Manual Tam Tang V4.1 Status ([BOM #229] — tách riêng với Tự Vào Lệnh PC2)
+      const manualTamTangEnabled = Boolean(data.manual_tam_tang_v41);
+      const btnManualTamTangOff = document.getElementById("btnManualTamTangOff");
+      const btnManualTamTangOn = document.getElementById("btnManualTamTangOn");
+      const manualTamTangBadge = document.getElementById("manualTamTangBadge");
+      const spManualTamTangToggle = document.getElementById("spManualTamTangToggle");
+      const spManualTamTangLabel = document.getElementById("spManualTamTangLabel");
+
+      if (spManualTamTangToggle && spManualTamTangToggle.checked !== manualTamTangEnabled) {
+        spManualTamTangToggle.checked = manualTamTangEnabled;
+      }
+      if (spManualTamTangLabel) {
+        if (manualTamTangEnabled && !manualAdoptEnabled) {
+          spManualTamTangLabel.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-400/60 bg-amber-500/20 text-amber-200 font-bold cursor-pointer";
+        } else if (manualTamTangEnabled) {
+          spManualTamTangLabel.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-400/70 bg-emerald-500/25 text-emerald-100 font-bold cursor-pointer shadow-[0_0_10px_rgba(16,185,129,0.28)]";
+        } else {
+          spManualTamTangLabel.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-400/35 bg-emerald-500/10 text-emerald-200/80 font-bold cursor-pointer";
+        }
+      }
+      if (btnManualTamTangOff && btnManualTamTangOn) {
+        if (manualTamTangEnabled) {
+          btnManualTamTangOn.className = "px-3 py-1.5 rounded-lg text-[11px] font-bold mono-font transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+          btnManualTamTangOff.className = "px-3 py-1.5 rounded-lg text-[11px] font-bold mono-font transition text-gray-400 hover:text-white border border-transparent";
+          if (manualTamTangBadge) {
+            manualTamTangBadge.textContent = manualAdoptEnabled ? "ĐANG BẬT TAM TẦNG V4.1" : "CHỜ BẬT BẢO HỘ LỆNH TAY";
+            manualTamTangBadge.className = manualAdoptEnabled
+              ? "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
+              : "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-amber-500/15 text-amber-300 border border-amber-500/40";
+          }
+        } else {
+          btnManualTamTangOff.className = "px-3 py-1.5 rounded-lg text-[11px] font-bold mono-font transition bg-white/10 text-white border border-white/20";
+          btnManualTamTangOn.className = "px-3 py-1.5 rounded-lg text-[11px] font-bold mono-font transition text-gray-400 hover:text-white border border-transparent";
+          if (manualTamTangBadge) {
+            manualTamTangBadge.textContent = "TẮT (CHỈ SL/TP CỨNG)";
+            manualTamTangBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-white/5 text-gray-400 border border-white/10";
+          }
+        }
+      }
+
       const btnTradfiOff = document.getElementById("btnTradfiOff");
 
       const btnTradfiBoth = document.getElementById("btnTradfiBoth");
@@ -2318,6 +2362,7 @@ function listenToBotTelemetry(userId, isAdmin) {
           radarCandidates: rawRadar,
           openPositions: rawPositions,
           autoAdoptEnabled: Boolean(data.auto_adopt_manual_positions),
+          manualTamTangEnabled: Boolean(data.manual_tam_tang_v41),
           botRunning: data.is_running !== false,
           equity: Number(data.equity ?? data.balance ?? 0),
           availableBalance: Number(data.available_balance ?? data.balance ?? 0),

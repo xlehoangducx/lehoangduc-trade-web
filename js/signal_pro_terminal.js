@@ -224,6 +224,7 @@
     prevOpenPosKeys: new Set(),
     pc2Audit: null,
     autoAdoptEnabled: false,
+    manualTamTangEnabled: false,
     botRunning: false,
     verificationLog: [],
     lastAutoEnterTs: new Map(),
@@ -4410,7 +4411,9 @@
           </div>
           <div class="text-[10px] ${state.autoAdoptEnabled ? "text-emerald-300" : "text-amber-300"}">
             🛡️ ${state.autoAdoptEnabled
-              ? "Bảo Hộ Lệnh Tay PC2 ĐANG BẬT: Vào lệnh trên Binance xong, sau ~10s Bot tự nhận và kéo Tam Tầng SL bảo vệ."
+              ? (state.manualTamTangEnabled
+                  ? "Bảo Hộ Lệnh Tay + TAM TẦNG V4.1 ĐANG BẬT: Vào lệnh trên Binance xong rời máy, PC2 tự cài SL/TP theo ATR + Cushion SL + Flash BE + Chốt 50% TP1 & Gồng 50% Runner!"
+                  : "Bảo Hộ Lệnh Tay ĐANG BẬT (Chỉ SL/TP Cứng + Trailing): Tích ô 🛡️ Tam Tầng V4.1 Lệnh Tay trên thanh công cụ nếu muốn PC2 tự chốt 50% TP1 & gồng 50% Runner khi bận.")
               : "Bảo Hộ Lệnh Tay PC2 đang TẮT — bật ở tab Điều Khiển nếu muốn Bot tự kéo SL/TP hộ."}
           </div>
         </div>
@@ -6152,6 +6155,7 @@
         if (state.activeTab) renderVerificationLog();
       }
       if (ctx.autoAdoptEnabled !== undefined) state.autoAdoptEnabled = Boolean(ctx.autoAdoptEnabled);
+      if (ctx.manualTamTangEnabled !== undefined) state.manualTamTangEnabled = Boolean(ctx.manualTamTangEnabled);
       if (ctx.botRunning !== undefined) state.botRunning = Boolean(ctx.botRunning);
       if (Number(ctx.maxLeverage) > 0) state.pc2MaxLeverage = Number(ctx.maxLeverage);
       if (Number(ctx.maxOpenTrades) > 0) state.pc2MaxOpenTrades = Number(ctx.maxOpenTrades);
