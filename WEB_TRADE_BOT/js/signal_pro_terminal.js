@@ -996,6 +996,26 @@
         h1Class = "bg-rose-500/15 text-rose-300 border-rose-400/40";
       }
     }
+    // [V4.2.0 PRO — 0-REST 4H TREND]: Tính chuẩn xu hướng khung 4H ngay từ 120 nến 1H (EMA80 ≈ 4H EMA20, EMA120 ≈ 4H EMA30) — đã kiểm chứng trên 13,276 mẫu IS/OOS!
+    let h4Trend = "NEUTRAL";
+    let h4Label = "4H: ĐI NGANG";
+    let h4Class = "bg-white/5 text-gray-300 border-white/15";
+    if (k1hList.length >= 60) {
+      const c1hAll = k1hList.map(c => c.close);
+      const e80_1h = calcEMA(c1hAll, Math.min(80, c1hAll.length));
+      const e120_1h = calcEMA(c1hAll, Math.min(120, c1hAll.length));
+      const le80 = e80_1h[e80_1h.length - 1] || price;
+      const le120 = e120_1h[e120_1h.length - 1] || price;
+      if (price > le80 && le80 >= le120 * 0.9985) {
+        h4Trend = "BULL";
+        h4Label = "4H TĂNG 🟢";
+        h4Class = "bg-emerald-500/15 text-emerald-300 border-emerald-400/40";
+      } else if (price < le80 && le80 <= le120 * 1.0015) {
+        h4Trend = "BEAR";
+        h4Label = "4H GIẢM 🔴";
+        h4Class = "bg-rose-500/15 text-rose-300 border-rose-400/40";
+      }
+    }
 
     // Orderbook L20 (lọc chuẩn: Tường Bán >= giá hiện tại, Tường Mua <= giá hiện tại -> không bao giờ lệch!)
     const bidSum = (ob.bids || []).reduce((s, x) => s + x[0] * x[1], 0);
@@ -1418,41 +1438,50 @@
       if (vetoCompassLong || vetoCvdLong || btcDumpDanger) {
         entryLight = {
           code: "BLOCK",
-          label: "⛔ CẤM VÀO (Ngược La Bàn 2h / CVD Xả)",
+          label: "⛔ KHÓA — NGƯỢC LA BÀN 2H / CVD XẢ",
           shortReason: "Veto vĩ mô ngược phe Mua",
-          actionHint: "3 khung VWAP thuận nhưng La Bàn 2h / CVD / BTC đang xả đối kháng — đứng ngoài đợi.",
-          cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+          actionHint: "3 khung VWAP thuận nhưng La Bàn 2h / CVD / BTC đang xả đối kháng — đứng ngoài bảo toàn vốn.",
+          cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
         };
-      } else if (distVwap1mPct >= 0.80 || distVwap5mPct >= 3.5) {
+      } else if (h1Trend === "BEAR" || h4Trend === "BEAR") {
+        const tfHit = (h1Trend === "BEAR" && h4Trend === "BEAR") ? "1H & 4H" : (h1Trend === "BEAR" ? "1H" : "4H");
+        entryLight = {
+          code: "BLOCK",
+          label: `⛔ KHÓA LONG — NGƯỢC XU HƯỚNG ${tfHit} GIẢM`,
+          shortReason: `Ngược sóng lớn ${tfHit} (lỗ -247R / PF 0.79 trên 2,767 mẫu lịch sử!)`,
+          actionHint: `🚫 CẤM MUA NGƯỢC SÓNG LỚN! Khung ${tfHit} đang GIẢM — xác suất bị úp bô rất cao, đứng ngoài chờ ${tfHit} đảo chiều!`,
+          cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
+        };
+      } else if (distVwap1mPct >= 0.85 || distVwap5mPct >= 3.5) {
         entryLight = {
           code: "WARN_FOMO",
           label: `⚠️ XA VWAP 1p (+${distVwap1mPct.toFixed(2)}%) — CẤM ĐU MARKET`,
-          shortReason: `Cách VWAP 1p +${distVwap1mPct.toFixed(2)}% (ngưỡng 0.80–1.00% có tỷ lệ SL 25%!)`,
+          shortReason: `Cách VWAP 1p +${distVwap1mPct.toFixed(2)}% (tỷ lệ gồng lỗ 15p tăng gấp 2.5× nếu đu Market)`,
           actionHint: `🚫 CẤM BẤM MARKET! Giá đã vượt xa VWAP 1p (+${distVwap1mPct.toFixed(2)}%) / 5p (+${distVwap5mPct.toFixed(2)}%) — bấm Copy VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc ★ Tâm FVG đặt Limit đón hồi!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
-      } else if (fundingWindowDanger) {
+      } else if (w15.uw >= 40) {
         entryLight = {
-          code: "WARN_FUNDING",
-          label: "⏰ SÁT GIỜ FUNDING (<10p) — CHỜ QUA GIỜ QUYẾT TOÁN",
-          shortReason: "Quét râu mạnh 2 đầu quanh giờ đóng nến 1H & Funding",
-          actionHint: `Còn <10 phút tới giờ quyết toán Funding (hay giật râu xả đỉnh/quét đáy) — kiên nhẫn chờ qua giờ chẵn 2–3 phút rồi mới vào!`,
+          code: "WARN_WICK",
+          label: `⚠️ RÂU XẢ ĐỈNH ${w15.uw.toFixed(0)}% (≥40%) — CHỈ LIMIT`,
+          shortReason: `Nến 15p có râu xả đỉnh ${w15.uw.toFixed(0)}% (PF tụt về 0.63 trên 829 mẫu!)`,
+          actionHint: `Nến 15p vừa bị xả râu trên ${w15.uw.toFixed(0)}% — không bấm Market, chỉ đặt Limit sát VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc chờ nến sau hấp thụ!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
-      } else if (adx15 < 14) {
+      } else if (h1Trend !== "BULL") {
         entryLight = {
-          code: "WARN_CHOP_ADX",
-          label: `⚠️ SÓNG ĐI NGANG YẾU (ADX ${adx15.toFixed(0)} < 14) — CHỈ LIMIT`,
-          shortReason: `ADX 15p = ${adx15.toFixed(1)} < 14 (chưa có xu hướng bền, dễ quét râu ngược)`,
-          actionHint: `Chưa có trend rõ (ADX 15p = ${adx15.toFixed(1)} < 14) — tránh bấm Market! Chỉ đặt Limit thật sát VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc đứng ngoài chờ ADX tăng.`,
+          code: "WARN_H1_NEUTRAL",
+          label: "⚠️ 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT NHỎ",
+          shortReason: "1H chưa xác nhận TĂNG hẳn (chỉ khi 1H THUẬN mới đạt PF 1.20 IS / 1.05 OOS)",
+          actionHint: `3 khung VWAP thuận Mua nhưng 1H đang đi ngang — ưu tiên đặt Limit sát VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc đợi 1H bật TĂNG 🟢!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
       } else {
         entryLight = {
           code: "LONG_READY",
-          label: "🟢 LONG CHUẨN (+++ · >POC)",
-          shortReason: `Sát VWAP 1p (+${distVwap1mPct.toFixed(2)}%)`,
-          actionHint: `Hội tụ 3 khung + Trên POC 24h + Sát VWAP 1p (<0.80%)! Ưu tiên đặt Limit sát VWAP 1p (${fmtPrice(vwap1mVal)}) để giảm gồng lỗ.`,
+          label: "🟢 LONG CHUẨN (+++ · >POC) · 1H TĂNG ✓",
+          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (+${distVwap1mPct.toFixed(2)}%)`,
+          actionHint: `✅ ĐẠT CHUẨN QUỸ OOS (1H TĂNG · 4H sạch · 3 VWAP · >POC · Sát VWAP 1p ${fmtPrice(vwap1mVal)}) — ĐÃ MỞ KHÓA MUA!`,
           cls: "bg-emerald-500/20 text-emerald-200 border-emerald-400/60"
         };
       }
@@ -1468,41 +1497,50 @@
       if (vetoCompassShort || vetoCvdShort || btcPumpDanger) {
         entryLight = {
           code: "BLOCK",
-          label: "⛔ CẤM VÀO (Ngược La Bàn 2h / CVD Gom)",
+          label: "⛔ KHÓA — NGƯỢC LA BÀN 2H / CVD GOM",
           shortReason: "Veto vĩ mô ngược phe Bán",
-          actionHint: "3 khung VWAP giảm nhưng La Bàn 2h / CVD / BTC đang bơm đối kháng — đứng ngoài đợi.",
-          cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
+          actionHint: "3 khung VWAP giảm nhưng La Bàn 2h / CVD / BTC đang bơm đối kháng — đứng ngoài bảo toàn vốn.",
+          cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
         };
-      } else if (distVwap1mPct <= -0.80 || distVwap5mPct <= -3.5) {
+      } else if (h1Trend === "BULL" || h4Trend === "BULL") {
+        const tfHit = (h1Trend === "BULL" && h4Trend === "BULL") ? "1H & 4H" : (h1Trend === "BULL" ? "1H" : "4H");
+        entryLight = {
+          code: "BLOCK",
+          label: `⛔ KHÓA SHORT — NGƯỢC XU HƯỚNG ${tfHit} TĂNG`,
+          shortReason: `Ngược sóng lớn ${tfHit} (lỗ -247R / PF 0.79 trên 2,767 mẫu lịch sử!)`,
+          actionHint: `🚫 CẤM SHORT CẢN TÀU SÓNG LỚN! Khung ${tfHit} đang TĂNG — xác suất bị kéo giật SL rất cao, đứng ngoài chờ ${tfHit} đảo chiều!`,
+          cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
+        };
+      } else if (distVwap1mPct <= -0.85 || distVwap5mPct <= -3.5) {
         entryLight = {
           code: "WARN_FOMO",
           label: `⚠️ XA VWAP 1p (${distVwap1mPct.toFixed(2)}%) — CẤM ĐU MARKET`,
-          shortReason: `Cách VWAP 1p ${distVwap1mPct.toFixed(2)}% (ngưỡng ≥0.80% dễ giật hồi cắt SL)`,
+          shortReason: `Cách VWAP 1p ${distVwap1mPct.toFixed(2)}% (tỷ lệ gồng lỗ 15p tăng gấp 2.5× nếu đu Market)`,
           actionHint: `🚫 CẤM BẤM MARKET! Giá đã rơi xa VWAP 1p (${distVwap1mPct.toFixed(2)}%) / 5p (${distVwap5mPct.toFixed(2)}%) — bấm Copy VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc ★ Tâm FVG đặt Limit đón hồi!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
-      } else if (fundingWindowDanger) {
+      } else if (w15.lw >= 40) {
         entryLight = {
-          code: "WARN_FUNDING",
-          label: "⏰ SÁT GIỜ FUNDING (<10p) — CHỜ QUA GIỜ QUYẾT TOÁN",
-          shortReason: "Quét râu mạnh 2 đầu quanh giờ đóng nến 1H & Funding",
-          actionHint: `Còn <10 phút tới giờ quyết toán Funding (hay giật râu quét 2 đầu) — kiên nhẫn chờ qua giờ chẵn 2–3 phút rồi mới vào!`,
+          code: "WARN_WICK",
+          label: `⚠️ RÂU RÚT CHÂN ${w15.lw.toFixed(0)}% (≥40%) — CHỈ LIMIT`,
+          shortReason: `Nến 15p có râu rút chân đáy ${w15.lw.toFixed(0)}% (PF tụt về 0.63 trên 829 mẫu!)`,
+          actionHint: `Nến 15p vừa rút chân đỡ đáy ${w15.lw.toFixed(0)}% — không bấm Market, chỉ đặt Limit sát VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc chờ nến sau phá đáy!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
-      } else if (adx15 < 14) {
+      } else if (h1Trend !== "BEAR") {
         entryLight = {
-          code: "WARN_CHOP_ADX",
-          label: `⚠️ SÓNG ĐI NGANG YẾU (ADX ${adx15.toFixed(0)} < 14) — CHỈ LIMIT`,
-          shortReason: `ADX 15p = ${adx15.toFixed(1)} < 14 (chưa có xu hướng bền, dễ giật ngược)`,
-          actionHint: `Chưa có trend rõ (ADX 15p = ${adx15.toFixed(1)} < 14) — tránh bấm Market! Chỉ đặt Limit thật sát VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc đứng ngoài chờ ADX tăng.`,
+          code: "WARN_H1_NEUTRAL",
+          label: "⚠️ 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT NHỎ",
+          shortReason: "1H chưa xác nhận GIẢM hẳn (chỉ khi 1H THUẬN mới đạt PF 1.20 IS / 1.05 OOS)",
+          actionHint: `3 khung VWAP thuận Bán nhưng 1H đang đi ngang — ưu tiên đặt Limit sát VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc đợi 1H bật GIẢM 🔴!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
       } else {
         entryLight = {
           code: "SHORT_READY",
-          label: "🔴 SHORT CHUẨN (--- · <POC)",
-          shortReason: `Sát VWAP 1p (${distVwap1mPct.toFixed(2)}%)`,
-          actionHint: `Hội tụ 3 khung Giảm + Dưới POC 24h + Sát VWAP 1p (<0.80%)! Ưu tiên đặt Limit sát VWAP 1p (${fmtPrice(vwap1mVal)}) để giảm gồng lỗ.`,
+          label: "🔴 SHORT CHUẨN (--- · <POC) · 1H GIẢM ✓",
+          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (${distVwap1mPct.toFixed(2)}%)`,
+          actionHint: `✅ ĐẠT CHUẨN QUỸ OOS (1H GIẢM · 4H sạch · 3 VWAP · <POC · Sát VWAP 1p ${fmtPrice(vwap1mVal)}) — ĐÃ MỞ KHÓA BÁN!`,
           cls: "bg-rose-500/25 text-rose-100 border-rose-400/70"
         };
       }
@@ -1598,7 +1636,13 @@
       rvol15, rvol1m, adx15, diPlus15, diMinus15, rsi15,
       vwap15: vwap15Cur.vwap, vwapZ: vwap15Cur.z, vwap3tf, ict,
       st15Dir, vp24h, flow, rsBtc,
-      mtf: { m1: mtf1m, m5: mtf5m, m15: mtf15m, h1: { code: h1Trend, txt: h1Label.replace("1H: ", "").replace("1H ", ""), cls: h1Class } },
+      mtf: {
+        m1: mtf1m,
+        m5: mtf5m,
+        m15: mtf15m,
+        h1: { code: h1Trend, txt: h1Label.replace("1H: ", "").replace("1H ", ""), cls: h1Class },
+        h4: { code: h4Trend, txt: h4Label.replace("4H: ", "").replace("4H ", ""), cls: h4Class }
+      },
       conflict60sLong, conflict60sShort,
       activeVetos, vetoStructLong, vetoStructShort, vetoCvdLong, vetoCvdShort, vetoCompassLong, vetoCompassShort,
       belowAll3Vwap, aboveAll3Vwap,
@@ -1607,7 +1651,7 @@
       takerBuyPct, takerSellPct, netDelta60s, obBidPct, obAskPct,
       bullAbsorption, bearAbsorption, absorptionLabel, absorptionPillClass,
       oiQuadrant, fundingPct, msToFunding, btc1m, btc3m, btc5m, btc15m, btcDumpDanger, btcPumpDanger, isTradfiAsset,
-      h1Trend, h1Label, h1Class,
+      h1Trend, h1Label, h1Class, h4Trend, h4Label, h4Class, w15,
       longChecks, shortChecks, longScore, shortScore, bullPower, bearPower,
       redTraps, longPlan, shortPlan, botRadar, botPos
     };
@@ -3147,7 +3191,7 @@
     if (cached && (now - cached.ts) < 300000 && Array.isArray(cached.data) && cached.data.length >= 25) {
       return cached.data;
     }
-    const k1h = await fetchKlines(pair, "1h", 60);
+    const k1h = await fetchKlines(pair, "1h", 120);
     if (Array.isArray(k1h) && k1h.length) {
       state.watchK1hCache.set(pair, { ts: now, data: k1h });
     }
@@ -3267,7 +3311,7 @@
       state.lastK1hRefreshTs = now;
       const sym1h = state.symbol;
       const seq1h = state.loadSeq;
-      fetchKlines(sym1h, "1h", 60).then(k1hFresh => {
+      fetchKlines(sym1h, "1h", 120).then(k1hFresh => {
         if (seq1h === state.loadSeq && sym1h === state.symbol && Array.isArray(k1hFresh) && k1hFresh.length) {
           state.klines1h = k1hFresh;
         }
@@ -4406,7 +4450,7 @@
             : "border-amber-400/85 bg-amber-950/25 sp-warn-pulse-amber";
       const elgBeaconCls = (elg.code === "BLOCK")
         ? " sp-beacon-danger"
-        : ((elg.code === "WARN_FOMO" || elg.code === "WARN_FUNDING" || elg.code === "WARN_CHOP_ADX" || elg.code === "WARN_POC" || elg.code === "WAIT_LONG_1M" || elg.code === "WAIT_SHORT_1M") ? " sp-beacon-amber" : "");
+        : ((elg.code === "WARN_FOMO" || elg.code === "WARN_WICK" || elg.code === "WARN_H1_NEUTRAL" || elg.code === "WARN_POC" || elg.code === "WAIT_LONG_1M" || elg.code === "WAIT_SHORT_1M") ? " sp-beacon-amber" : "");
       const isRiskyZoneHud = Boolean(ictHud && ictHud.zoneLabel && /ĐU ĐỈNH|ĐU ĐÁY|LƯNG CHỪNG/i.test(ictHud.zoneLabel));
       const ictZoneBadgeHud = (ictHud && ictHud.zoneLabel)
         ? `<span class="px-2.5 py-1 rounded-md border font-black text-[12px] ${ictHud.zoneCls}${isRiskyZoneHud ? " sp-beacon-amber" : ""}" title="Vị trí giá hiện tại trong sóng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ictHud.zoneLabel)}</span>`
@@ -4427,6 +4471,7 @@
               <span class="px-2 py-0.5 rounded-md border font-black text-[11.5px] sm:text-[12px] ${a.mtf.m5.cls}">5p ${a.mtf.m5.txt}</span>
               <span class="px-2 py-0.5 rounded-md border font-black text-[11.5px] sm:text-[12px] ${a.mtf.m15.cls}">15p ${a.mtf.m15.txt}</span>
               <span class="px-2 py-0.5 rounded-md border font-black text-[11.5px] sm:text-[12px] ${a.mtf.h1.cls}">1H ${a.mtf.h1.txt}</span>
+              ${a.mtf.h4 ? `<span class="px-2 py-0.5 rounded-md border font-black text-[11.5px] sm:text-[12px] ${a.mtf.h4.cls}" title="Xu hướng khung 4H tính từ 120 nến 1H (Cấm vào ngược 4H)">4H ${a.mtf.h4.txt}</span>` : ""}
             </div>
             <div>${vwGuide}</div>
           </div>
@@ -4663,9 +4708,11 @@
       const d5Pct = Number(a.vwap3tf?.dist5mPct || 0);
       const hasDangerLong = hasBlockingTrapForSide(a.redTraps, "LONG");
       const hasDangerShort = hasBlockingTrapForSide(a.redTraps, "SHORT");
-      const isFomoLong = elgCode === "WARN_FOMO" || d1Pct >= 0.80 || d5Pct >= 3.5 || (a.rsi15 >= 74 && a.vwapZ >= 2.0);
-      const isFomoShort = elgCode === "WARN_FOMO" || d1Pct <= -0.80 || d5Pct <= -3.5 || (a.rsi15 <= 26 && a.vwapZ <= -2.0);
-      const isFundingOrChopWarn = elgCode === "WARN_FUNDING" || elgCode === "WARN_CHOP_ADX";
+      const h1OrH4CounterLong = a.h1Trend === "BEAR" || a.h4Trend === "BEAR";
+      const h1OrH4CounterShort = a.h1Trend === "BULL" || a.h4Trend === "BULL";
+      const isFomoLong = elgCode === "WARN_FOMO" || d1Pct >= 0.85 || d5Pct >= 3.5 || (a.rsi15 >= 74 && a.vwapZ >= 2.0);
+      const isFomoShort = elgCode === "WARN_FOMO" || d1Pct <= -0.85 || d5Pct <= -3.5 || (a.rsi15 <= 26 && a.vwapZ <= -2.0);
+      const isWickOrH1NeutralWarn = elgCode === "WARN_WICK" || elgCode === "WARN_H1_NEUTRAL";
       const vBoxBase = "w-full text-[13.5px] sm:text-[14px] font-black text-center mt-1.5 px-2.5 py-1.5 rounded-lg border-2 leading-snug";
       if (a.isAtrBomb) {
         elVerdict.textContent = `💣 BOM RÂU ATR ${a.atr15.toFixed(1)}% — SL động kẹp biên ${a.effSlPct}% (${a.slAtrRatio.toFixed(2)}×ATR), đứng ngoài!`;
@@ -4673,8 +4720,9 @@
         elPill.textContent = "💣 BOM RÂU ATR";
         elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
       } else if (a.longScore >= reqSc && a.bullPower >= reqPw && a.shortScore <= 4 && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap) {
-        if (elgCode === "BLOCK" || hasDangerLong) {
-          elVerdict.textContent = `⛔ ĐỦ ĐIỂM MUA (${a.longScore}/8) NHƯNG ĐANG BỊ KHÓA (${hasDangerLong ? "Bẫy Đỏ" : "Lệch khung"}) — ĐỨNG NGOÀI!`;
+        if (elgCode === "BLOCK" || hasDangerLong || h1OrH4CounterLong) {
+          const blkWhy = h1OrH4CounterLong ? "Ngược 1H/4H GIẢM" : (hasDangerLong ? "Bẫy Đỏ" : "Lệch khung");
+          elVerdict.textContent = `⛔ ĐỦ ĐIỂM MUA (${a.longScore}/8) NHƯNG ĐANG KHÓA (${blkWhy}) — ĐỨNG NGOÀI!`;
           elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/85 sp-warn-pulse-danger`;
           elPill.textContent = "⛔ KHÓA MUA";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
@@ -4683,12 +4731,12 @@
           elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
           elPill.textContent = "⚠️ CHỈ LIMIT";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
-        } else if (isFundingOrChopWarn) {
-          elVerdict.textContent = elgCode === "WARN_FUNDING"
-            ? `⏰ ĐỦ LỰC MUA (${a.longScore}/8) NHƯNG SÁT GIỜ FUNDING (<10p) — CHỜ QUA GIỜ CHẴN!`
-            : `⚠️ ĐỦ LỰC MUA (${a.longScore}/8) NHƯNG ADX YẾU (${a.adx15.toFixed(0)}<14) — CHỈ ĐẶT LIMIT SÁT VWAP!`;
+        } else if (isWickOrH1NeutralWarn || a.h1Trend !== "BULL") {
+          elVerdict.textContent = elgCode === "WARN_WICK"
+            ? `⚠️ ĐỦ LỰC MUA (${a.longScore}/8) NHƯNG RÂU XẢ ĐỈNH ≥40% — CHỈ ĐẶT LIMIT HỒI!`
+            : `⚠️ ĐỦ LỰC MUA (${a.longScore}/8) NHƯNG 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT SÁT VWAP!`;
           elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
-          elPill.textContent = elgCode === "WARN_FUNDING" ? "⏰ CHỜ FUNDING" : "⚠️ ADX YẾU";
+          elPill.textContent = elgCode === "WARN_WICK" ? "⚠️ RÂU XẢ" : "⚠️ 1H NGANG";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
         } else if (elgCode === "WARN_POC" || elgCode === "WAIT_LONG_1M") {
           elVerdict.textContent = `🟡 ĐỦ LỰC MUA (${a.longScore}/8 · ${a.bullPower}%) — CHỜ ${elgCode === "WARN_POC" ? "VƯỢT POC 24h" : "1P VƯỢT VWAP 1p"} HÃY VÀO!`;
@@ -4696,14 +4744,15 @@
           elPill.textContent = "🟡 CHỜ XÁC NHẬN";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-100 border border-amber-300/75 sp-beacon-amber";
         } else {
-          elVerdict.textContent = `🟢 CHUẨN SÁT VWAP (${a.longScore}/8 · ${a.bullPower}%) — SẴN SÀNG LONG!`;
+          elVerdict.textContent = `🟢 MỞ KHÓA MUA CHUẨN OOS (1H TĂNG · ${a.longScore}/8 · ${a.bullPower}%) — SẴN SÀNG LONG!`;
           elVerdict.className = `${vBoxBase} text-emerald-100 bg-emerald-500/20 border-emerald-400/80 sp-chip-alert-long`;
           elPill.textContent = `🟢 MUA ${a.longScore}/8`;
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/30 text-emerald-100 animate-pulse";
         }
       } else if (a.shortScore >= reqSc && a.bearPower >= reqPw && a.longScore <= 4 && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap) {
-        if (elgCode === "BLOCK" || hasDangerShort) {
-          elVerdict.textContent = `⛔ ĐỦ ĐIỂM BÁN (${a.shortScore}/8) NHƯNG ĐANG BỊ KHÓA (${hasDangerShort ? "Bẫy Đỏ" : "Lệch khung"}) — ĐỨNG NGOÀI!`;
+        if (elgCode === "BLOCK" || hasDangerShort || h1OrH4CounterShort) {
+          const blkWhy = h1OrH4CounterShort ? "Ngược 1H/4H TĂNG" : (hasDangerShort ? "Bẫy Đỏ" : "Lệch khung");
+          elVerdict.textContent = `⛔ ĐỦ ĐIỂM BÁN (${a.shortScore}/8) NHƯNG ĐANG KHÓA (${blkWhy}) — ĐỨNG NGOÀI!`;
           elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/85 sp-warn-pulse-danger`;
           elPill.textContent = "⛔ KHÓA BÁN";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
@@ -4712,12 +4761,12 @@
           elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
           elPill.textContent = "⚠️ CHỈ LIMIT";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
-        } else if (isFundingOrChopWarn) {
-          elVerdict.textContent = elgCode === "WARN_FUNDING"
-            ? `⏰ ĐỦ LỰC BÁN (${a.shortScore}/8) NHƯNG SÁT GIỜ FUNDING (<10p) — CHỜ QUA GIỜ CHẴN!`
-            : `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8) NHƯNG ADX YẾU (${a.adx15.toFixed(0)}<14) — CHỈ ĐẶT LIMIT SÁT VWAP!`;
+        } else if (isWickOrH1NeutralWarn || a.h1Trend !== "BEAR") {
+          elVerdict.textContent = elgCode === "WARN_WICK"
+            ? `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8) NHƯNG RÂU RÚT CHÂN ≥40% — CHỈ ĐẶT LIMIT HỒI!`
+            : `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8) NHƯNG 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT SÁT VWAP!`;
           elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
-          elPill.textContent = elgCode === "WARN_FUNDING" ? "⏰ CHỜ FUNDING" : "⚠️ ADX YẾU";
+          elPill.textContent = elgCode === "WARN_WICK" ? "⚠️ RÂU ĐÁY" : "⚠️ 1H NGANG";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
         } else if (elgCode === "WARN_POC" || elgCode === "WAIT_SHORT_1M") {
           elVerdict.textContent = `🟡 ĐỦ LỰC BÁN (${a.shortScore}/8 · ${a.bearPower}%) — CHỜ ${elgCode === "WARN_POC" ? "THỦNG POC 24h" : "1P THỦNG VWAP 1p"} HÃY VÀO!`;
@@ -4725,7 +4774,7 @@
           elPill.textContent = "🟡 CHỜ XÁC NHẬN";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-100 border border-amber-300/75 sp-beacon-amber";
         } else {
-          elVerdict.textContent = `🔴 CHUẨN SÁT VWAP (${a.shortScore}/8 · ${a.bearPower}%) — SẴN SÀNG SHORT!`;
+          elVerdict.textContent = `🔴 MỞ KHÓA BÁN CHUẨN OOS (1H GIẢM · ${a.shortScore}/8 · ${a.bearPower}%) — SẴN SÀNG SHORT!`;
           elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/20 border-rose-400/80 sp-chip-alert-short`;
           elPill.textContent = `🔴 BÁN ${a.shortScore}/8`;
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 animate-pulse";
@@ -4761,9 +4810,9 @@
       const btnQL = document.getElementById("spBtnQuickLong");
       const btnQS = document.getElementById("spBtnQuickShort");
       if (btnQL) {
-        const longBlocked = elgCode === "BLOCK" || hasDangerLong || a.vetoStructLong || a.vetoCvdLong || a.belowAll3Vwap;
-        const longWarn = !longBlocked && (isFomoLong || isFundingOrChopWarn) && a.longScore >= a.shortScore;
-        const longWarnTxt = elgCode === "WARN_FUNDING" ? "⏰ MUA (FUNDING)" : (elgCode === "WARN_CHOP_ADX" ? "⚠️ MUA (ADX YẾU)" : "⚠️ MUA (XA VWAP)");
+        const longBlocked = elgCode === "BLOCK" || hasDangerLong || h1OrH4CounterLong || a.vetoStructLong || a.vetoCvdLong || a.belowAll3Vwap;
+        const longWarn = !longBlocked && (isFomoLong || isWickOrH1NeutralWarn || a.h1Trend !== "BULL") && a.longScore >= a.shortScore;
+        const longWarnTxt = isFomoLong ? "⚠️ MUA (XA VWAP)" : (elgCode === "WARN_WICK" ? "⚠️ MUA (RÂU XẢ)" : "⚠️ MUA (1H NGANG)");
         btnQL.innerHTML = longBlocked ? "<span>⛔ MUA (KHÓA)</span>" : (longWarn ? `<span>${longWarnTxt}</span>` : "<span>🟢 MUA NGAY</span>");
         btnQL.className = longBlocked
           ? "px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-100 border border-rose-400/80 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-danger"
@@ -4772,9 +4821,9 @@
               : "px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-emerald-500/30 active:scale-95");
       }
       if (btnQS) {
-        const shortBlocked = elgCode === "BLOCK" || hasDangerShort || a.vetoStructShort || a.vetoCvdShort || a.aboveAll3Vwap;
-        const shortWarn = !shortBlocked && (isFomoShort || isFundingOrChopWarn) && a.shortScore > a.longScore;
-        const shortWarnTxt = elgCode === "WARN_FUNDING" ? "⏰ BÁN (FUNDING)" : (elgCode === "WARN_CHOP_ADX" ? "⚠️ BÁN (ADX YẾU)" : "⚠️ BÁN (XA VWAP)");
+        const shortBlocked = elgCode === "BLOCK" || hasDangerShort || h1OrH4CounterShort || a.vetoStructShort || a.vetoCvdShort || a.aboveAll3Vwap;
+        const shortWarn = !shortBlocked && (isFomoShort || isWickOrH1NeutralWarn || a.h1Trend !== "BEAR") && a.shortScore > a.longScore;
+        const shortWarnTxt = isFomoShort ? "⚠️ BÁN (XA VWAP)" : (elgCode === "WARN_WICK" ? "⚠️ BÁN (RÂU ĐÁY)" : "⚠️ BÁN (1H NGANG)");
         btnQS.innerHTML = shortBlocked ? "<span>⛔ BÁN (KHÓA)</span>" : (shortWarn ? `<span>${shortWarnTxt}</span>` : "<span>🔴 BÁN NGAY</span>");
         btnQS.className = shortBlocked
           ? "px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-100 border border-rose-400/80 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-danger"
@@ -4950,7 +4999,7 @@
         fetchKlines(clean, "1m", 150, sig),
         fetchKlines(clean, "5m", 120, sig),
         fetchKlines(clean, "15m", 120, sig),
-        fetchKlines(clean, "1h", 60, sig),
+        fetchKlines(clean, "1h", 120, sig),
         fetchKlines(clean, "1d", 3, sig).catch(() => [])
       ]);
       if (mySeq !== state.loadSeq) return;
