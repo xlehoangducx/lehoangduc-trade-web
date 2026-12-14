@@ -4827,15 +4827,31 @@
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 animate-pulse";
         }
       } else if (a.bullPower >= 62 && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap) {
-        elVerdict.textContent = `📈 Phe Mua nắm quyền (${a.longScore}/8 · ${a.bullPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
-        elVerdict.className = `${vBoxBase} text-emerald-300 bg-emerald-500/10 border-emerald-500/30`;
-        elPill.textContent = "ƯU THẾ MUA";
-        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300";
+        if (elgCode === "BLOCK" || hasDangerLong || h1OrH4CounterLong) {
+          const blkWhy = h1OrH4CounterLong ? "Ngược 1H/4H GIẢM" : (hasDangerLong ? "Bẫy Đỏ" : "Lệch khung");
+          elVerdict.textContent = `⛔ PHE MUA (${a.longScore}/8 · ${a.bullPower}%) ĐANG BỊ KHÓA (${blkWhy}) — ĐỨNG NGOÀI!`;
+          elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/85 sp-warn-pulse-danger`;
+          elPill.textContent = "⛔ KHÓA MUA";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
+        } else {
+          elVerdict.textContent = `📈 Phe Mua nắm quyền (${a.longScore}/8 · ${a.bullPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
+          elVerdict.className = `${vBoxBase} text-emerald-300 bg-emerald-500/10 border-emerald-500/30`;
+          elPill.textContent = "ƯU THẾ MUA";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300";
+        }
       } else if (a.bearPower >= 62 && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap) {
-        elVerdict.textContent = `📉 Phe Bán nắm quyền (${a.shortScore}/8 · ${a.bearPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
-        elVerdict.className = `${vBoxBase} text-rose-300 bg-rose-500/10 border-rose-500/30`;
-        elPill.textContent = "ƯU THẾ BÁN";
-        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300";
+        if (elgCode === "BLOCK" || hasDangerShort || h1OrH4CounterShort) {
+          const blkWhy = h1OrH4CounterShort ? "Ngược 1H/4H TĂNG" : (hasDangerShort ? "Bẫy Đỏ" : "Lệch khung");
+          elVerdict.textContent = `⛔ PHE BÁN (${a.shortScore}/8 · ${a.bearPower}%) ĐANG BỊ KHÓA (${blkWhy}) — ĐỨNG NGOÀI!`;
+          elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/85 sp-warn-pulse-danger`;
+          elPill.textContent = "⛔ KHÓA BÁN";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
+        } else {
+          elVerdict.textContent = `📉 Phe Bán nắm quyền (${a.shortScore}/8 · ${a.bearPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
+          elVerdict.className = `${vBoxBase} text-rose-300 bg-rose-500/10 border-rose-500/30`;
+          elPill.textContent = "ƯU THẾ BÁN";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300";
+        }
       } else if (a.vetoStructLong || a.vetoCvdLong || (a.belowAll3Vwap && a.longScore >= a.shortScore)) {
         elVerdict.textContent = "⛔ KHIÊN VETO KHÓA LONG — Đang dưới 3 VWAP / CVD xả ròng!";
         elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/85 sp-warn-pulse-danger`;
