@@ -291,6 +291,9 @@
     usedMargin: 0,
     pc2MaxLeverage: 10,
     pc2MaxOpenTrades: 3,
+    pc2AtRiskCount: -1,
+    pc2FreeRollCount: 0,
+    pc2FreeRollRecycling: true,
     userUid: "",
     userEmail: "",
     manualJournal: null,
@@ -2052,7 +2055,7 @@
       pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN MỞ KHÓA OOS + TAM TẦNG V4.1] (${sideTxt} · ≥${state.minScoreThreshold}/8 & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
       pill.className = "text-[10.5px] font-black text-amber-300";
     } else {
-      pill.textContent = `V4.1.16 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · ≥${state.minScoreThreshold}/8 Trụ & ≥${state.minPowerThreshold}%)`;
+      pill.textContent = `V4.1.17 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · ≥${state.minScoreThreshold}/8 Trụ & ≥${state.minPowerThreshold}%)`;
       pill.className = "text-[10.5px] font-bold text-gray-400";
     }
   }
@@ -2671,21 +2674,67 @@
     }
     const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === clean);
     if (alreadyOpen) return;
-    // [V4.1.15 PRO FIX — BOM #185 ALT CORR CAP PRE-CHECK]: Không bắn lặp sang PC2 khi đang giữ sẵn 1 Altcoin rủi ro cùng chiều chưa hòa vốn!
+    // [V4.1.17 PRO FIX]: Pre-check đồng bộ 1-1 với PC2 (Trần vị thế + Vòi rủi ro 2/2 + Trần TradFi 1/1 + BOM #185 Altcoin)
+    // để KHÔNG bắn lệnh thừa khi PC2 đang đầy slot chưa kéo BE!
+    const isPosRiskFree = (p) => {
+      const pSide = String(p?.side || p?.direction || "").toUpperCase();
+      const normPSide = (pSide === "BUY" || pSide === "LONG") ? "LONG" : ((pSide === "SELL" || pSide === "SHORT") ? "SHORT" : pSide);
+      const pEntry = Number(p?.entry_price || 0);
+      const pSl = Number(p?.stop_loss || 0);
+      const tsTxt = String(p?.trailing_status || "");
+      return (pEntry > 0 && pSl > 0 && ((normPSide === "LONG" && pSl >= pEntry * 1.0014) || (normPSide === "SHORT" && pSl <= pEntry * 0.9986)))
+        || /Hòa Vốn|khóa lãi|Khóa Lãi|chốt TP1|Sau BE/i.test(tsTxt);
+    };
+    const openPosList = Array.isArray(state.openPositions) ? state.openPositions : [];
+    const cfgMaxOpen = Math.max(1, Number(state.pc2MaxOpenTrades || 3));
+    const localFrCnt = openPosList.filter(isPosRiskFree).length;
+    const frCnt = Math.max(localFrCnt, Number(state.pc2FreeRollCount || 0));
+    const effMaxOpen = (state.pc2FreeRollRecycling && frCnt > 0) ? Math.min(cfgMaxOpen + frCnt, cfgMaxOpen + 2) : cfgMaxOpen;
+    if (openPosList.length >= effMaxOpen) {
+      const nextMsg = `🛡️ Đầy trần vị thế (${openPosList.length}/${effMaxOpen}, Free-Roll=${frCnt}) — chờ đóng/kéo BE trước khi mở ${extractBase(clean)}`;
+      if (state.lastAutoAckText !== nextMsg) {
+        state.lastAutoAckText = nextMsg;
+        updateAutoStatusPill();
+      }
+      return;
+    }
+    const localRisky = openPosList.filter(p => !isPosRiskFree(p));
+    const effAtRisk = (state.pc2AtRiskCount >= 0) ? Math.max(state.pc2AtRiskCount, 0) : localRisky.length;
+    const maxAtRisk = Math.max(1, Math.min(2, cfgMaxOpen));
+    if (effAtRisk >= maxAtRisk) {
+      const riskyNames = localRisky.map(p => extractBase(normalizePair(p.symbol))).slice(0, 3).join("+") || `${effAtRisk} lệnh`;
+      const nextMsg = `🛡️ Vòi rủi ro đầy ${effAtRisk}/${maxAtRisk} (${riskyNames} chưa BE) — chờ 1 lệnh kéo BE mới mở ${extractBase(clean)}`;
+      if (state.lastAutoAckText !== nextMsg) {
+        state.lastAutoAckText = nextMsg;
+        updateAutoStatusPill();
+      }
+      return;
+    }
     const autoAc = classifyAsset(clean);
+    if (autoAc?.key === "TRADFI" || autoAc?.key === "ETF3X") {
+      const existingTrf = openPosList.find(p => {
+        const kAc = classifyAsset(normalizePair(p.symbol))?.key;
+        return kAc === "TRADFI" || kAc === "ETF3X";
+      });
+      if (existingTrf) {
+        const trfBase = extractBase(normalizePair(existingTrf.symbol));
+        const nextMsg = `🛡️ Đủ trần 1/1 TradFi (đang mở ${trfBase}) — chưa mở thêm ${extractBase(clean)}`;
+        if (state.lastAutoAckText !== nextMsg) {
+          state.lastAutoAckText = nextMsg;
+          updateAutoStatusPill();
+        }
+        return;
+      }
+    }
+    // [V4.1.15 PRO FIX — BOM #185 ALT CORR CAP PRE-CHECK]: Không bắn lặp sang PC2 khi đang giữ sẵn 1 Altcoin rủi ro cùng chiều chưa hòa vốn!
     if (autoAc?.key === "ALTCOIN") {
-      const blockingAlt = (state.openPositions || []).find(p => {
+      const blockingAlt = openPosList.find(p => {
         const pSym = normalizePair(p.symbol);
         const pSide = String(p.side || p.direction || "").toUpperCase();
         const normPSide = (pSide === "BUY" || pSide === "LONG") ? "LONG" : ((pSide === "SELL" || pSide === "SHORT") ? "SHORT" : pSide);
         if (normPSide !== side) return false;
         if (classifyAsset(pSym)?.key !== "ALTCOIN") return false;
-        const pEntry = Number(p.entry_price || 0);
-        const pSl = Number(p.stop_loss || 0);
-        const tsTxt = String(p.trailing_status || "");
-        const isRiskFree = (pEntry > 0 && pSl > 0 && ((normPSide === "LONG" && pSl >= pEntry) || (normPSide === "SHORT" && pSl <= pEntry)))
-          || /Hòa Vốn|khóa lãi|Khóa Lãi|chốt TP1|Sau BE/i.test(tsTxt);
-        return !isRiskFree;
+        return !isPosRiskFree(p);
       });
       if (blockingAlt) {
         const blkBase = extractBase(normalizePair(blockingAlt.symbol));
@@ -6197,6 +6246,13 @@
       if (ctx.botRunning !== undefined) state.botRunning = Boolean(ctx.botRunning);
       if (Number(ctx.maxLeverage) > 0) state.pc2MaxLeverage = Number(ctx.maxLeverage);
       if (Number(ctx.maxOpenTrades) > 0) state.pc2MaxOpenTrades = Number(ctx.maxOpenTrades);
+      if (ctx.atRiskCount !== undefined && ctx.atRiskCount !== null) state.pc2AtRiskCount = Number(ctx.atRiskCount);
+      if (ctx.freeRollCount !== undefined && ctx.freeRollCount !== null) state.pc2FreeRollCount = Number(ctx.freeRollCount);
+      if (ctx.freeRollRecycling !== undefined) state.pc2FreeRollRecycling = Boolean(ctx.freeRollRecycling);
+      if (state.lastAutoAckText && state.lastAutoAckText.startsWith("🛡️ ") && state.pc2AtRiskCount >= 0 && state.pc2AtRiskCount < Math.max(1, Math.min(2, Number(state.pc2MaxOpenTrades || 3)))) {
+        state.lastAutoAckText = "";
+        updateAutoStatusPill();
+      }
       if (ctx.availableBalance !== undefined) state.availableBalance = Number(ctx.availableBalance || 0);
       if (ctx.usedMargin !== undefined) state.usedMargin = Number(ctx.usedMargin || 0);
       if (ctx.userEmail) state.userEmail = String(ctx.userEmail);
