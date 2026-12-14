@@ -295,6 +295,7 @@
     pc2FreeRollCount: 0,
     pc2FreeRollRecycling: true,
     userUid: "",
+    fapiBackoffUntil: 0, // [V4.1.19 PRO]: Cầu dao 418/429 bảo vệ IP chung khi treo Web + Bot cùng máy PC2!
     userEmail: "",
     manualJournal: null,
     journalFilter: "ALL",
@@ -1752,10 +1753,35 @@
     return a;
   }
 
+  // [V4.1.19 PRO]: Khóa phân tách localStorage theo từng Gmail UID (tránh lẫn cài đặt/nhật ký giữa các tài khoản trên cùng trình duyệt)
+  function uidScopedKey(baseKey) {
+    return state.userUid ? `${baseKey}_${state.userUid}` : baseKey;
+  }
+
+  function readUidScopedJson(baseKey, legacyFallbacks = []) {
+    try {
+      const scoped = localStorage.getItem(uidScopedKey(baseKey));
+      if (scoped !== null) return JSON.parse(scoped);
+      for (const fk of legacyFallbacks) {
+        const raw = localStorage.getItem(fk);
+        if (raw !== null) return JSON.parse(raw);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function markFapiRateLimit(status) {
+    if (status === 418 || status === 429) {
+      state.fapiBackoffUntil = Date.now() + 120000;
+      state.lastAutoAckText = "⏸️ Tạm giãn quét Web 120s bảo vệ IP Binance PC2 (HTTP " + status + ")";
+      updateAutoStatusPill();
+    }
+  }
+
   // ====== LƯU TRỮ BỀN VỮNG MÃ GHIM & NHẬT KÝ KIỂM CHỨNG 6/6 ======
   function loadPersistedUserPrefs() {
     try {
-      const savedPins = JSON.parse(localStorage.getItem("tm_sp_pinned_symbols_v2") || "null");
+      const savedPins = readUidScopedJson("tm_sp_pinned_symbols_v2", ["tm_sp_pinned_symbols_v2"]);
       if (Array.isArray(savedPins) && savedPins.length) {
         state.pinnedSymbols = savedPins.map(normalizePair).filter(Boolean).slice(0, 10);
       } else {
@@ -1765,7 +1791,7 @@
       state.pinnedSymbols = ["BTCUSDT", "ETHUSDT"];
     }
     try {
-      const savedLog = JSON.parse(localStorage.getItem("tm_sp_verify_log_v2") || "[]");
+      const savedLog = readUidScopedJson("tm_sp_verify_log_v2", state.userUid ? [] : ["tm_sp_verify_log_v2"]) || [];
       // Tự lọc bỏ bản ghi lỗi giá chéo bất thường (> 45% nhảy trong 1 lần) nếu có từ bản cũ
       if (Array.isArray(savedLog)) {
         state.verificationLog = savedLog
@@ -1776,7 +1802,7 @@
       state.verificationLog = [];
     }
     try {
-      const savedV5 = JSON.parse(localStorage.getItem("tm_sp_threshold_cfg_v5") || "null");
+      const savedV5 = readUidScopedJson("tm_sp_threshold_cfg_v5", ["tm_sp_threshold_cfg_v5"]);
       if (savedV5 && typeof savedV5 === "object") {
         const ms = Number(savedV5.minScore);
         if ([5, 6, 7, 8].includes(ms)) state.minScoreThreshold = ms;
@@ -1784,15 +1810,17 @@
         if ([60, 65, 70, 75, 80].includes(Number(savedV5.minPower))) state.minPowerThreshold = Number(savedV5.minPower);
         if (["BOTH", "LONG", "SHORT"].includes(String(savedV5.autoSide || ""))) state.autoSideFilter = String(savedV5.autoSide);
       } else {
+        state.minScoreThreshold = 6;
+        state.minPowerThreshold = 75;
         // [V4.1.18b PRO]: Lần đầu lên bản mới -> tự áp mặc định chuẩn kiểm chứng (6–7/8 · ≥75% Lực), giữ nguyên chiều autoSide nếu đã chọn trước đó.
-        const savedOld = JSON.parse(localStorage.getItem("tm_sp_threshold_cfg_v4") || localStorage.getItem("tm_sp_threshold_cfg_v2") || "null");
+        const savedOld = readUidScopedJson("tm_sp_threshold_cfg_v4", ["tm_sp_threshold_cfg_v4", "tm_sp_threshold_cfg_v2"]);
         if (savedOld && ["BOTH", "LONG", "SHORT"].includes(String(savedOld.autoSide || ""))) {
           state.autoSideFilter = String(savedOld.autoSide);
         }
       }
     } catch (_) {}
     try {
-      const savedQ = JSON.parse(localStorage.getItem("tm_sp_quick_order_v1") || "null");
+      const savedQ = readUidScopedJson("tm_sp_quick_order_v1", ["tm_sp_quick_order_v1"]);
       if (savedQ && typeof savedQ === "object") {
         if (Number(savedQ.lev) >= 1 && Number(savedQ.lev) <= 20) state.quickLeverage = Number(savedQ.lev);
         if (Number(savedQ.marginPct) >= 1 && Number(savedQ.marginPct) <= 25) state.quickMarginPct = Number(savedQ.marginPct);
@@ -2043,7 +2071,7 @@
 
   function saveThresholdPrefs() {
     try {
-      localStorage.setItem("tm_sp_threshold_cfg_v5", JSON.stringify({
+      localStorage.setItem(uidScopedKey("tm_sp_threshold_cfg_v5"), JSON.stringify({
         minScore: state.minScoreThreshold,
         minPower: state.minPowerThreshold,
         autoSide: state.autoSideFilter
@@ -2064,17 +2092,17 @@
       pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN OOS + TAM TẦNG V4.1] (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
       pill.className = "text-[10.5px] font-black text-amber-300";
     } else {
-      pill.textContent = `V4.1.18 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · Auto ${scoreRangeTxt} & ≥${state.minPowerThreshold}%)`;
+      pill.textContent = `V4.1.19 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · Auto ${scoreRangeTxt} & ≥${state.minPowerThreshold}%)`;
       pill.className = "text-[10.5px] font-bold text-gray-400";
     }
   }
 
   function savePinnedSymbols() {
-    try { localStorage.setItem("tm_sp_pinned_symbols_v2", JSON.stringify(state.pinnedSymbols)); } catch (_) {}
+    try { localStorage.setItem(uidScopedKey("tm_sp_pinned_symbols_v2"), JSON.stringify(state.pinnedSymbols)); } catch (_) {}
   }
 
   function saveVerificationLog() {
-    try { localStorage.setItem("tm_sp_verify_log_v2", JSON.stringify(state.verificationLog.slice(0, 50))); } catch (_) {}
+    try { localStorage.setItem(uidScopedKey("tm_sp_verify_log_v2"), JSON.stringify(state.verificationLog.slice(0, 50))); } catch (_) {}
   }
 
   function showPinToast(msg) {
@@ -2796,7 +2824,10 @@
   async function fetchKlines(symbol, interval, limit = 150, signal = undefined) {
     const url = `${FAPI_BASE}/fapi/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${limit}`;
     const res = await fetch(url, signal ? { signal } : undefined);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      markFapiRateLimit(res.status);
+      throw new Error(`HTTP ${res.status}`);
+    }
     const raw = await res.json();
     if (!Array.isArray(raw)) throw new Error("Invalid klines");
     return raw.map(k => ({
@@ -2850,12 +2881,15 @@
   }
 
   async function fetchOpenInterestAndFunding(symbol, mySeq = state.loadSeq, signal = undefined) {
+    if (Date.now() < Number(state.fapiBackoffUntil || 0)) return;
     try {
       const opts = signal ? { signal } : undefined;
       const [oiHistRes, premRes] = await Promise.all([
         fetch(`${FAPI_BASE}/futures/data/openInterestHist?symbol=${encodeURIComponent(symbol)}&period=5m&limit=13`, opts),
         fetch(`${FAPI_BASE}/fapi/v1/premiumIndex?symbol=${encodeURIComponent(symbol)}`, opts)
       ]);
+      if (!oiHistRes.ok) markFapiRateLimit(oiHistRes.status);
+      if (!premRes.ok) markFapiRateLimit(premRes.status);
       if (mySeq !== state.loadSeq || normalizePair(symbol) !== state.symbol) return;
       if (oiHistRes.ok) {
         const arr = await oiHistRes.json();
@@ -3367,9 +3401,10 @@
     }
   }
 
-  // [V4.1.3 PRO]: Quét Watchlist xoay vòng giãn nhịp (Staggered Round-Robin: 1 mã mỗi 3s thay vì dồn 10 mã 1 lúc gây khựng chart 1.5s–5s!)
+  // [V4.1.3 PRO + V4.1.19 PRO 418/429 GUARD]: Quét Watchlist xoay vòng giãn nhịp (1 mã/3s) & tự dừng 120s nếu Binance báo 418/429!
   async function scanWatchlistOnce() {
     if (!state.activeTab || !state.autoWatchEnabled || state.isScanningWatchlist) return;
+    if (Date.now() < Number(state.fapiBackoffUntil || 0)) return;
     const allPairs = getAllScanPairs().filter(p => p && p !== state.symbol);
     if (!allPairs.length) return;
     state.isScanningWatchlist = true;
@@ -5597,7 +5632,7 @@
 
     function saveQuickOrderPrefs() {
       try {
-        localStorage.setItem("tm_sp_quick_order_v1", JSON.stringify({
+        localStorage.setItem(uidScopedKey("tm_sp_quick_order_v1"), JSON.stringify({
           lev: state.quickLeverage,
           marginPct: state.quickMarginPct
         }));
@@ -6277,8 +6312,38 @@
       if (ctx.usedMargin !== undefined) state.usedMargin = Number(ctx.usedMargin || 0);
       if (ctx.userEmail) state.userEmail = String(ctx.userEmail);
       if (ctx.userUid && ctx.userUid !== state.userUid) {
+        const prevUid = state.userUid;
         state.userUid = String(ctx.userUid);
+        // [V4.1.19 PRO MULTI-GMAIL ISOLATION]: Nếu đổi sang Gmail khác trên cùng trình duyệt -> TẮT NGAY Auto-PC2 & xóa sạch RAM phiên cũ!
+        if (prevUid) {
+          state.autoEnterEnabled = false;
+          const chkAE = document.getElementById("spAutoEnterToggle");
+          if (chkAE) chkAE.checked = false;
+          state.openPositions = Array.isArray(ctx.openPositions) ? ctx.openPositions : [];
+          state.prevOpenPosKeys = new Set();
+          state.hasSyncedPositionsOnce = false;
+          state.pc2Audit = (ctx.signalProAudit && typeof ctx.signalProAudit === "object") ? ctx.signalProAudit : null;
+          state.manualJournal = (ctx.manualJournal && typeof ctx.manualJournal === "object") ? ctx.manualJournal : null;
+          state.latestAlertBanner = null;
+          state.lastAutoAckText = "🔒 Đã đổi tài khoản Gmail — tạm tắt Auto để bảo vệ API!";
+          state.lastAutoEnterTs = new Map();
+          state.ackedAlerts = new Map();
+          renderAlertBanner();
+          showPinToast("🔒 Đã chuyển tài khoản Gmail — tách riêng dữ liệu & tự tắt Auto-PC2 để bảo vệ API!");
+        }
+        loadPersistedUserPrefs();
+        const selMS = document.getElementById("spMinScoreSelect");
+        if (selMS) selMS.value = String(state.minScoreThreshold);
+        const selMP = document.getElementById("spMinPowerSelect");
+        if (selMP) selMP.value = String(state.minPowerThreshold);
+        const selAS = document.getElementById("spAutoSideSelect");
+        if (selAS) selAS.value = String(state.autoSideFilter);
         loadBellHistoryByUid(state.userUid);
+        updateAutoStatusPill();
+        if (state.activeTab) {
+          renderVerificationLog();
+          renderWatchlistBar();
+        }
       }
       if (Number(ctx.equity) > 0) {
         state.accountEquity = Number(ctx.equity);
