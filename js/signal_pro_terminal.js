@@ -1435,12 +1435,14 @@
         cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
       };
     } else if (vwap3Pat === "+++" && abovePoc) {
-      if (vetoCompassLong || vetoCvdLong || btcDumpDanger) {
+      if (vetoCompassLong || vetoCvdLong || btcDumpDanger || hasBlockingTrapForSide(redTraps, "LONG")) {
+        const blkTrap = redTraps.find(t => t && t.severity === "danger" && (!t.side || t.side === "BOTH" || t.side === "LONG"));
+        const blkTitle = blkTrap ? blkTrap.title : "Ngược La Bàn 2h / CVD Xả";
         entryLight = {
           code: "BLOCK",
-          label: "⛔ KHÓA — NGƯỢC LA BÀN 2H / CVD XẢ",
-          shortReason: "Veto vĩ mô ngược phe Mua",
-          actionHint: "3 khung VWAP thuận nhưng La Bàn 2h / CVD / BTC đang xả đối kháng — đứng ngoài bảo toàn vốn.",
+          label: `⛔ KHÓA LONG — ${blkTitle.toUpperCase()}`,
+          shortReason: `Bẫy Đỏ nghiêm trọng: ${blkTitle}`,
+          actionHint: `🚫 ĐANG KHÓA ĐỒNG BỘ (HUD + Đồng Hồ + Nút MUA)! Phát hiện Bẫy Đỏ: ${blkTitle} — đứng ngoài bảo toàn vốn hoặc chờ hết bẫy!`,
           cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
         };
       } else if (h1Trend === "BEAR" || h4Trend === "BEAR") {
@@ -1494,12 +1496,14 @@
         cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
       };
     } else if (vwap3Pat === "---" && belowPoc) {
-      if (vetoCompassShort || vetoCvdShort || btcPumpDanger) {
+      if (vetoCompassShort || vetoCvdShort || btcPumpDanger || hasBlockingTrapForSide(redTraps, "SHORT")) {
+        const blkTrap = redTraps.find(t => t && t.severity === "danger" && (!t.side || t.side === "BOTH" || t.side === "SHORT"));
+        const blkTitle = blkTrap ? blkTrap.title : "Ngược La Bàn 2h / CVD Gom";
         entryLight = {
           code: "BLOCK",
-          label: "⛔ KHÓA — NGƯỢC LA BÀN 2H / CVD GOM",
-          shortReason: "Veto vĩ mô ngược phe Bán",
-          actionHint: "3 khung VWAP giảm nhưng La Bàn 2h / CVD / BTC đang bơm đối kháng — đứng ngoài bảo toàn vốn.",
+          label: `⛔ KHÓA SHORT — ${blkTitle.toUpperCase()}`,
+          shortReason: `Bẫy Đỏ nghiêm trọng: ${blkTitle}`,
+          actionHint: `🚫 ĐANG KHÓA ĐỒNG BỘ (HUD + Đồng Hồ + Nút BÁN)! Phát hiện Bẫy Đỏ: ${blkTitle} — đứng ngoài bảo toàn vốn hoặc chờ hết bẫy!`,
           cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
         };
       } else if (h1Trend === "BULL" || h4Trend === "BULL") {
