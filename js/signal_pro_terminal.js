@@ -189,7 +189,7 @@
     autoEnterEnabled: false,
     autoSideFilter: "BOTH", // BOTH | LONG | SHORT
     minScoreThreshold: 6,
-    minPowerThreshold: 70,
+    minPowerThreshold: 75,
     lastAutoAckText: "",
     lastGlobalAutoEnterTs: 0, // [V4.0.4 PRO FIX]: Giãn cách toàn cục 4s giữa 2 lệnh Auto-Entry chống ghi đè nhau trên bot_commands/{uid}!
     lastHtmlCache: new Map(),
@@ -1776,13 +1776,19 @@
       state.verificationLog = [];
     }
     try {
-      const savedCfg = JSON.parse(localStorage.getItem("tm_sp_threshold_cfg_v4") || localStorage.getItem("tm_sp_threshold_cfg_v2") || "null");
-      if (savedCfg && typeof savedCfg === "object") {
-        const ms = Number(savedCfg.minScore);
+      const savedV5 = JSON.parse(localStorage.getItem("tm_sp_threshold_cfg_v5") || "null");
+      if (savedV5 && typeof savedV5 === "object") {
+        const ms = Number(savedV5.minScore);
         if ([5, 6, 7, 8].includes(ms)) state.minScoreThreshold = ms;
         else if (ms === 4) state.minScoreThreshold = 5;
-        if ([60, 65, 70, 75, 80].includes(Number(savedCfg.minPower))) state.minPowerThreshold = Number(savedCfg.minPower);
-        if (["BOTH", "LONG", "SHORT"].includes(String(savedCfg.autoSide || ""))) state.autoSideFilter = String(savedCfg.autoSide);
+        if ([60, 65, 70, 75, 80].includes(Number(savedV5.minPower))) state.minPowerThreshold = Number(savedV5.minPower);
+        if (["BOTH", "LONG", "SHORT"].includes(String(savedV5.autoSide || ""))) state.autoSideFilter = String(savedV5.autoSide);
+      } else {
+        // [V4.1.18b PRO]: Lần đầu lên bản mới -> tự áp mặc định chuẩn kiểm chứng (6–7/8 · ≥75% Lực), giữ nguyên chiều autoSide nếu đã chọn trước đó.
+        const savedOld = JSON.parse(localStorage.getItem("tm_sp_threshold_cfg_v4") || localStorage.getItem("tm_sp_threshold_cfg_v2") || "null");
+        if (savedOld && ["BOTH", "LONG", "SHORT"].includes(String(savedOld.autoSide || ""))) {
+          state.autoSideFilter = String(savedOld.autoSide);
+        }
       }
     } catch (_) {}
     try {
@@ -2037,7 +2043,7 @@
 
   function saveThresholdPrefs() {
     try {
-      localStorage.setItem("tm_sp_threshold_cfg_v4", JSON.stringify({
+      localStorage.setItem("tm_sp_threshold_cfg_v5", JSON.stringify({
         minScore: state.minScoreThreshold,
         minPower: state.minPowerThreshold,
         autoSide: state.autoSideFilter
@@ -5742,7 +5748,7 @@
     if (selMinPower) {
       selMinPower.value = String(state.minPowerThreshold);
       selMinPower.addEventListener("change", () => {
-        state.minPowerThreshold = Number(selMinPower.value) || 70;
+        state.minPowerThreshold = Number(selMinPower.value) || 75;
         saveThresholdPrefs();
         updateAutoStatusPill();
         showPinToast(`⚙️ Đã đổi ngưỡng tự canh sang: ≥ ${state.minScoreThreshold}/8 Trụ & ≥ ${state.minPowerThreshold}% Lực phe.`);
