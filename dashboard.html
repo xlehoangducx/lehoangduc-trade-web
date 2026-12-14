@@ -1911,12 +1911,12 @@
             <!-- Thanh Tiêu Đề Cặp + Giá + Phân Lớp + Bộ Chỉnh Đòn Bẩy/Vốn + MUA/BÁN NGAY -->
             <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span id="spCurrentSymbol" class="text-lg sm:text-xl font-black text-white mono-font">BTC/USDT</span>
-                <span id="spCurrentPrice" class="text-lg sm:text-xl font-black text-amber-400 mono-font">--</span>
-                <span id="spPriceChgBadge" class="px-2 py-0.5 rounded-lg text-[11px] font-black mono-font bg-white/10 text-gray-300">0.00%</span>
-                <span id="spAssetClassBadge" class="px-2 py-0.5 rounded-full text-[10px] font-black border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
-                <span id="spH1TrendBadge" class="px-2 py-0.5 rounded-full text-[10px] font-black border bg-white/5 text-gray-300 border-white/15" title="Xu hướng khung lớn 1H (EMA20/EMA50 + VWAP 1H) chống vào ngược sóng chính">1H: --</span>
-                <span id="spLiveSignalPulseBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-black border" title="Tín hiệu của cặp anh đang xem vẫn đang giữ lực mạnh (đã xác nhận xem — giữ hiệu ứng nháy nhẹ để yên tâm gồng)"></span>
+                <span id="spCurrentSymbol" class="text-xl sm:text-2xl font-black text-white mono-font">BTC/USDT</span>
+                <span id="spCurrentPrice" class="text-xl sm:text-2xl font-black text-amber-400 mono-font">--</span>
+                <span id="spPriceChgBadge" class="px-2 py-0.5 rounded-lg text-[12px] font-black mono-font bg-white/10 text-gray-300">0.00%</span>
+                <span id="spAssetClassBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
+                <span id="spH1TrendBadge" class="px-2.5 py-0.5 rounded-full text-[11.5px] font-black border bg-white/5 text-gray-300 border-white/15" title="Xu hướng khung lớn 1H (EMA20/EMA50 + VWAP 1H) chống vào ngược sóng chính">1H: --</span>
+                <span id="spLiveSignalPulseBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11.5px] font-black border" title="Tín hiệu của cặp anh đang xem vẫn đang giữ lực mạnh (đã xác nhận xem — giữ hiệu ứng nháy nhẹ để yên tâm gồng)"></span>
                 <a id="spTopBinanceBtn" href="https://www.binance.com/vi/futures/BTCUSDT" target="_blank" rel="noopener noreferrer"
                   title="Mở ngay cặp này trên sàn Binance Futures"
                   class="px-2 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 text-[11px] font-bold transition inline-flex items-center gap-1">
@@ -1977,22 +1977,22 @@
               </div>
             </div>
 
-            <!-- [V4.1.7 PRO — PRIORITY DECISION HUD]: KHUNG QUAN SÁT TRỌNG TÂM (ĐÈN QUYẾT ĐỊNH + VỊ TRÍ SÓNG + LA BÀN MTF 4 KHUNG + VWAP 15P) -->
+            <!-- [V4.1.8 PRO — PRIORITY DECISION HUD]: KHUNG QUAN SÁT TRỌNG TÂM CỠ TO DỄ ĐỌC + ANTI-FOMO SYNC -->
             <div id="spMtfConfluenceBar" class="w-full mono-font">
-              <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#0d1322] border border-cyan-500/20 text-[10px]">
+              <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#0d1322] border border-cyan-500/20 text-[12px]">
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="font-black text-cyan-300">🧭 MTF:</span>
-                  <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">1p --</span>
-                  <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">5p --</span>
-                  <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">15p --</span>
-                  <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">1H --</span>
+                  <span class="px-2 py-0.5 rounded bg-white/5 text-gray-400">1p --</span>
+                  <span class="px-2 py-0.5 rounded bg-white/5 text-gray-400">5p --</span>
+                  <span class="px-2 py-0.5 rounded bg-white/5 text-gray-400">15p --</span>
+                  <span class="px-2 py-0.5 rounded bg-white/5 text-gray-400">1H --</span>
                 </div>
-                <span class="text-gray-400">Đang tính hợp lưu đa khung chuẩn quỹ V4.1.7...</span>
+                <span class="text-gray-400">Đang tính hợp lưu đa khung chuẩn quỹ V4.1.8...</span>
               </div>
             </div>
 
-            <!-- [V4.1.7 PRO]: THANH MỐC COPY LIMIT GỌN NHẸ (VWAP 3K · POC 24H · ICT CE FVG / OTE) CÓ NÚT THU GỌN -->
-            <div id="spVwap3tfRulerBar" class="flex flex-col gap-1 px-2 py-1.5 rounded-lg bg-[#0e1320]/90 border border-white/10 text-[9.5px] mono-font">
+            <!-- [V4.1.8 PRO]: THANH MỐC COPY LIMIT RÕ NÉT (VWAP 3K · POC 24H · ICT CE FVG / OTE) CÓ NÚT THU GỌN -->
+            <div id="spVwap3tfRulerBar" class="flex flex-col gap-1.5 px-2.5 py-2 rounded-lg bg-[#0e1320]/90 border border-white/10 text-[11px] mono-font">
               <span class="text-gray-400">Đang tính Đèn Hội Tụ Entry 3 Khung VWAP (1p · 5p · 15p) + POC 24h...</span>
             </div>
 
@@ -2045,14 +2045,14 @@
           <div id="spRightPane" class="flex flex-col gap-2.5">
 
             <!-- KHỐI A: ĐỒNG HỒ KIM SỨC MẠNH 2 PHE V4.0 (GẮN 4 KHIÊN VETO CỨNG & CHẾ ĐỘ THỊ TRƯỜNG) -->
-            <div class="kenzo-card p-3 border-white/10 space-y-2">
+            <div class="kenzo-card p-3.5 border-white/10 space-y-2.5">
               <div class="flex items-center justify-between gap-1.5">
-                <span class="text-xs font-black text-white uppercase tracking-wide">⚡ ĐỒNG HỒ LỰC V4.0 (8 TRỤ + 4 VETO)</span>
-                <span id="spGaugeVerdictPill" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/10 text-gray-300">ĐANG ĐO</span>
+                <span class="text-[13px] font-black text-white uppercase tracking-wide">⚡ ĐỒNG HỒ LỰC V4.0 (8 TRỤ + 4 VETO)</span>
+                <span id="spGaugeVerdictPill" class="text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-white/10 text-gray-300">ĐANG ĐO</span>
               </div>
 
               <!-- Huy hiệu Chế Độ Giao Dịch (Thuận Sóng / Đảo Chiều Xác Nhận / Cấm Dao Rơi) + 4 Khiên Veto Cứng -->
-              <div id="spV4VetoStrip" class="flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-lg bg-black/45 border border-white/10 text-[10px] mono-font">
+              <div id="spV4VetoStrip" class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg bg-black/45 border border-white/10 text-[11px] mono-font">
                 <span class="text-gray-400">⏳ Đang quét 4 Khiên Veto chuẩn quỹ...</span>
               </div>
 
@@ -2078,25 +2078,25 @@
                     <circle cx="110" cy="102" r="7" fill="#fbbf24" stroke="#090d16" stroke-width="2.5"/>
                   </g>
                 </svg>
-                <div id="spGaugeVerdict" class="text-xs font-black text-gray-300 text-center mt-1.5">Đang đo cân bằng 2 phe...</div>
+                <div id="spGaugeVerdict" class="w-full text-[13.5px] font-black text-gray-200 text-center mt-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 leading-snug">Đang đo cân bằng 2 phe...</div>
               </div>
 
               <!-- 2 Ô Điểm Lớn Đặt Cạnh Nhau: PHE MUA vs PHE BÁN (8 TRỤ CHUẨN QUỸ V4.0) -->
               <div class="grid grid-cols-2 gap-2">
                 <div id="spScoreCardLong" class="p-2.5 rounded-xl bg-emerald-500/[0.08] border border-emerald-500/30 text-center">
-                  <div class="text-[10px] font-black text-emerald-300 uppercase">🟢 PHE MUA (LONG)</div>
+                  <div class="text-[11px] font-black text-emerald-300 uppercase">🟢 PHE MUA (LONG)</div>
                   <div class="flex items-baseline justify-center gap-1 mt-0.5">
-                    <span id="spBigLongScore" class="text-2xl font-black text-emerald-400 mono-font">0</span>
-                    <span class="text-xs text-gray-400 mono-font">/8</span>
-                    <span id="spGaugeBullPct" class="text-[11px] font-bold text-emerald-300 ml-1">50%</span>
+                    <span id="spBigLongScore" class="text-3xl font-black text-emerald-400 mono-font">0</span>
+                    <span class="text-sm text-gray-400 mono-font">/8</span>
+                    <span id="spGaugeBullPct" class="text-[13px] font-black text-emerald-300 ml-1">50%</span>
                   </div>
                 </div>
                 <div id="spScoreCardShort" class="p-2.5 rounded-xl bg-rose-500/[0.08] border border-rose-500/30 text-center">
-                  <div class="text-[10px] font-black text-rose-300 uppercase">🔴 PHE BÁN (SHORT)</div>
+                  <div class="text-[11px] font-black text-rose-300 uppercase">🔴 PHE BÁN (SHORT)</div>
                   <div class="flex items-baseline justify-center gap-1 mt-0.5">
-                    <span id="spBigShortScore" class="text-2xl font-black text-rose-400 mono-font">0</span>
-                    <span class="text-xs text-gray-400 mono-font">/8</span>
-                    <span id="spGaugeBearPct" class="text-[11px] font-bold text-rose-300 ml-1">50%</span>
+                    <span id="spBigShortScore" class="text-3xl font-black text-rose-400 mono-font">0</span>
+                    <span class="text-sm text-gray-400 mono-font">/8</span>
+                    <span id="spGaugeBearPct" class="text-[13px] font-black text-rose-300 ml-1">50%</span>
                   </div>
                 </div>
               </div>
@@ -2334,7 +2334,7 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_7"></script>
+  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_8"></script>
   <script type="module" src="js/dashboard_v2.js?v=20261210_pro_vi_v4_1_4"></script>
   <script>
     lucide.createIcons();

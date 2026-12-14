@@ -1423,13 +1423,13 @@
           actionHint: "3 khung VWAP thuận nhưng La Bàn 2h / CVD / BTC đang xả đối kháng — đứng ngoài đợi.",
           cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
         };
-      } else if (distVwap1mPct > 1.0) {
+      } else if (distVwap1mPct > 1.0 || distVwap5mPct >= 4.0) {
         entryLight = {
           code: "WARN_FOMO",
-          label: `⚠️ XA VWAP 1p (+${distVwap1mPct.toFixed(2)}%) — Đợi hồi sát`,
-          shortReason: "Cách VWAP 1p > +1% (dễ gồng lỗ nhịp hồi)",
-          actionHint: `Xu hướng thuận Mua (+++ · >POC) nhưng giá đã chạy xa VWAP 1p (+${distVwap1mPct.toFixed(2)}%) — ưu tiên chờ hồi sát ${fmtPrice(vwap1mVal)} để giảm MAE!`,
-          cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
+          label: `⚠️ XA VWAP 1p (+${distVwap1mPct.toFixed(2)}%) — CẤM ĐU MARKET`,
+          shortReason: `Cách VWAP 1p +${distVwap1mPct.toFixed(2)}% · 5p +${distVwap5mPct.toFixed(2)}% (SL tăng 3.5× nếu đu Market)`,
+          actionHint: `🚫 CẤM BẤM MARKET! Giá đã chạy xa VWAP 1p (+${distVwap1mPct.toFixed(2)}%) / 5p (+${distVwap5mPct.toFixed(2)}%) — bấm Copy VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc ★ Tâm FVG đặt Limit đón hồi!`,
+          cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
       } else {
         entryLight = {
@@ -1457,13 +1457,13 @@
           actionHint: "3 khung VWAP giảm nhưng La Bàn 2h / CVD / BTC đang bơm đối kháng — đứng ngoài đợi.",
           cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
         };
-      } else if (distVwap1mPct < -1.0) {
+      } else if (distVwap1mPct < -1.0 || distVwap5mPct <= -4.0) {
         entryLight = {
           code: "WARN_FOMO",
-          label: `⚠️ XA VWAP 1p (${distVwap1mPct.toFixed(2)}%) — Đợi hồi sát`,
-          shortReason: "Cách VWAP 1p > 1% dưới đường vàng",
-          actionHint: `Xu hướng thuận Bán (--- · <POC) nhưng giá đã rơi xa VWAP 1p (${distVwap1mPct.toFixed(2)}%) — ưu tiên chờ hồi sát ${fmtPrice(vwap1mVal)} để giảm MAE!`,
-          cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
+          label: `⚠️ XA VWAP 1p (${distVwap1mPct.toFixed(2)}%) — CẤM ĐU MARKET`,
+          shortReason: `Cách VWAP 1p ${distVwap1mPct.toFixed(2)}% · 5p ${distVwap5mPct.toFixed(2)}% (dễ bị giật hồi cắt SL)`,
+          actionHint: `🚫 CẤM BẤM MARKET! Giá đã rơi xa VWAP 1p (${distVwap1mPct.toFixed(2)}%) / 5p (${distVwap5mPct.toFixed(2)}%) — bấm Copy VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc ★ Tâm FVG đặt Limit đón hồi!`,
+          cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
       } else {
         entryLight = {
@@ -2376,43 +2376,50 @@
     const isLong = cur.side === "LONG";
     const timeStr = new Date(cur.ts).toLocaleTimeString("vi-VN", { hour12: false });
     const cntTag = cur.count60m > 1 ? ` · Lần #${cur.count60m}/60p` : "";
-    const nextCls = `flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] font-black transition ${
+    const isFomoBell = !cur.isPriceAlert && !cur.isReversal && cur.entryLightCode === "WARN_FOMO";
+    const fomoBadgeHtml = isFomoBell
+      ? `<span class="px-2 py-0.5 rounded-md bg-amber-400/25 border border-amber-300/75 text-amber-100 font-black">⚠️ XA VWAP (${Number(cur.dist1mPct || 0) >= 0 ? "+" : ""}${Number(cur.dist1mPct || 0).toFixed(1)}%) · CHỈ ĐẶT LIMIT!</span>`
+      : "";
+    const nextCls = `flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-[12.5px] sm:text-[13px] font-black transition ${
       cur.isPriceAlert
         ? "border-sky-400/70 bg-sky-500/20 text-sky-100"
-        : (isLong ? "sp-chip-alert-long text-emerald-100" : "sp-chip-alert-short text-rose-100")
+        : (isFomoBell
+            ? "border-amber-400/80 bg-amber-500/20 text-amber-100"
+            : (isLong ? "sp-chip-alert-long text-emerald-100" : "sp-chip-alert-short text-rose-100"))
     }`;
     if (el.className !== nextCls) el.className = nextCls;
     const html = cur.isPriceAlert
       ? `
       <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${escapeHtml(cur.pair)}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
-        <span class="animate-bounce inline-block text-sm">🔔</span>
+        <span class="animate-bounce inline-block text-base">🔔</span>
         <span>CHẠM MỐC CANH GIÁ (${timeStr}):</span>
         <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(cur.pair)}</span>
         <span class="text-amber-200">${escapeHtml(cur.alertLabel || "Mốc giá")}: ${escapeHtml(cur.alertPriceDisp || "")}</span>
-        <span class="text-[10px] font-bold opacity-90">→ Soi nến 1p &amp; CVD ngay ↗</span>
+        <span class="text-[11.5px] font-bold opacity-95">→ Soi nến 1p &amp; CVD ngay ↗</span>
       </button>
-      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Xác nhận đã xem &amp; ẩn thông báo" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Xác nhận đã xem &amp; ẩn thông báo" class="px-2 py-0.5 rounded hover:bg-white/15 text-sm">✕</button>
     `
       : (cur.isReversal
         ? `
       <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" class="flex flex-wrap items-center gap-2 text-left hover:underline">
-        <span class="animate-bounce inline-block text-sm">⚠️</span>
+        <span class="animate-bounce inline-block text-base">⚠️</span>
         <span>ĐẢO CHIỀU SÓNG NGAY (${timeStr}):</span>
         <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(cur.pair)}</span>
         <span>${isLong ? "🟢 CHUYỂN MUA (LONG)" : "🔴 CHUYỂN BÁN (SHORT)"} ${cur.score}/8 · ${cur.powerPct}%</span>
-        <span class="text-[10px] font-bold opacity-90">→ Bấm xác nhận đã biết ✓</span>
+        <span class="text-[11.5px] font-bold opacity-95">→ Bấm xác nhận đã biết ✓</span>
       </button>
-      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Xác nhận đã xem" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Xác nhận đã xem" class="px-2 py-0.5 rounded hover:bg-white/15 text-sm">✕</button>
     `
         : `
       <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${escapeHtml(cur.pair)}')" class="flex flex-wrap items-center gap-2 text-left hover:underline">
-        <span class="animate-bounce inline-block text-sm">🔔</span>
+        <span class="animate-bounce inline-block text-base">🔔</span>
         <span>VỪA BÁO CHUÔNG (${timeStr}${cntTag}):</span>
         <span class="px-2 py-0.5 rounded bg-black/50 text-white mono-font">${formatDisplayPair(cur.pair)}</span>
         <span>${isLong ? "🟢 MUA (LONG)" : "🔴 BÁN (SHORT)"} ${cur.score}/8 · ${cur.powerPct}%</span>
-        <span class="text-[10px] font-bold opacity-90">→ Bấm xem ngay ↗</span>
+        ${fomoBadgeHtml}
+        <span class="text-[11.5px] font-bold opacity-95">→ Bấm xem ngay ↗</span>
       </button>
-      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Xác nhận đã xem &amp; ẩn thông báo" class="px-1.5 py-0.5 rounded hover:bg-white/15 text-xs">✕</button>
+      <button onclick="window.SignalProTerminal && window.SignalProTerminal.dismissAlertBanner()" title="Xác nhận đã xem &amp; ẩn thông báo" class="px-2 py-0.5 rounded hover:bg-white/15 text-sm">✕</button>
     `);
     setHtmlIfChanged("spAlertBanner", html);
   }
@@ -2493,12 +2500,15 @@
     } else if (!isSameSideAcked || isDirectionFlip) {
       const bannerNeedsRefresh = isDirectionFlip || shouldCountBell || !prevBanner || prevBanner.pair !== clean || prevBanner.side !== side || Number(prevBanner.score || 0) < Number(meta?.score || 0);
       if (bannerNeedsRefresh) {
+        const _aBell = meta?.analysis || (clean === state.symbol ? state.lastAnalysis : null);
         state.latestAlertBanner = {
           pair: clean,
           side,
           score: meta?.score || 0,
           powerPct: meta?.powerPct || 0,
           price: meta?.price || 0,
+          entryLightCode: _aBell?.vwap3tf?.entryLight?.code || "",
+          dist1mPct: Number(_aBell?.vwap3tf?.dist1mPct || 0),
           count15m: bellCnt15m,
           count60m: bellCnt60m,
           isReversal: isViewingCur && isDirectionFlip,
@@ -4017,15 +4027,15 @@
 
     const metersHtml = `
       <div class="flex items-center justify-between">
-        <span class="text-xs font-black text-white uppercase">📊 DÒNG TIỀN QUỸ &amp; RỦI RO ATR</span>
-        <span class="text-[10px] ${a.isAtrBomb ? "text-rose-300 font-black animate-pulse" : "text-amber-300 font-bold"}">${a.isAtrBomb ? `💣 SL ĐỘNG ${a.dynSlPct}%` : "Vạch vàng = Chuẩn"}</span>
+        <span class="text-[13px] font-black text-white uppercase">📊 DÒNG TIỀN QUỸ &amp; RỦI RO ATR</span>
+        <span class="text-[11px] ${a.isAtrBomb ? "text-rose-300 font-black animate-pulse" : "text-amber-300 font-bold"}">${a.isAtrBomb ? `💣 SL ĐỘNG ${a.dynSlPct}%` : "Vạch vàng = Chuẩn"}</span>
       </div>
 
       <!-- 1. Cột Lực Khớp Chủ Động 60s + Đối chiếu CVD Đa Nến 1.5h / CMF20 (V4.0) -->
       <div class="space-y-1">
-        <div class="flex items-center justify-between text-[11px]">
-          <span class="text-gray-300 font-semibold">Khớp 60s <span class="text-[9px] text-gray-500">(trọng số nhỏ)</span></span>
-          <span class="mono-font font-bold ${a.netDelta60s >= 0 ? "text-emerald-400" : "text-rose-400"}">
+        <div class="flex items-center justify-between text-[12px]">
+          <span class="text-gray-200 font-semibold">Khớp 60s <span class="text-[10px] text-gray-400">(trọng số nhỏ)</span></span>
+          <span class="mono-font font-black ${a.netDelta60s >= 0 ? "text-emerald-400" : "text-rose-400"}">
             ${a.netDelta60s >= 0 ? "+" : ""}${fmtCompactUsd(a.netDelta60s)}
           </span>
         </div>
@@ -4033,18 +4043,18 @@
           <div class="h-full bg-emerald-500 transition-all duration-300" style="width:${a.takerBuyPct.toFixed(1)}%"></div>
           <div class="h-full bg-rose-500 transition-all duration-300" style="width:${a.takerSellPct.toFixed(1)}%"></div>
         </div>
-        <div class="flex justify-between text-[10px] mono-font">
-          <span class="text-emerald-400">60s Mua: ${a.takerBuyPct.toFixed(0)}%</span>
+        <div class="flex justify-between text-[11px] mono-font">
+          <span class="text-emerald-400 font-bold">60s Mua: ${a.takerBuyPct.toFixed(0)}%</span>
           <span class="${cvd6Pct >= 0 ? "text-emerald-300" : "text-rose-300"} font-black">CVD 1.5h: ${cvd6Pct >= 0 ? "+" : ""}${cvd6Pct}% · CMF: ${cmfPct >= 0 ? "+" : ""}${cmfPct}%</span>
-          <span class="text-rose-400">Bán: ${a.takerSellPct.toFixed(0)}%</span>
+          <span class="text-rose-400 font-bold">Bán: ${a.takerSellPct.toFixed(0)}%</span>
         </div>
       </div>
 
       <!-- 2. Cột Độ Mạnh Sóng (ATR 15p) + Tỷ lệ SL/ATR & Bom Râu (V4.0) -->
       <div class="space-y-1">
-        <div class="flex items-center justify-between text-[11px]">
-          <span class="text-gray-300 font-semibold">Sóng ATR 15p · <span class="${a.slAtrRatio < 0.6 ? "text-rose-400 font-black" : "text-cyan-300"}">SL=${a.slAtrRatio.toFixed(2)}×ATR</span></span>
-          <span class="mono-font font-bold ${a.isAtrBomb ? "text-rose-400" : (atrPass ? "text-emerald-400" : "text-amber-300")}">${a.atr15.toFixed(2)}% <span class="text-gray-500">/ ${pL.minAtrPct.toFixed(1)}–${a.atrBombCap.toFixed(1)}%</span></span>
+        <div class="flex items-center justify-between text-[12px]">
+          <span class="text-gray-200 font-semibold">Sóng ATR 15p · <span class="${a.slAtrRatio < 0.6 ? "text-rose-400 font-black" : "text-cyan-300 font-bold"}">SL=${a.slAtrRatio.toFixed(2)}×ATR</span></span>
+          <span class="mono-font font-black ${a.isAtrBomb ? "text-rose-400" : (atrPass ? "text-emerald-400" : "text-amber-300")}">${a.atr15.toFixed(2)}% <span class="text-gray-400 font-semibold">/ ${pL.minAtrPct.toFixed(1)}–${a.atrBombCap.toFixed(1)}%</span></span>
         </div>
         <div class="relative w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
           <div class="h-full rounded-full transition-all duration-300 ${a.isAtrBomb ? "bg-rose-500" : (atrPass ? "bg-emerald-400" : "bg-amber-500/80")}" style="width:${atrPctBar.toFixed(1)}%"></div>
@@ -4054,9 +4064,9 @@
 
       <!-- 3. Cột Lực Tiền Vào (RVol 15p) + Sức Mạnh Tương Đối vs BTC (RS) -->
       <div class="space-y-1">
-        <div class="flex items-center justify-between text-[11px]">
-          <span class="text-gray-300 font-semibold">RVol 15p · ${a.isTradfiAsset ? "TradFi" : `RS vs BTC: <strong class="${rs3Val >= 0 ? "text-emerald-400" : "text-rose-400"}">${rs3Val >= 0 ? "+" : ""}${rs3Val.toFixed(2)}%</strong>`}</span>
-          <span class="mono-font font-bold ${rvolPass ? "text-emerald-400" : "text-amber-300"}">${a.rvol15.toFixed(2)}x <span class="text-gray-500">/ ≥${pL.minRvol.toFixed(2)}x</span></span>
+        <div class="flex items-center justify-between text-[12px]">
+          <span class="text-gray-200 font-semibold">RVol 15p · ${a.isTradfiAsset ? "TradFi" : `RS vs BTC: <strong class="${rs3Val >= 0 ? "text-emerald-400" : "text-rose-400"}">${rs3Val >= 0 ? "+" : ""}${rs3Val.toFixed(2)}%</strong>`}</span>
+          <span class="mono-font font-black ${rvolPass ? "text-emerald-400" : "text-amber-300"}">${a.rvol15.toFixed(2)}x <span class="text-gray-400 font-semibold">/ ≥${pL.minRvol.toFixed(2)}x</span></span>
         </div>
         <div class="relative w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
           <div class="h-full rounded-full transition-all duration-300 ${rvolPass ? "bg-cyan-400" : "bg-amber-500/80"}" style="width:${rvolBar.toFixed(1)}%"></div>
@@ -4067,9 +4077,9 @@
       <!-- 4. Dòng Tiền Hợp Đồng (OI 5p · 15p · 1H x Giá) + Nhịp BTC + RS 3h & Funding gọn 2 ô -->
       <div class="grid grid-cols-2 gap-2 pt-1">
         <div class="p-2 rounded-xl bg-black/45 border border-white/10">
-          <div class="text-[9px] text-gray-400 uppercase font-bold">Tiền Hợp Đồng (OI 5p·15p·1H)</div>
-          <div class="text-[11px] font-black ${a.oiQuadrant.tone} mt-0.5">${a.oiQuadrant.label}</div>
-          <div class="text-[10px] text-gray-400 mono-font">${a.oiQuadrant.detail}</div>
+          <div class="text-[10px] text-gray-400 uppercase font-bold">Tiền Hợp Đồng (OI 5p·15p·1H)</div>
+          <div class="text-[12px] font-black ${a.oiQuadrant.tone} mt-0.5">${a.oiQuadrant.label}</div>
+          <div class="text-[11px] text-gray-300 mono-font">${a.oiQuadrant.detail}</div>
           ${(() => {
             const o15 = Number(state.oiChange15mPct || 0);
             const o1h = Number(state.oiChange1hPct || 0);
@@ -4345,42 +4355,42 @@
     }
     if (elAssetNote) elAssetNote.textContent = a.profile.note;
 
-    // [V4.1.7 PRO — PRIORITY DECISION HUD]: Gộp Đèn Quyết Định + Vị Trí Sóng + La Bàn MTF 4 Khung + VWAP 15p
-    // vào 1 khung quan sát trọng tâm 2 cột (nổi bật theo trạng thái tín hiệu, liếc 1 giây nắm trọn tình hình!)
+    // [V4.1.8 PRO — PRIORITY DECISION HUD CỠ TO]: Gộp Đèn Quyết Định + Vị Trí Sóng + La Bàn MTF 4 Khung + VWAP 15p
+    // vào 1 khung quan sát trọng tâm 2 cột (cỡ chữ lớn rõ nét 13px–15px, liếc 1 giây nắm trọn tình hình!)
     const mtfBar = document.getElementById("spMtfConfluenceBar");
     if (mtfBar && a.mtf) {
       const elg = (a.vwap3tf && a.vwap3tf.entryLight) ? a.vwap3tf.entryLight : {};
       const ictHud = a.ict || null;
       const aboveVw = a.price >= a.vwap15;
       const vwGuide = aboveVw
-        ? `<span class="text-emerald-300 font-extrabold text-[10.5px]" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá TRÊN VWAP → phe Mua đang lãi → ưu tiên LONG thuận sóng!">🟡 TRÊN VWAP 15p (${a.vwapZ >= 0 ? "+" : ""}${a.vwapZ.toFixed(1)}σ) · Ưu tiên LONG</span>`
-        : `<span class="text-rose-300 font-extrabold text-[10.5px]" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá DƯỚI VWAP → phe Mua đang kẹp lỗ → ưu tiên SHORT, cấm bắt dao LONG!">🟡 DƯỚI VWAP 15p (${a.vwapZ.toFixed(1)}σ) · Ưu tiên SHORT</span>`;
+        ? `<span class="text-emerald-300 font-black text-[12px] sm:text-[12.5px]" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá TRÊN VWAP → phe Mua đang lãi → ưu tiên LONG thuận sóng!">🟡 TRÊN VWAP 15p (${a.vwapZ >= 0 ? "+" : ""}${a.vwapZ.toFixed(1)}σ) · Ưu tiên LONG</span>`
+        : `<span class="text-rose-300 font-black text-[12px] sm:text-[12.5px]" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá DƯỚI VWAP → phe Mua đang kẹp lỗ → ưu tiên SHORT, cấm bắt dao LONG!">🟡 DƯỚI VWAP 15p (${a.vwapZ.toFixed(1)}σ) · Ưu tiên SHORT</span>`;
       const hudBorderCls = (elg.code === "LONG_READY")
-        ? "border-emerald-400/70 bg-emerald-950/25 shadow-[0_0_16px_rgba(16,185,129,0.18)]"
+        ? "border-emerald-400/80 bg-emerald-950/30 shadow-[0_0_20px_rgba(16,185,129,0.22)]"
         : (elg.code === "SHORT_READY")
-          ? "border-rose-400/70 bg-rose-950/25 shadow-[0_0_16px_rgba(244,63,94,0.18)]"
+          ? "border-rose-400/80 bg-rose-950/30 shadow-[0_0_20px_rgba(244,63,94,0.22)]"
           : (elg.code === "BLOCK")
-            ? "border-rose-500/45 bg-[#160f1a]"
-            : "border-amber-400/55 bg-amber-950/15";
+            ? "border-rose-500/60 bg-[#1a0f1d]"
+            : "border-amber-400/70 bg-amber-950/20 shadow-[0_0_16px_rgba(251,191,36,0.12)]";
       const ictZoneBadgeHud = (ictHud && ictHud.zoneLabel)
-        ? `<span class="px-2 py-0.5 rounded-md border font-black text-[10.5px] ${ictHud.zoneCls}" title="Vị trí giá hiện tại trong sóng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ictHud.zoneLabel)}</span>`
+        ? `<span class="px-2.5 py-1 rounded-md border font-black text-[12px] ${ictHud.zoneCls}" title="Vị trí giá hiện tại trong sóng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ictHud.zoneLabel)}</span>`
         : "";
       const mtfHtml = `
-        <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-2 items-center p-2 rounded-xl border ${hudBorderCls} transition-colors">
-          <div class="lg:col-span-7 flex flex-col gap-1 min-w-0">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="px-2.5 py-0.5 rounded-md border font-black text-[12px] tracking-tight ${elg.cls || "bg-white/10 text-white border-white/20"}">${escapeHtml(elg.label || "⏳ Đang tính tín hiệu...")}</span>
+        <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center p-2.5 sm:p-3 rounded-xl border-2 ${hudBorderCls} transition-colors">
+          <div class="lg:col-span-7 flex flex-col gap-1.5 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-3 py-1 rounded-lg border font-black text-[14px] sm:text-[15px] tracking-tight ${elg.cls || "bg-white/10 text-white border-white/20"}">${escapeHtml(elg.label || "⏳ Đang tính tín hiệu...")}</span>
               ${ictZoneBadgeHud}
             </div>
-            <div class="text-[11px] font-semibold text-gray-100 leading-snug">${escapeHtml(elg.actionHint || "")}</div>
+            <div class="text-[12.5px] sm:text-[13px] font-bold text-white leading-snug">${escapeHtml(elg.actionHint || "")}</div>
           </div>
-          <div class="lg:col-span-5 flex flex-col lg:items-end gap-1 lg:border-l lg:border-white/10 lg:pl-2.5">
-            <div class="flex flex-wrap items-center gap-1">
-              <span class="font-black text-cyan-300 text-[10px] mr-0.5">🧭 MTF:</span>
-              <span class="px-1.5 py-0.5 rounded border font-black text-[10px] ${a.mtf.m1.cls}">1p ${a.mtf.m1.txt}</span>
-              <span class="px-1.5 py-0.5 rounded border font-black text-[10px] ${a.mtf.m5.cls}">5p ${a.mtf.m5.txt}</span>
-              <span class="px-1.5 py-0.5 rounded border font-black text-[10px] ${a.mtf.m15.cls}">15p ${a.mtf.m15.txt}</span>
-              <span class="px-1.5 py-0.5 rounded border font-black text-[10px] ${a.mtf.h1.cls}">1H ${a.mtf.h1.txt}</span>
+          <div class="lg:col-span-5 flex flex-col lg:items-end gap-1.5 lg:border-l lg:border-white/15 lg:pl-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-black text-cyan-300 text-[11.5px] mr-0.5">🧭 MTF:</span>
+              <span class="px-2 py-0.5 rounded-md border font-black text-[11.5px] sm:text-[12px] ${a.mtf.m1.cls}">1p ${a.mtf.m1.txt}</span>
+              <span class="px-2 py-0.5 rounded-md border font-black text-[11.5px] sm:text-[12px] ${a.mtf.m5.cls}">5p ${a.mtf.m5.txt}</span>
+              <span class="px-2 py-0.5 rounded-md border font-black text-[11.5px] sm:text-[12px] ${a.mtf.m15.cls}">15p ${a.mtf.m15.txt}</span>
+              <span class="px-2 py-0.5 rounded-md border font-black text-[11.5px] sm:text-[12px] ${a.mtf.h1.cls}">1H ${a.mtf.h1.txt}</span>
             </div>
             <div>${vwGuide}</div>
           </div>
@@ -4418,18 +4428,18 @@
           ? "bg-sky-400/25 text-sky-200 border-sky-400/70 ring-1 ring-sky-400/60"
           : "bg-white/[0.06] text-gray-300 border-white/15 hover:bg-sky-400/20 hover:text-sky-200";
         return `
-          <span class="inline-flex items-stretch rounded-md border bg-black/55 ${accentCls}${tfRing} overflow-hidden">
+          <span class="inline-flex items-stretch rounded-md border bg-black/55 ${accentCls}${tfRing} overflow-hidden text-[11px]">
             <button type="button" data-copy-price="${dispPrice}" data-copy-label="${label}"
               title="Bấm để copy giá ${dispPrice} (${label}) dán thẳng vào Binance (${state.copyDecimalComma ? "chuẩn VN dấu phẩy ," : "chuẩn EN dấu chấm ."})"
-              class="sp-copy-vwap-btn inline-flex items-center gap-1.5 px-2 py-1 hover:bg-white/10 active:scale-95 transition cursor-pointer">
-              <span class="font-bold opacity-85">${label}:</span>
-              <strong class="text-white">${dispPrice}</strong>
+              class="sp-copy-vwap-btn inline-flex items-center gap-1.5 px-2.5 py-1 hover:bg-white/10 active:scale-95 transition cursor-pointer">
+              <span class="font-bold opacity-90">${label}:</span>
+              <strong class="text-white text-[11.5px]">${dispPrice}</strong>
               ${dirBadge}
-              <span class="text-[9px] px-1 py-0.2 rounded bg-white/10 text-gray-200">📋</span>
+              <span class="text-[10px] px-1 py-0.2 rounded bg-white/10 text-gray-200">📋</span>
             </button>
             <button type="button" data-alert-id="${levelId}" data-alert-label="${label}" data-alert-price="${rawPriceDot}"
               title="${isArmed ? `Đang bật chuông chạm mốc ${label} — bấm để hủy` : `Bấm đặt chuông kêu ngay khi giá chạm ${label} (${dispPrice})`}"
-              class="sp-alert-vwap-btn px-1.5 py-1 border-l text-[10px] font-black transition cursor-pointer ${bellCls}">
+              class="sp-alert-vwap-btn px-2 py-1 border-l text-[11px] font-black transition cursor-pointer ${bellCls}">
               ${isArmed ? "🔔✓" : "🔔"}
             </button>
           </span>`;
@@ -4463,27 +4473,27 @@
           return pillChip(id, lbl, rawD, fmtCopyPrice(rawD), dPct, a.price >= val, cls, ring);
         };
         const oppBadge = ict.hasOppFvg
-          ? `<span class="text-[9px] px-1.5 py-0.5 rounded border border-amber-400/45 bg-amber-400/15 text-amber-200 font-bold" title="Có vùng FVG ngược chiều nằm ngay trước TP1 — không FOMO Market, ưu tiên chờ hồi về Smart Limit / OTE 0.705">⚠️ FVG Cản TP1</span>`
+          ? `<span class="text-[10.5px] px-2 py-0.5 rounded border border-amber-400/55 bg-amber-400/15 text-amber-200 font-black" title="Có vùng FVG ngược chiều nằm ngay trước TP1 — không FOMO Market, ưu tiên chờ hồi về Smart Limit / OTE 0.705">⚠️ FVG Cản TP1</span>`
           : "";
         const farBadge = ict.isFarLimit
-          ? `<span class="text-[9px] px-1.5 py-0.5 rounded border border-sky-400/45 bg-sky-500/15 text-sky-200 font-bold" title="Mốc ICT đang cách giá > 1.2% (sóng đã chạy mạnh). Nếu Đồng Hồ >= 6/8 & 3 khung VWAP thuận, ưu tiên bám VWAP 1p / 5p thay vì chờ OTE tít xa!">📍 Mốc xa (${ict.smartDistPct.toFixed(1)}%) → Bám VWAP 1p/5p</span>`
+          ? `<span class="text-[10.5px] px-2 py-0.5 rounded border border-sky-400/55 bg-sky-500/15 text-sky-200 font-black" title="Mốc ICT đang cách giá > 1.2% (sóng đã chạy mạnh). Nếu Đồng Hồ >= 6/8 & 3 khung VWAP thuận, ưu tiên bám VWAP 1p / 5p thay vì chờ OTE tít xa!">📍 Mốc xa (${ict.smartDistPct.toFixed(1)}%) → Bám VWAP 1p/5p</span>`
           : "";
-        const guideBtnHtml = `<button type="button" class="sp-toggle-ict-guide-btn text-[9px] px-1.5 py-0.5 rounded border cursor-pointer transition font-bold ${state.showIctGuide ? "border-violet-400/70 bg-violet-500/25 text-violet-100" : "border-white/20 bg-white/[0.06] text-gray-300 hover:bg-white/15"}" title="Mở/đóng hướng dẫn nhanh cách phối hợp Đồng Hồ + VWAP + ICT OTE/FVG theo khung 1p/5p/15p">${state.showIctGuide ? "✕ Đóng HD" : "❓ Cách dùng"}</button>`;
+        const guideBtnHtml = `<button type="button" class="sp-toggle-ict-guide-btn text-[10.5px] px-2 py-0.5 rounded border cursor-pointer transition font-bold ${state.showIctGuide ? "border-violet-400/70 bg-violet-500/25 text-violet-100" : "border-white/20 bg-white/[0.06] text-gray-200 hover:bg-white/15"}" title="Mở/đóng hướng dẫn nhanh cách phối hợp Đồng Hồ + VWAP + ICT OTE/FVG theo khung 1p/5p/15p">${state.showIctGuide ? "✕ Đóng HD" : "❓ Cách dùng"}</button>`;
         const guidePanelHtml = state.showIctGuide ? `
-          <div class="mt-1 p-2 rounded-lg border border-violet-400/35 bg-violet-950/40 text-[10px] text-gray-200 leading-relaxed space-y-1">
+          <div class="mt-1.5 p-2.5 rounded-lg border border-violet-400/40 bg-violet-950/45 text-[11.5px] text-gray-100 leading-relaxed space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <span class="font-black text-violet-200">📘 HIỂU NHANH CE FVG vs OTE &amp; CÁCH PHỐI HỢP ĐỒNG HỒ + VWAP</span>
-              <button type="button" class="sp-toggle-ict-guide-btn text-[9px] px-1.5 py-0.5 rounded border border-violet-400/40 bg-violet-500/20 text-violet-100 font-bold cursor-pointer">✕ Đóng</button>
+              <button type="button" class="sp-toggle-ict-guide-btn text-[10.5px] px-2 py-0.5 rounded border border-violet-400/45 bg-violet-500/25 text-violet-100 font-bold cursor-pointer">✕ Đóng</button>
             </div>
             <div>• <b>CE FVG là gì?</b> <b>FVG</b> là khoảng trống mất cân bằng giá của 3 cây nến (cá mập bơm/xả mạnh), còn <b>CE (50%)</b> là <b>tâm giữa</b> của vùng trống đó — nơi giá hay quay lại chạm rồi bật tiếp. Bấm thẳng ô tím <b>★ Tâm FVG (CE)</b> là copy ngay giá CE FVG để đặt Limit (còn <b>OTE 0.62 / 0.705</b> bên cạnh là mốc hồi sâu hơn để rải lệnh 2 hoặc dự phòng khi không có FVG!).</div>
-            <div>• <b>1. Xác nhận hướng (Xương sống):</b> Nhìn <b>Khung Trạng Thái trên cùng + Đồng Hồ ≥ 6/8 &amp; ≥ 70%</b> trước tiên.</div>
-            <div>• <b>2. Mốc ICT nằm GẦN (≤ 1.0%, sát VWAP 1p/5p — kèo hồi VK4/VK6):</b> Bấm Copy ô tím <b>★ Tâm FVG (CE)</b> (lệnh 1) hoặc <b>OTE 0.705</b> (lệnh 2) dán Limit Binance.</div>
-            <div>• <b>3. Mốc ICT nằm TÍT XA (&gt; 1.2% — sóng bơm/thác đổ VK1/VK5/VK8):</b> <u>ĐỪNG chờ OTE tít xa</u> dễ tuột tàu → bám <b>VWAP 1p (40–50%)</b> và <b>VWAP 5p (50–60%)</b> khi Đồng Hồ &amp; MTF thuận!</div>
+            <div>• <b>1. Luật sống còn (Chống thua lỗ):</b> CHỈ bấm Market khi <b>Đèn Quyết Định XANH/ĐỎ (LONG/SHORT CHUẨN)</b> + <b>Đồng Hồ ≥ 6/8 &amp; ≥ 70%</b> + <b>0 Bẫy Đỏ cùng chiều</b>. Thấy <b>⚠️ XA VWAP — CẤM ĐU MARKET</b> → tuyệt đối chỉ Copy đặt Limit đón hồi!</div>
+            <div>• <b>2. Mốc ICT nằm GẦN (≤ 1.0%, sát VWAP 1p/5p):</b> Bấm Copy ô tím <b>★ Tâm FVG (CE)</b> (lệnh 1) hoặc <b>OTE 0.705</b> (lệnh 2) dán Limit Binance.</div>
+            <div>• <b>3. Mốc ICT nằm TÍT XA (&gt; 1.2% — sóng bơm/thác đổ):</b> <u>ĐỪNG chờ OTE tít xa</u> dễ tuột tàu → bám Limit <b>VWAP 1p (40–50%)</b> và <b>VWAP 5p (50–60%)</b> khi Đồng Hồ &amp; MTF thuận!</div>
             <div>• <b>4. Chọn khung nến:</b> <b>15p</b> xem hướng &amp; bật <code>OTE/FVG ✓</code> → <b>5p</b> soi <code>CE FVG 5p</code> đặt Limit → <b>1p</b> bóp cò theo <code>VWAP 1p</code> (tắt <code>OTE/FVG ✕</code> ở 1p cho thoáng nến).</div>
           </div>` : "";
         ictRowHtml = `
-          <div class="flex flex-wrap items-center gap-1 pt-1 border-t border-white/10">
-            <span class="text-[9px] font-black text-violet-300 uppercase" title="Ô tím ★ đầu tiên = Mốc ưu tiên Copy (tâm 50% FVG = CE FVG, không có FVG mới lấy OTE 0.62). Các ô OTE bên cạnh để rải lệnh 2.">🎯 ICT (${ict.side === "SHORT" ? "BÁN" : "MUA"}):</span>
+          <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-white/10">
+            <span class="text-[10.5px] font-black text-violet-300 uppercase" title="Ô tím ★ đầu tiên = Mốc ưu tiên Copy (tâm 50% FVG = CE FVG, không có FVG mới lấy OTE 0.62). Các ô OTE bên cạnh để rải lệnh 2.">🎯 ICT (${ict.side === "SHORT" ? "BÁN" : "MUA"}):</span>
             ${ict.smartLimit > 0 ? mkIctChip("ICT_SMART", ict.smartLabel || "★ Tâm FVG (CE)", ict.smartLimit, "border-violet-400/75 text-violet-100", true) : ""}
             ${ict.hasFvg && ict.fvgCe > 0 && Math.abs(ict.fvgCe - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_FVG", `Tâm FVG ${ict.fvgTf}`, ict.fvgCe, "border-purple-400/45 text-purple-200", false) : ""}
             ${ict.hasDr && ict.ote62 > 0 && Math.abs(ict.ote62 - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_OTE62", "OTE 0.62", ict.ote62, "border-sky-400/35 text-sky-200/90", false) : ""}
@@ -4497,26 +4507,26 @@
       const chartModeTxt = state.showVwap3tf
         ? "VWAP chart: 3K"
         : (state.showVwap ? `VWAP chart: ${tfViName}` : "VWAP chart: TẮT");
-      const copyToggleBtn = `<button type="button" class="sp-toggle-copy-ruler-btn px-1.5 py-0.5 rounded border border-white/15 bg-white/[0.05] hover:bg-white/15 text-gray-300 font-bold text-[9px] cursor-pointer transition" title="Thu gọn hoặc mở rộng dải mốc Copy giá để nhìn biểu đồ nến rộng hơn">${state.showCopyRuler ? "▴ Thu gọn Copy" : "▾ Mở Mốc Copy (VWAP · POC · ICT)"}</button>`;
+      const copyToggleBtn = `<button type="button" class="sp-toggle-copy-ruler-btn px-2 py-0.5 rounded border border-white/20 bg-white/[0.06] hover:bg-white/15 text-gray-200 font-bold text-[10.5px] cursor-pointer transition" title="Thu gọn hoặc mở rộng dải mốc Copy giá để nhìn biểu đồ nến rộng hơn">${state.showCopyRuler ? "▴ Thu gọn Copy" : "▾ Mở Mốc Copy (VWAP · POC · ICT)"}</button>`;
       const v3Html = state.showCopyRuler ? `
-        <div class="flex flex-wrap items-center justify-between gap-1">
-          <div class="flex flex-wrap items-center gap-1">
-            <span class="text-[9px] font-black text-amber-300/90 uppercase mr-0.5">📏 VWAP/POC:</span>
-            ${pillChip("VWAP1M", "VWAP 1p", p1Raw, p1Str, v3.dist1mPct, v3.above1m, "border-yellow-400/40 text-yellow-200", state.timeframe === "1m")}
-            ${pillChip("VWAP5M", "VWAP 5p", p5Raw, p5Str, v3.dist5mPct, v3.above5m, "border-orange-400/40 text-orange-200", state.timeframe === "5m")}
-            ${pillChip("VWAP15M", "VWAP 15p", p15Raw, p15Str, v3.dist15mPct, v3.above15m, "border-fuchsia-400/40 text-fuchsia-200", state.timeframe === "15m")}
-            ${pillChip("POC24H", "POC 24h", pocRaw, pocStr, v3.distPocPct, v3.abovePoc, "border-cyan-400/40 text-cyan-200", false)}
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[10.5px] font-black text-amber-300 uppercase mr-0.5">📏 VWAP/POC:</span>
+            ${pillChip("VWAP1M", "VWAP 1p", p1Raw, p1Str, v3.dist1mPct, v3.above1m, "border-yellow-400/45 text-yellow-200", state.timeframe === "1m")}
+            ${pillChip("VWAP5M", "VWAP 5p", p5Raw, p5Str, v3.dist5mPct, v3.above5m, "border-orange-400/45 text-orange-200", state.timeframe === "5m")}
+            ${pillChip("VWAP15M", "VWAP 15p", p15Raw, p15Str, v3.dist15mPct, v3.above15m, "border-fuchsia-400/45 text-fuchsia-200", state.timeframe === "15m")}
+            ${pillChip("POC24H", "POC 24h", pocRaw, pocStr, v3.distPocPct, v3.abovePoc, "border-cyan-400/45 text-cyan-200", false)}
           </div>
-          <div class="flex items-center gap-1">
-            <span class="text-[9px] px-1.5 py-0.5 rounded border ${state.showVwap3tf ? "border-yellow-400/35 bg-yellow-400/10 text-yellow-200" : "border-white/10 bg-white/[0.03] text-gray-400"}">${chartModeTxt}</span>
+          <div class="flex items-center gap-1.5">
+            <span class="text-[10px] px-1.5 py-0.5 rounded border ${state.showVwap3tf ? "border-yellow-400/35 bg-yellow-400/10 text-yellow-200" : "border-white/10 bg-white/[0.03] text-gray-400"}">${chartModeTxt}</span>
             <button type="button"
               title="Đổi dấu thập phân khi copy dán sang Binance: VN (,) = 0,01759 cho Binance Tiếng Việt | EN (.) = 0.01759 cho Binance Tiếng Anh"
-              class="sp-toggle-comma-btn px-1.5 py-0.5 rounded border font-black text-[9.5px] active:scale-95 transition cursor-pointer ${state.copyDecimalComma ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200" : "border-sky-400/50 bg-sky-500/15 text-sky-200"}">
+              class="sp-toggle-comma-btn px-2 py-0.5 rounded border font-black text-[10.5px] active:scale-95 transition cursor-pointer ${state.copyDecimalComma ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200" : "border-sky-400/50 bg-sky-500/15 text-sky-200"}">
               ${state.copyDecimalComma ? "VN (,)" : "EN (.)"}
             </button>
             <button type="button" data-copy-price="${escapeHtml(all4Text)}" data-copy-label="4 mốc VWAP + POC" data-copy-mode="summary"
               title="Copy toàn bộ 4 mốc giá + trạng thái Đèn Hội Tụ"
-              class="sp-copy-vwap-btn px-1.5 py-0.5 rounded border border-white/15 bg-white/[0.06] hover:bg-white/15 text-gray-200 font-bold text-[9.5px] active:scale-95 transition">
+              class="sp-copy-vwap-btn px-2 py-0.5 rounded border border-white/20 bg-white/[0.07] hover:bg-white/15 text-gray-100 font-bold text-[10.5px] active:scale-95 transition">
               📋 Copy 4 mốc
             </button>
             ${copyToggleBtn}
@@ -4525,9 +4535,9 @@
         ${ictRowHtml}
         ${dailyRowHtml}
       ` : `
-        <div class="flex flex-wrap items-center justify-between gap-1.5">
-          <div class="flex flex-wrap items-center gap-1.5 text-[9.5px] text-gray-300">
-            <span class="font-bold text-amber-300">📏 Mốc nhanh:</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-gray-200">
+            <span class="font-black text-amber-300">📏 Mốc nhanh:</span>
             <span>VWAP 1p: <b class="text-white">${p1Str}</b></span>
             <span>· POC: <b class="text-cyan-200">${pocStr}</b></span>
             ${ict && ict.smartLimit > 0 ? `<span>· ${escapeHtml(ict.smartLabel || "★ Tâm FVG")}: <b class="text-violet-200">${fmtCopyPrice(fmtPrice(ict.smartLimit))}</b></span>` : ""}
@@ -4610,46 +4620,112 @@
     if (elVerdict && elPill) {
       const reqSc = Math.max(5, Number(state.minScoreThreshold || 6));
       const reqPw = Math.max(60, Number(state.minPowerThreshold || 70));
+      const elgCode = a.vwap3tf?.entryLight?.code || "";
+      const d1Pct = Number(a.vwap3tf?.dist1mPct || 0);
+      const d5Pct = Number(a.vwap3tf?.dist5mPct || 0);
+      const hasDangerLong = hasBlockingTrapForSide(a.redTraps, "LONG");
+      const hasDangerShort = hasBlockingTrapForSide(a.redTraps, "SHORT");
+      const isFomoLong = elgCode === "WARN_FOMO" || d1Pct > 1.0 || d5Pct >= 4.0 || (a.rsi15 >= 74 && a.vwapZ >= 2.0);
+      const isFomoShort = elgCode === "WARN_FOMO" || d1Pct < -1.0 || d5Pct <= -4.0 || (a.rsi15 <= 26 && a.vwapZ <= -2.0);
+      const vBoxBase = "w-full text-[13.5px] sm:text-[14px] font-black text-center mt-1.5 px-2.5 py-1.5 rounded-lg border leading-snug";
       if (a.isAtrBomb) {
-        elVerdict.textContent = `💣 BOM RÂU ATR ${a.atr15.toFixed(1)}% — SL động kẹp biên ${a.effSlPct}% (${a.slAtrRatio.toFixed(2)}×ATR), cân nhắc đứng ngoài!`;
-        elVerdict.className = "text-xs font-black text-rose-300 text-center -mt-1";
+        elVerdict.textContent = `💣 BOM RÂU ATR ${a.atr15.toFixed(1)}% — SL động kẹp biên ${a.effSlPct}% (${a.slAtrRatio.toFixed(2)}×ATR), đứng ngoài!`;
+        elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/15 border-rose-400/50`;
         elPill.textContent = "BOM RÂU ATR";
-        elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 animate-pulse";
+        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200 animate-pulse";
       } else if (a.longScore >= reqSc && a.bullPower >= reqPw && a.shortScore <= 4 && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap) {
-        elVerdict.textContent = `🟢 ĐẠT NGƯỠNG VÀO PHE MUA (${a.longScore}/8 · ${a.bullPower}%) — SẴN SÀNG LONG!`;
-        elVerdict.className = "text-xs font-black text-emerald-300 text-center -mt-1";
-        elPill.textContent = `MUA ${a.longScore}/8`;
-        elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 animate-pulse";
+        if (elgCode === "BLOCK" || hasDangerLong) {
+          elVerdict.textContent = `⛔ ĐỦ ĐIỂM MUA (${a.longScore}/8) NHƯNG ĐANG BỊ KHÓA (${hasDangerLong ? "Bẫy Đỏ" : "Lệch khung"}) — ĐỨNG NGOÀI!`;
+          elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/20 border-rose-400/65`;
+          elPill.textContent = "⛔ KHÓA MUA";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200";
+        } else if (isFomoLong) {
+          elVerdict.textContent = `⚠️ ĐỦ LỰC MUA (${a.longScore}/8 · ${a.bullPower}%) NHƯNG XA VWAP (+${d1Pct.toFixed(1)}%) — CẤM MARKET, CHỈ ĐẶT LIMIT HỒI!`;
+          elVerdict.className = `${vBoxBase} text-amber-100 bg-amber-500/20 border-amber-400/75`;
+          elPill.textContent = "⚠️ CHỈ LIMIT";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-200 animate-pulse";
+        } else if (elgCode === "WARN_POC" || elgCode === "WAIT_LONG_1M") {
+          elVerdict.textContent = `🟡 ĐỦ LỰC MUA (${a.longScore}/8 · ${a.bullPower}%) — CHỜ ${elgCode === "WARN_POC" ? "VƯỢT POC 24h" : "1P VƯỢT VWAP 1p"} HÃY VÀO!`;
+          elVerdict.className = `${vBoxBase} text-amber-200 bg-amber-500/15 border-amber-400/55`;
+          elPill.textContent = "🟡 CHỜ XÁC NHẬN";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-200";
+        } else {
+          elVerdict.textContent = `🟢 CHUẨN SÁT VWAP (${a.longScore}/8 · ${a.bullPower}%) — SẴN SÀNG LONG!`;
+          elVerdict.className = `${vBoxBase} text-emerald-200 bg-emerald-500/20 border-emerald-400/70`;
+          elPill.textContent = `🟢 MUA ${a.longScore}/8`;
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 animate-pulse";
+        }
       } else if (a.shortScore >= reqSc && a.bearPower >= reqPw && a.longScore <= 4 && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap) {
-        elVerdict.textContent = `🔴 ĐẠT NGƯỠNG VÀO PHE BÁN (${a.shortScore}/8 · ${a.bearPower}%) — SẴN SÀNG SHORT!`;
-        elVerdict.className = "text-xs font-black text-rose-300 text-center -mt-1";
-        elPill.textContent = `BÁN ${a.shortScore}/8`;
-        elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 animate-pulse";
+        if (elgCode === "BLOCK" || hasDangerShort) {
+          elVerdict.textContent = `⛔ ĐỦ ĐIỂM BÁN (${a.shortScore}/8) NHƯNG ĐANG BỊ KHÓA (${hasDangerShort ? "Bẫy Đỏ" : "Lệch khung"}) — ĐỨNG NGOÀI!`;
+          elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/20 border-rose-400/65`;
+          elPill.textContent = "⛔ KHÓA BÁN";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200";
+        } else if (isFomoShort) {
+          elVerdict.textContent = `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8 · ${a.bearPower}%) NHƯNG XA VWAP (${d1Pct.toFixed(1)}%) — CẤM MARKET, CHỈ ĐẶT LIMIT HỒI!`;
+          elVerdict.className = `${vBoxBase} text-amber-100 bg-amber-500/20 border-amber-400/75`;
+          elPill.textContent = "⚠️ CHỈ LIMIT";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-200 animate-pulse";
+        } else if (elgCode === "WARN_POC" || elgCode === "WAIT_SHORT_1M") {
+          elVerdict.textContent = `🟡 ĐỦ LỰC BÁN (${a.shortScore}/8 · ${a.bearPower}%) — CHỜ ${elgCode === "WARN_POC" ? "THỦNG POC 24h" : "1P THỦNG VWAP 1p"} HÃY VÀO!`;
+          elVerdict.className = `${vBoxBase} text-amber-200 bg-amber-500/15 border-amber-400/55`;
+          elPill.textContent = "🟡 CHỜ XÁC NHẬN";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-200";
+        } else {
+          elVerdict.textContent = `🔴 CHUẨN SÁT VWAP (${a.shortScore}/8 · ${a.bearPower}%) — SẴN SÀNG SHORT!`;
+          elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/20 border-rose-400/70`;
+          elPill.textContent = `🔴 BÁN ${a.shortScore}/8`;
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200 animate-pulse";
+        }
       } else if (a.bullPower >= 62 && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap) {
-        elVerdict.textContent = `📈 Phe Mua đang nắm quyền (${a.longScore}/8 · ${a.bullPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
-        elVerdict.className = "text-xs font-bold text-emerald-400 text-center -mt-1";
+        elVerdict.textContent = `📈 Phe Mua nắm quyền (${a.longScore}/8 · ${a.bullPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
+        elVerdict.className = `${vBoxBase} text-emerald-300 bg-emerald-500/10 border-emerald-500/30`;
         elPill.textContent = "ƯU THẾ MUA";
-        elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300";
+        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300";
       } else if (a.bearPower >= 62 && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap) {
-        elVerdict.textContent = `📉 Phe Bán đang nắm quyền (${a.shortScore}/8 · ${a.bearPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
-        elVerdict.className = "text-xs font-bold text-rose-400 text-center -mt-1";
+        elVerdict.textContent = `📉 Phe Bán nắm quyền (${a.shortScore}/8 · ${a.bearPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
+        elVerdict.className = `${vBoxBase} text-rose-300 bg-rose-500/10 border-rose-500/30`;
         elPill.textContent = "ƯU THẾ BÁN";
-        elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300";
+        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300";
       } else if (a.vetoStructLong || a.vetoCvdLong || (a.belowAll3Vwap && a.longScore >= a.shortScore)) {
         elVerdict.textContent = "⛔ KHIÊN VETO KHÓA LONG — Đang dưới 3 VWAP / CVD xả ròng!";
-        elVerdict.className = "text-xs font-black text-rose-300 text-center -mt-1";
+        elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/15 border-rose-400/50`;
         elPill.textContent = "CẤM DAO RƠI";
-        elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200";
+        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-200";
       } else if (a.vetoStructShort || a.vetoCvdShort || (a.aboveAll3Vwap && a.shortScore > a.longScore)) {
         elVerdict.textContent = "⛔ KHIÊN VETO KHÓA SHORT — Đang trên 3 VWAP / CVD gom mạnh!";
-        elVerdict.className = "text-xs font-black text-emerald-300 text-center -mt-1";
+        elVerdict.className = `${vBoxBase} text-emerald-200 bg-emerald-500/15 border-emerald-400/50`;
         elPill.textContent = "CẤM CẢN TÀU";
-        elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200";
+        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200";
       } else {
         elVerdict.textContent = "⚪ Hai phe đang cân bằng — đứng ngoài chờ";
-        elVerdict.className = "text-xs font-bold text-gray-300 text-center -mt-1";
+        elVerdict.className = `${vBoxBase} text-gray-200 bg-white/[0.04] border-white/10`;
         elPill.textContent = "GIẰNG CO";
-        elPill.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-white/10 text-gray-300";
+        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-white/10 text-gray-300";
+      }
+
+      // [V4.1.8 PRO]: Phanh thị giác nhẹ trên nút MUA NGAY / BÁN NGAY khi đang WARN_FOMO / BLOCK / Bẫy Đỏ
+      const btnQL = document.getElementById("spBtnQuickLong");
+      const btnQS = document.getElementById("spBtnQuickShort");
+      if (btnQL) {
+        const longBlocked = elgCode === "BLOCK" || hasDangerLong || a.vetoStructLong || a.vetoCvdLong || a.belowAll3Vwap;
+        const longFomo = !longBlocked && isFomoLong && a.longScore >= a.shortScore;
+        btnQL.innerHTML = longBlocked ? "<span>⛔ MUA (KHÓA)</span>" : (longFomo ? "<span>⚠️ MUA (XA VWAP)</span>" : "<span>🟢 MUA NGAY</span>");
+        btnQL.className = longBlocked
+          ? "px-2.5 py-1 rounded-lg bg-emerald-900/50 hover:bg-emerald-700/70 text-emerald-200/75 border border-rose-400/50 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95"
+          : (longFomo
+              ? "px-2.5 py-1 rounded-lg bg-amber-500/80 hover:bg-amber-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95"
+              : "px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-emerald-500/30 active:scale-95");
+      }
+      if (btnQS) {
+        const shortBlocked = elgCode === "BLOCK" || hasDangerShort || a.vetoStructShort || a.vetoCvdShort || a.aboveAll3Vwap;
+        const shortFomo = !shortBlocked && isFomoShort && a.shortScore > a.longScore;
+        btnQS.innerHTML = shortBlocked ? "<span>⛔ BÁN (KHÓA)</span>" : (shortFomo ? "<span>⚠️ BÁN (XA VWAP)</span>" : "<span>🔴 BÁN NGAY</span>");
+        btnQS.className = shortBlocked
+          ? "px-2.5 py-1 rounded-lg bg-rose-900/50 hover:bg-rose-700/70 text-rose-200/75 border border-rose-400/50 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95"
+          : (shortFomo
+              ? "px-2.5 py-1 rounded-lg bg-amber-500/80 hover:bg-amber-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95"
+              : "px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-rose-500/30 active:scale-95");
       }
     }
 
@@ -4695,10 +4771,10 @@
         const p = a.botPos;
         const botWarn = b && /chặn|veto|cấm|ngược|thiếu/i.test(String(b.bottleneck_reason || b.radar_status || ""));
         blocks.push(`
-          <div class="px-3 py-1.5 rounded-xl bg-cyan-500/[0.08] border ${botWarn ? "border-amber-400/50" : "border-cyan-400/35"} text-[11px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <div class="px-3.5 py-2 rounded-xl bg-cyan-500/[0.08] border ${botWarn ? "border-amber-400/55" : "border-cyan-400/40"} text-[12px] sm:text-[12.5px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span class="font-black text-cyan-300">🤖 BOT PC2 (${a.displaySymbol}):</span>
             ${p ? `<span class="text-emerald-300 font-bold">Đang mở ${p.side} ${p.leverage}x @ ${fmtPrice(p.entry_price)} (${p.trailing_status || "Bảo vệ vốn"})</span> · ` : ""}
-            ${b ? `<span class="text-gray-200">Hướng <strong class="${String(b.side).toUpperCase() === "LONG" ? "text-emerald-400" : "text-rose-400"}">${b.side}</strong> (${Number(b.confidence_pct || 0).toFixed(1)}%) — <span class="text-amber-300 font-semibold">${b.bottleneck_reason || b.radar_status}</span></span>` : ""}
+            ${b ? `<span class="text-gray-100">Hướng <strong class="${String(b.side).toUpperCase() === "LONG" ? "text-emerald-400" : "text-rose-400"}">${b.side}</strong> (${Number(b.confidence_pct || 0).toFixed(1)}%) — <span class="text-amber-300 font-semibold">${b.bottleneck_reason || b.radar_status}</span></span>` : ""}
           </div>
         `);
       }
@@ -4706,19 +4782,19 @@
       if (flipFresh && !a.isTradfiAsset) {
         const fn = state.compassFlipNotice;
         blocks.push(`
-          <div class="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/65 text-[11px] font-black text-amber-200 sp-warn-pulse-amber flex flex-wrap items-center justify-between gap-2">
+          <div class="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/70 text-[12px] sm:text-[12.5px] font-black text-amber-200 sp-warn-pulse-amber flex flex-wrap items-center justify-between gap-2">
             <span>🔄 ĐỔI PHA 2 GIỜ (PC2): La Bàn vừa xoay từ ${fn.from} → <strong>${fn.to}</strong> (MUA ${fn.long_wr}% vs BÁN ${fn.short_wr}% · Chênh ${fn.gap_pct >= 0 ? "+" : ""}${fn.gap_pct}%)!</span>
           </div>
         `);
       }
 
       if (hasAnyWarn) {
-        const pulseCls = hasDanger ? "bg-rose-500/[0.14] border-rose-400/70 sp-warn-pulse-danger" : "bg-amber-500/[0.11] border-amber-400/60 sp-warn-pulse-amber";
-        const hdrCls = hasDanger ? "text-rose-300" : "text-amber-300";
+        const pulseCls = hasDanger ? "bg-rose-500/[0.16] border-rose-400/80 sp-warn-pulse-danger" : "bg-amber-500/[0.13] border-amber-400/65 sp-warn-pulse-amber";
+        const hdrCls = hasDanger ? "text-rose-200" : "text-amber-200";
         blocks.push(`
-          <div class="px-3 py-2 rounded-xl border ${pulseCls} flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+          <div class="px-3.5 py-2.5 rounded-xl border-2 ${pulseCls} flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] sm:text-[12.5px]">
             <span class="font-black ${hdrCls}">${hasDanger ? "🚨 CẢNH BÁO NGUY HIỂM" : "⚠️ CẢNH BÁO BIẾN ĐỘNG"} (${a.redTraps.length}):</span>
-            ${a.redTraps.map(t => `<span class="text-gray-100"><strong class="${t.severity === "danger" ? "text-rose-300" : "text-amber-300"}">${t.icon} ${t.title}:</strong> ${t.desc}</span>`).join("")}
+            ${a.redTraps.map(t => `<span class="text-white"><strong class="${t.severity === "danger" ? "text-rose-300" : "text-amber-300"}">${t.icon} ${t.title}:</strong> ${t.desc}</span>`).join("")}
           </div>
         `);
       } else {
@@ -4726,7 +4802,7 @@
           ? "Sạch bẫy TradFi (không râu 2 đầu, ngoài giờ biến động Gap mở phiên Mỹ, Spread an toàn)."
           : `Sạch bẫy nguy hiểm (BTC 3p:${a.btc3m >= 0 ? "+" : ""}${a.btc3m.toFixed(2)}% · 5p:${a.btc5m >= 0 ? "+" : ""}${a.btc5m.toFixed(2)}% êm, ${a.h1Label}, không râu 2 đầu, Spread an toàn).`;
         blocks.push(`
-          <div class="px-3 py-1.5 rounded-xl bg-emerald-500/[0.06] border border-emerald-500/25 text-[11px] text-emerald-300 font-semibold">
+          <div class="px-3.5 py-2 rounded-xl bg-emerald-500/[0.06] border border-emerald-500/25 text-[12px] text-emerald-300 font-semibold">
             ✅ ${cleanContext}
           </div>
         `);
