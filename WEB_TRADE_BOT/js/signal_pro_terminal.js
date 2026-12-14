@@ -2010,11 +2010,11 @@
     if (state.autoEnterEnabled) {
       const scanCount = getAllScanPairs().length;
       const ackPart = state.lastAutoAckText ? ` · ${state.lastAutoAckText}` : "";
-      pill.textContent = `🤖 ĐANG CANH TỰ VÀO PC2 (${sideTxt} · ≥${state.minScoreThreshold}/8 Trụ & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
-      pill.className = "text-[10px] font-black text-amber-300";
+      pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN MỞ KHÓA OOS + TAM TẦNG V4.1] (${sideTxt} · ≥${state.minScoreThreshold}/8 & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
+      pill.className = "text-[10.5px] font-black text-amber-300";
     } else {
-      pill.textContent = `V4.0 Institutional: Chỉ báo chuông (${sideTxt} · ≥${state.minScoreThreshold}/8 Trụ & ≥${state.minPowerThreshold}%)`;
-      pill.className = "text-[10px] font-bold text-gray-400";
+      pill.textContent = `V4.1.13 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · ≥${state.minScoreThreshold}/8 Trụ & ≥${state.minPowerThreshold}%)`;
+      pill.className = "text-[10.5px] font-bold text-gray-400";
     }
   }
 
@@ -2456,16 +2456,22 @@
     const isLong = cur.side === "LONG";
     const timeStr = new Date(cur.ts).toLocaleTimeString("vi-VN", { hour12: false });
     const cntTag = cur.count60m > 1 ? ` · Lần #${cur.count60m}/60p` : "";
-    const isFomoBell = !cur.isPriceAlert && !cur.isReversal && cur.entryLightCode === "WARN_FOMO";
-    const fomoBadgeHtml = isFomoBell
-      ? `<span class="px-2 py-0.5 rounded-md bg-amber-400/30 border border-amber-300/80 text-amber-50 font-black sp-beacon-amber">⚠️ XA VWAP (${Number(cur.dist1mPct || 0) >= 0 ? "+" : ""}${Number(cur.dist1mPct || 0).toFixed(1)}%) · CHỈ ĐẶT LIMIT!</span>`
-      : "";
+    const isFomoBell = !cur.isPriceAlert && !cur.isReversal && (cur.entryLightCode === "WARN_FOMO" || cur.entryLightCode === "WARN_WICK" || cur.entryLightCode === "WARN_H1_NEUTRAL" || cur.entryLightCode === "WARN_POC");
+    const isBlockedBell = !cur.isPriceAlert && !cur.isReversal && cur.entryLightCode === "BLOCK";
+    const isUnlockedBell = !cur.isPriceAlert && !cur.isReversal && (cur.entryLightCode === (isLong ? "LONG_READY" : "SHORT_READY"));
+    const fomoBadgeHtml = isBlockedBell
+      ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/35 border border-rose-300/85 text-rose-50 font-black sp-beacon-danger">⛔ ĐANG KHÓA (Bẫy Đỏ / Ngược 1H-4H)</span>`
+      : (isFomoBell
+          ? `<span class="px-2 py-0.5 rounded-md bg-amber-400/30 border border-amber-300/80 text-amber-50 font-black sp-beacon-amber">${cur.entryLightCode === "WARN_FOMO" ? `⚠️ XA VWAP (${Number(cur.dist1mPct || 0) >= 0 ? "+" : ""}${Number(cur.dist1mPct || 0).toFixed(1)}%) · CHỈ ĐẶT LIMIT!` : "⚠️ CHỈ ĐẶT LIMIT (1H Ngang / Râu / POC)"}</span>`
+          : (isUnlockedBell ? `<span class="px-2 py-0.5 rounded-md bg-emerald-400/25 border border-emerald-300/80 text-emerald-50 font-black">✅ ĐÃ MỞ KHÓA OOS</span>` : ""));
     const nextCls = `flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border-2 text-[12.5px] sm:text-[13px] font-black transition ${
       cur.isPriceAlert
         ? "border-sky-400/70 bg-sky-500/20 text-sky-100"
-        : (isFomoBell
-            ? "border-amber-400/85 bg-amber-500/25 text-amber-100 sp-warn-pulse-amber"
-            : (isLong ? "sp-chip-alert-long text-emerald-100" : "sp-chip-alert-short text-rose-100"))
+        : (isBlockedBell
+            ? "border-rose-400/85 bg-rose-500/20 text-rose-100 sp-warn-pulse-danger"
+            : (isFomoBell
+                ? "border-amber-400/85 bg-amber-500/25 text-amber-100 sp-warn-pulse-amber"
+                : (isLong ? "sp-chip-alert-long text-emerald-100" : "sp-chip-alert-short text-rose-100")))
     }`;
     if (el.className !== nextCls) el.className = nextCls;
     const html = cur.isPriceAlert
@@ -2612,9 +2618,13 @@
       }
     }
 
-    // 2. Tự Động Gửi Lệnh Sang PC2 (CHỈ khi bật công tắc + đúng chiều cho phép + sạch bẫy + chưa có vị thế mở!)
+    // 2. [V4.1.13 PRO — OOS UNLOCK GATE + TAM TẦNG V4.1]: Tự Động Gửi Lệnh Sang PC2 CHỈ KHI ĐÃ MỞ KHÓA CHUẨN OOS!
+    // (1H THUẬN + 4H KHÔNG NGƯỢC + 3 VWAP + POC 24H + Sát VWAP 1p <0.85% + Râu ngược <40% + 0 Bẫy Đỏ -> PC2 tự quản bằng FULL Tam Tầng V4.1!)
     if (!state.autoEnterEnabled || !meta || meta.hasRedTrap) return;
     if (state.autoSideFilter !== "BOTH" && state.autoSideFilter !== side) return;
+    const _reqAutoElg = side === "LONG" ? "LONG_READY" : "SHORT_READY";
+    const _curAutoElg = analysisForSnap?.vwap3tf?.entryLight?.code || "";
+    if (_curAutoElg !== _reqAutoElg) return;
     if (!state.botRunning) {
       state.lastAutoAckText = "⚠️ Bot PC2 đang tạm dừng";
       updateAutoStatusPill();
@@ -3273,6 +3283,7 @@
           bullPower: a.bullPower,
           bearPower: a.bearPower,
           assetBadge: a.profile.shortBadge,
+          entryLightCode: a.vwap3tf?.entryLight?.code || "",
           readySide
         });
 
@@ -4047,18 +4058,32 @@
       const domPct = (bullP !== null && bearP !== null) ? Math.max(bullP, bearP) : null;
       const domIsLong = (bullP !== null && bearP !== null) ? (bullP >= bearP) : true;
       const ready = info?.readySide || "WAIT";
+      const elgChip = info?.entryLightCode || "";
+      const unlockMiniTag = elgChip === "LONG_READY"
+        ? `<span class="text-[8.5px] px-1 rounded bg-emerald-500/30 text-emerald-200 border border-emerald-400/60 font-black" title="Đã MỞ KHÓA MUA chuẩn OOS">MỞ🟢</span>`
+        : (elgChip === "SHORT_READY"
+            ? `<span class="text-[8.5px] px-1 rounded bg-rose-500/30 text-rose-200 border border-rose-400/60 font-black" title="Đã MỞ KHÓA BÁN chuẩn OOS">MỞ🔴</span>`
+            : (elgChip === "BLOCK"
+                ? `<span class="text-[8.5px] px-1 rounded bg-rose-950/70 text-rose-300 border border-rose-500/40 font-black" title="Đang KHÓA (Bẫy Đỏ / Ngược 1H-4H / Chop)">⛔</span>`
+                : (elgChip
+                    ? `<span class="text-[8.5px] px-1 rounded bg-amber-500/20 text-amber-200 border border-amber-400/45 font-black" title="Chưa mở Market — chỉ chờ Limit / xác nhận">LIM</span>`
+                    : "")));
       const alertInfo = state.activeAlertChips.get(pair) || null;
       const isAlerting = Boolean(alertInfo && (nowAlertMs - alertInfo.ts) <= 120000);
 
       let cls = isCur
         ? "border-amber-400 bg-amber-400/20"
-        : (ready === "LONG"
-          ? "border-emerald-400/80 bg-emerald-500/15"
-          : ready === "SHORT"
-            ? "border-rose-400/80 bg-rose-500/15"
+        : (elgChip === "LONG_READY"
+          ? "border-emerald-400/90 bg-emerald-500/20"
+          : elgChip === "SHORT_READY"
+            ? "border-rose-400/90 bg-rose-500/20"
             : "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]");
       if (isAlerting) {
-        cls = alertInfo.side === "LONG" ? "sp-chip-alert-long" : "sp-chip-alert-short";
+        cls = elgChip === "BLOCK"
+          ? "sp-warn-pulse-danger"
+          : (elgChip && elgChip !== "LONG_READY" && elgChip !== "SHORT_READY"
+              ? "sp-warn-pulse-amber"
+              : (alertInfo.side === "LONG" ? "sp-chip-alert-long" : "sp-chip-alert-short"));
       }
 
       return `
@@ -4068,6 +4093,7 @@
             ${isAlerting ? `<span class="text-[11px] animate-bounce">🔔</span>` : ""}
             <span class="text-[11px] font-black text-white mono-font">${extractBase(pair)}</span>
             ${isTopTag ? `<span class="text-[8px] px-1 rounded bg-cyan-400/20 text-cyan-300 font-bold">TOP</span>` : ""}
+            ${unlockMiniTag}
             ${(ls !== null && ss !== null)
               ? `<span class="text-[10px] mono-font"><span class="${ls >= state.minScoreThreshold ? "text-emerald-300 font-black" : "text-emerald-400 font-bold"}">M${ls}</span>:<span class="${ss >= state.minScoreThreshold ? "text-rose-300 font-black" : "text-rose-400 font-bold"}">B${ss}</span>${domPct !== null ? ` <span class="text-[9px] font-black ${domIsLong ? "text-emerald-200" : "text-rose-200"}">${domPct}%</span>` : ""}</span>`
               : `<span class="text-[9px] text-gray-500">..</span>`}
@@ -4263,17 +4289,33 @@
     setHtmlIfChanged("spOrderbookLadder", obHtml);
   }
 
-  function renderCompactSideCard(side, score, checks, plan, profile, cleanPair) {
+  function renderCompactSideCard(side, score, checks, plan, profile, cleanPair, analysisObj) {
     const isLong = side === "LONG";
     const totalCols = checks.length || 8;
-    const readyBorder = score >= 7
+    const elgC = analysisObj?.vwap3tf?.entryLight?.code || "";
+    const sideUnlocked = elgC === (isLong ? "LONG_READY" : "SHORT_READY");
+    const sideBlocked = analysisObj && (
+      elgC === "BLOCK" ||
+      hasBlockingTrapForSide(analysisObj.redTraps, side) ||
+      (isLong ? (analysisObj.h1Trend === "BEAR" || analysisObj.h4Trend === "BEAR" || analysisObj.belowAll3Vwap) : (analysisObj.h1Trend === "BULL" || analysisObj.h4Trend === "BULL" || analysisObj.aboveAll3Vwap))
+    );
+    const readyBorder = (score >= 6 && sideUnlocked)
       ? (isLong ? "border-emerald-400 shadow-lg shadow-emerald-500/20" : "border-rose-400 shadow-lg shadow-rose-500/20")
-      : (isLong ? "border-emerald-500/25" : "border-rose-500/25");
-    const statusChip = score >= 7
-      ? (isLong ? `🟢 ĐẠT CHUẨN QUỸ (${score}/${totalCols}) — SẴN SÀNG MUA!` : `🔴 ĐẠT CHUẨN QUỸ (${score}/${totalCols}) — SẴN SÀNG BÁN!`)
-      : score >= 5
-        ? (isLong ? `🟡 TẦM NGẮM MUA (${score}/${totalCols})` : `🟡 TẦM NGẮM BÁN (${score}/${totalCols})`)
-        : (isLong ? `⚪ CHƯA ĐỦ CHUẨN (${score}/${totalCols})` : `⚪ CHƯA ĐỦ CHUẨN (${score}/${totalCols})`);
+      : (sideBlocked ? "border-rose-500/45" : (isLong ? "border-emerald-500/25" : "border-rose-500/25"));
+    const statusChip = sideBlocked
+      ? `⛔ ĐANG KHÓA (${score}/${totalCols})`
+      : ((score >= 6 && sideUnlocked)
+          ? (isLong ? `🟢 MỞ KHÓA MUA OOS (${score}/${totalCols})!` : `🔴 MỞ KHÓA BÁN OOS (${score}/${totalCols})!`)
+          : (score >= 6
+              ? `⚠️ CHỈ LIMIT / CHỜ (${score}/${totalCols})`
+              : (score >= 5
+                  ? (isLong ? `🟡 TẦM NGẮM MUA (${score}/${totalCols})` : `🟡 TẦM NGẮM BÁN (${score}/${totalCols})`)
+                  : `⚪ CHƯA ĐỦ CHUẨN (${score}/${totalCols})`)));
+    const statusChipCls = sideBlocked
+      ? "bg-rose-500/25 text-rose-200 border border-rose-400/50"
+      : ((score >= 6 && sideUnlocked)
+          ? (isLong ? "bg-emerald-500/25 text-emerald-200 animate-pulse" : "bg-rose-500/25 text-rose-200 animate-pulse")
+          : (score >= 6 ? "bg-amber-500/20 text-amber-200 border border-amber-400/45" : "bg-white/5 text-gray-300"));
 
     const rowsHtml = checks.map(c => `
       <div class="p-2.5 rounded-xl border ${c.pass ? (isLong ? "bg-emerald-500/[0.06] border-emerald-500/25" : "bg-rose-500/[0.06] border-rose-500/25") : "bg-black/35 border-white/5"}">
@@ -4303,7 +4345,7 @@
             </div>
             <div class="text-[10px] text-gray-400">${isLong ? profile.LONG.hint : profile.SHORT.hint}</div>
           </div>
-          <span class="px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${score >= 7 ? (isLong ? "bg-emerald-500/25 text-emerald-200 animate-pulse" : "bg-rose-500/25 text-rose-200 animate-pulse") : "bg-white/5 text-gray-300"}">${statusChip}</span>
+          <span class="px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${statusChipCls}">${statusChip}</span>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -4402,6 +4444,7 @@
       price: a.price, longScore: a.longScore, shortScore: a.shortScore,
       bullPower: a.bullPower, bearPower: a.bearPower,
       assetBadge: a.profile.shortBadge,
+      entryLightCode: a.vwap3tf?.entryLight?.code || "",
       readySide: curReady
     });
     renderWatchlistBar();
@@ -4935,11 +4978,11 @@
       setHtmlIfChanged("spRedTrapsBox", `<div class="space-y-1.5">${blocks.join("")}</div>`);
     }
 
-    // 2 Cột Song Song Mốc Vàng Gọn Sắc Nét (LONG | SHORT) — dùng diff cache tránh nháy DOM
+    // 2 Cột Song Song Mốc Vàng Gọn Sắc Nét (LONG | SHORT) — đồng bộ 100% Cổng Mở Khóa OOS
     setHtmlIfChanged(
       "spDualSidesContainer",
-      renderCompactSideCard("LONG", a.longScore, a.longChecks, a.longPlan, a.profile, a.symbol) +
-      renderCompactSideCard("SHORT", a.shortScore, a.shortChecks, a.shortPlan, a.profile, a.symbol)
+      renderCompactSideCard("LONG", a.longScore, a.longChecks, a.longPlan, a.profile, a.symbol, a) +
+      renderCompactSideCard("SHORT", a.shortScore, a.shortChecks, a.shortPlan, a.profile, a.symbol, a)
     );
 
     initChartsIfNeeded();
@@ -5468,13 +5511,22 @@
           (qp.estRiskNavPct > 2.0 ? `\n• 🚨 CẢNH BÁO RỦI RO CAO: Rủi ro SL > 2.0% NAV (trừ -10đ Kỷ Luật)!` : "")
         : `• Phân lớp: ${qp.prof.label} · Ký quỹ: ${effMarginPct}% vốn × ${effLev}x`;
 
+      const _elgQ = a.vwap3tf?.entryLight || {};
+      const _qBlocked = _elgQ.code === "BLOCK" || hasBlockingTrapForSide(a.redTraps, side) || (isLong ? (a.h1Trend === "BEAR" || a.h4Trend === "BEAR" || a.belowAll3Vwap) : (a.h1Trend === "BULL" || a.h4Trend === "BULL" || a.aboveAll3Vwap));
+      const _qWarn = !_qBlocked && _elgQ.code !== (isLong ? "LONG_READY" : "SHORT_READY");
+      const _qGuardHdr = _qBlocked
+        ? `🚨 CẢNH BÁO NGHIÊM TRỌNG — ĐÈN ĐANG KHÓA (${_elgQ.label || "Bẫy Đỏ / Ngược 1H-4H"})!\nXác suất thua rất cao theo dữ liệu tháng 10–12. Bạn có CHẮC CHẮN vẫn muốn vào?\n\n`
+        : (_qWarn
+            ? `⚠️ CẢNH BÁO — CHƯA MỞ KHÓA MARKET (${_elgQ.label || "Xa VWAP / Chờ Limit"})!\nKhuyến nghị đặt Limit sát VWAP 1p / ★ Tâm FVG thay vì bấm Market.\n\n`
+            : `✅ ĐÃ MỞ KHÓA CHUẨN OOS (${_elgQ.label || "Thuận 1H/4H · Sát VWAP"})!\n\n`);
       const ok = window.confirm(
+        `${_qGuardHdr}` +
         `XÁC NHẬN ĐẶT LỆNH ${isLong ? "🟢 MUA (LONG)" : "🔴 BÁN (SHORT)"} ${a.displaySymbol} NGAY TRÊN PC2?\n\n` +
-        `• Giá hiện tại: ~${fmtPrice(a.price)} (${sc}/8 Trụ · ${pw}% Lực phe · ${a.tradeMode.label})\n` +
+        `• Giá hiện tại: ~${fmtPrice(a.price)} (${sc}/8 Trụ · ${pw}% Lực phe · 1H:${a.h1Trend} · 4H:${a.h4Trend})\n` +
         `${sizeLine}\n` +
         `• Cắt lỗ Hard SL thích ứng ATR + ĐB (-${slUse}%): ${fmtPrice(plan.sl)}\n` +
         `• Chốt lời TP1 chuẩn phân lớp (+${tpUse}%): ${fmtPrice(plan.tp1)}\n` +
-        `• 🛡️ TỰ ĐỘNG BẬT BẢO HỘ LỆNH TAY + GHI HỘP ĐEN NHẬT KÝ KIỂM ĐIỂM\n\n` +
+        `• 🛡️ TỰ ĐỘNG BẬT BẢO HỘ TAM TẦNG SL + GHI HỘP ĐEN NHẬT KÝ KIỂM ĐIỂM\n\n` +
         `Bấm OK để khớp ngay trên Binance qua PC2.`
       );
       if (!ok) return;
@@ -5570,11 +5622,13 @@
             ? "CHỈ VÀO MUA (LONG)"
             : (state.autoSideFilter === "SHORT" ? "CHỈ VÀO BÁN (SHORT)" : "CẢ 2 CHIỀU (phe nào đạt ngưỡng trước & phe ngược ≤ 4/8 + sạch 4 Khiên Veto)");
           const ok = window.confirm(
-            `XÁC NHẬN BẬT TỰ ĐỘNG VÀO LỆNH SANG PC2?\n\n` +
+            `XÁC NHẬN BẬT 🤖 TỰ ĐỘNG VÀO LỆNH PC2 [CHUẨN MỞ KHÓA OOS + TAM TẦNG V4.1]?\n\n` +
             `• Chiều cho phép: ${sideDesc}\n` +
-            `• Điều kiện kích hoạt: ≥ ${state.minScoreThreshold}/8 Trụ & ≥ ${state.minPowerThreshold}% Lực phe + 0 đèn đỏ bẫy + sạch 4 Khiên Veto.\n` +
+            `• Điều kiện kích hoạt BẮT BUỘC (kiểm chứng trên 21,000+ mẫu tháng 10–12):\n` +
+            `  1. ≥ ${state.minScoreThreshold}/8 Trụ & ≥ ${state.minPowerThreshold}% Lực phe + Sạch 4 Khiên Veto & 0 Bẫy Đỏ.\n` +
+            `  2. ĐÈN ĐÃ MỞ KHÓA CHUẨN OOS (LONG_READY / SHORT_READY): 1H THUẬN + 4H KHÔNG NGƯỢC + 3 VWAP + Đúng phía POC + Sát VWAP 1p (<0.85%) + Râu xả ngược <40%.\n` +
             `• Phạm vi canh: Cặp đang mở + Mã anh đã ghim + TOP 1..4 Bot (khi tab Web đang mở).\n` +
-            `• Quản trị rủi ro trên PC2: Risk Parity ≤ 12% NAV, chống trùng vị thế, tự cài Hard SL & Tam Tầng SL bảo vệ.\n\n` +
+            `• Quản trị rủi ro & chốt lời trên PC2: FULL TAM TẦNG V4.1 (SL 1.5×ATR, Cushion SL, Flash Hard BE, Soft 50% TP1 + 50% Gồng Runner, ISOLATED, trần đòn bẩy an toàn 5x/4x/2x).\n\n` +
             `Bấm OK để bật, hoặc Hủy để giữ chế độ đánh tay.`
           );
           if (!ok) {
