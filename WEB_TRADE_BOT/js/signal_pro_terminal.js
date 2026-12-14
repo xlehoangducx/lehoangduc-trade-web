@@ -211,6 +211,7 @@
     showDailyLevels: false, // [V4.1.2 PRO]: Mốc Ngày (PDH / PDL / Mở ngày 07:00 VN) — mặc định TẮT cho gọn
     showOteFvg: false, // [V4.1.5 PRO]: Đường ICT OTE (0.62 · 0.705 · 0.79) & tâm CE FVG (M5/M15) — mặc định TẮT cho gọn chart
     showIctGuide: false, // [V4.1.6 PRO]: Hộp hướng dẫn nhanh cách phối hợp Đồng Hồ + VWAP + ICT (mặc định đóng)
+    showCopyRuler: true, // [V4.1.7 PRO]: Cho phép thu gọn nhanh dải Copy mốc giá để mở rộng chart tối đa
     copyDecimalComma: true, // [V4.1.2 PRO]: Mặc định dấu phẩy VN (0,01759) khớp 100% Binance Tiếng Việt (/vi/futures/)
     showEma: true,
     showSuperTrend: true,
@@ -1491,13 +1492,20 @@
         cls: "bg-rose-500/20 text-rose-200 border-rose-400/60"
       };
     } else if (((vwap3Pat === "+++" || vwap3Pat === "-++") && !abovePoc) || ((vwap3Pat === "---" || vwap3Pat === "+--") && !belowPoc)) {
-      const sidePocTxt = (vwap3Pat === "+++" || vwap3Pat === "-++") ? (atPoc ? "Sát POC" : "<POC") : (atPoc ? "Sát POC" : ">POC");
+      const isLongSidePoc = (vwap3Pat === "+++" || vwap3Pat === "-++");
+      const isAll3Aligned = (vwap3Pat === "+++" || vwap3Pat === "---");
+      const sidePocTxt = isLongSidePoc ? (atPoc ? "Sát POC" : "<POC") : (atPoc ? "Sát POC" : ">POC");
       const reasonTag = `Trái POC 24h [${vwap3Pat} · ${sidePocTxt}]`;
+      const actionTxt = isAll3Aligned
+        ? `3 khung VWAP đang thuận nhưng giá chưa qua POC 24h (${fmtPrice(pocPrice)}) — chờ phá rõ POC để tăng tỷ lệ thắng!`
+        : (isLongSidePoc
+            ? `5p & 15p đã thuận TĂNG nhưng 1p vẫn đỏ và chưa vượt POC 24h (${fmtPrice(pocPrice)}) — chờ 1p vượt VWAP 1p + POC!`
+            : `5p & 15p đã thuận GIẢM nhưng 1p vẫn xanh và chưa thủng POC 24h (${fmtPrice(pocPrice)}) — chờ 1p thủng VWAP 1p + POC!`);
       entryLight = {
         code: "WARN_POC",
         label: `⚠️ CHỜ VƯỢT POC 24h (${reasonTag})`,
         shortReason: reasonTag,
-        actionHint: `3 khung VWAP đang thuận nhưng giá chưa qua mốc POC 24h (${fmtPrice(pocPrice)}) — ưu tiên chờ phá rõ POC để tăng tỷ lệ thắng!`,
+        actionHint: actionTxt,
         cls: "bg-amber-400/20 text-amber-200 border-amber-400/60"
       };
     } else {
@@ -1807,13 +1815,13 @@
     let smartLimit = 0, smartLabel = "";
     if (bestFvg && (Math.abs(bestFvg.ce - px) / px) <= Math.max(0.025, 2.2 * atrFrac)) {
       smartLimit = bestFvg.ce;
-      smartLabel = `Smart Limit (CE FVG ${bestFvg.tf})`;
+      smartLabel = `★ Tâm FVG ${bestFvg.tf} (CE)`;
     } else if (hasDr && ote62 > 0) {
       smartLimit = ote62;
-      smartLabel = "Smart Limit (OTE 0.62)";
+      smartLabel = "★ Smart OTE 0.62";
     } else if (bestFvg) {
       smartLimit = bestFvg.ce;
-      smartLabel = `Smart Limit (CE FVG ${bestFvg.tf})`;
+      smartLabel = `★ Tâm FVG ${bestFvg.tf} (CE)`;
     }
 
     let zoneCode = "NONE", zoneLabel = "", zoneCls = "bg-white/5 text-gray-300 border-white/15";
@@ -4337,23 +4345,45 @@
     }
     if (elAssetNote) elAssetNote.textContent = a.profile.note;
 
-    // [V4.0]: Render Dải Hợp Lưu Đa Khung MTF (1p · 5p · 15p · 1H) + Chỉ Dẫn VWAP 1 Dòng
+    // [V4.1.7 PRO — PRIORITY DECISION HUD]: Gộp Đèn Quyết Định + Vị Trí Sóng + La Bàn MTF 4 Khung + VWAP 15p
+    // vào 1 khung quan sát trọng tâm 2 cột (nổi bật theo trạng thái tín hiệu, liếc 1 giây nắm trọn tình hình!)
     const mtfBar = document.getElementById("spMtfConfluenceBar");
     if (mtfBar && a.mtf) {
+      const elg = (a.vwap3tf && a.vwap3tf.entryLight) ? a.vwap3tf.entryLight : {};
+      const ictHud = a.ict || null;
       const aboveVw = a.price >= a.vwap15;
       const vwGuide = aboveVw
-        ? `<span class="text-emerald-300 font-bold" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá TRÊN VWAP → phe Mua đang lãi → ưu tiên LONG thuận sóng!">🟡 TRÊN VWAP 15p (${a.vwapZ >= 0 ? "+" : ""}${a.vwapZ.toFixed(1)}σ) → Ưu tiên LONG thuận sóng</span>`
-        : `<span class="text-rose-300 font-bold" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá DƯỚI VWAP → phe Mua đang kẹp lỗ → ưu tiên SHORT, cấm bắt dao LONG!">🟡 DƯỚI VWAP 15p (${a.vwapZ.toFixed(1)}σ) → Ưu tiên SHORT, cấm bắt dao</span>`;
+        ? `<span class="text-emerald-300 font-extrabold text-[10.5px]" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá TRÊN VWAP → phe Mua đang lãi → ưu tiên LONG thuận sóng!">🟡 TRÊN VWAP 15p (${a.vwapZ >= 0 ? "+" : ""}${a.vwapZ.toFixed(1)}σ) · Ưu tiên LONG</span>`
+        : `<span class="text-rose-300 font-extrabold text-[10.5px]" title="VWAP 15p (48 nến = 12 giờ) là giá vốn trung bình cá mập. Giá DƯỚI VWAP → phe Mua đang kẹp lỗ → ưu tiên SHORT, cấm bắt dao LONG!">🟡 DƯỚI VWAP 15p (${a.vwapZ.toFixed(1)}σ) · Ưu tiên SHORT</span>`;
+      const hudBorderCls = (elg.code === "LONG_READY")
+        ? "border-emerald-400/70 bg-emerald-950/25 shadow-[0_0_16px_rgba(16,185,129,0.18)]"
+        : (elg.code === "SHORT_READY")
+          ? "border-rose-400/70 bg-rose-950/25 shadow-[0_0_16px_rgba(244,63,94,0.18)]"
+          : (elg.code === "BLOCK")
+            ? "border-rose-500/45 bg-[#160f1a]"
+            : "border-amber-400/55 bg-amber-950/15";
+      const ictZoneBadgeHud = (ictHud && ictHud.zoneLabel)
+        ? `<span class="px-2 py-0.5 rounded-md border font-black text-[10.5px] ${ictHud.zoneCls}" title="Vị trí giá hiện tại trong sóng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ictHud.zoneLabel)}</span>`
+        : "";
       const mtfHtml = `
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="font-black text-cyan-300">🧭 MTF:</span>
-          <span class="px-1.5 py-0.5 rounded border font-bold ${a.mtf.m1.cls}">1p: ${a.mtf.m1.txt}</span>
-          <span class="px-1.5 py-0.5 rounded border font-bold ${a.mtf.m5.cls}">5p: ${a.mtf.m5.txt}</span>
-          <span class="px-1.5 py-0.5 rounded border font-bold ${a.mtf.m15.cls}">15p: ${a.mtf.m15.txt}</span>
-          <span class="px-1.5 py-0.5 rounded border font-bold ${a.mtf.h1.cls}">1H: ${a.mtf.h1.txt}</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          ${vwGuide}
+        <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-2 items-center p-2 rounded-xl border ${hudBorderCls} transition-colors">
+          <div class="lg:col-span-7 flex flex-col gap-1 min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2.5 py-0.5 rounded-md border font-black text-[12px] tracking-tight ${elg.cls || "bg-white/10 text-white border-white/20"}">${escapeHtml(elg.label || "⏳ Đang tính tín hiệu...")}</span>
+              ${ictZoneBadgeHud}
+            </div>
+            <div class="text-[11px] font-semibold text-gray-100 leading-snug">${escapeHtml(elg.actionHint || "")}</div>
+          </div>
+          <div class="lg:col-span-5 flex flex-col lg:items-end gap-1 lg:border-l lg:border-white/10 lg:pl-2.5">
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="font-black text-cyan-300 text-[10px] mr-0.5">🧭 MTF:</span>
+              <span class="px-1.5 py-0.5 rounded border font-black text-[10px] ${a.mtf.m1.cls}">1p ${a.mtf.m1.txt}</span>
+              <span class="px-1.5 py-0.5 rounded border font-black text-[10px] ${a.mtf.m5.cls}">5p ${a.mtf.m5.txt}</span>
+              <span class="px-1.5 py-0.5 rounded border font-black text-[10px] ${a.mtf.m15.cls}">15p ${a.mtf.m15.txt}</span>
+              <span class="px-1.5 py-0.5 rounded border font-black text-[10px] ${a.mtf.h1.cls}">1H ${a.mtf.h1.txt}</span>
+            </div>
+            <div>${vwGuide}</div>
+          </div>
         </div>
       `;
       setHtmlIfChanged("spMtfConfluenceBar", mtfHtml);
@@ -4438,67 +4468,72 @@
         const farBadge = ict.isFarLimit
           ? `<span class="text-[9px] px-1.5 py-0.5 rounded border border-sky-400/45 bg-sky-500/15 text-sky-200 font-bold" title="Mốc ICT đang cách giá > 1.2% (sóng đã chạy mạnh). Nếu Đồng Hồ >= 6/8 & 3 khung VWAP thuận, ưu tiên bám VWAP 1p / 5p thay vì chờ OTE tít xa!">📍 Mốc xa (${ict.smartDistPct.toFixed(1)}%) → Bám VWAP 1p/5p</span>`
           : "";
-        const guideBtnHtml = `<button type="button" class="sp-toggle-ict-guide-btn text-[9px] px-1.5 py-0.5 rounded border cursor-pointer transition font-bold ${state.showIctGuide ? "border-violet-400/70 bg-violet-500/25 text-violet-100" : "border-white/20 bg-white/[0.06] text-gray-300 hover:bg-white/15"}" title="Mở/đóng hướng dẫn nhanh cách phối hợp Đồng Hồ + VWAP + ICT OTE/FVG theo khung 1p/5p/15p">❓ Cách dùng</button>`;
+        const guideBtnHtml = `<button type="button" class="sp-toggle-ict-guide-btn text-[9px] px-1.5 py-0.5 rounded border cursor-pointer transition font-bold ${state.showIctGuide ? "border-violet-400/70 bg-violet-500/25 text-violet-100" : "border-white/20 bg-white/[0.06] text-gray-300 hover:bg-white/15"}" title="Mở/đóng hướng dẫn nhanh cách phối hợp Đồng Hồ + VWAP + ICT OTE/FVG theo khung 1p/5p/15p">${state.showIctGuide ? "✕ Đóng HD" : "❓ Cách dùng"}</button>`;
         const guidePanelHtml = state.showIctGuide ? `
-          <div class="mt-1.5 p-2 rounded-lg border border-violet-400/35 bg-violet-950/35 text-[10px] text-gray-200 leading-relaxed space-y-1">
-            <div class="font-black text-violet-200">📘 QUY TẮC PHỐI HỢP NHANH: ĐỒNG HỒ LỰC + VWAP 3 KHUNG + ICT OTE/FVG</div>
-            <div>• <b>1. Xác nhận hướng (Xương sống):</b> Chỉ đánh khi <b>Đồng Hồ ≥ 6/8 &amp; ≥ 70%</b> + nhãn <b>MUA/SHORT CHUẨN</b> (3 khung VWAP + POC cùng chiều).</div>
-            <div>• <b>2. Mốc ICT nằm GẦN (≤ 1.0%, sát VWAP 1p/5p — kèo hồi VK4/VK6):</b> Bấm Copy <b>Smart Limit (CE FVG / OTE 0.62)</b> hoặc <b>OTE 0.705</b> dán Limit Binance (nhất là khi thấy <b>⚠️ LƯNG CHỪNG</b> hoặc <b>⚠️ FVG Cản TP1</b>).</div>
-            <div>• <b>3. Mốc ICT nằm TÍT XA (&gt; 1.2% — sóng bơm/thác đổ VK1/VK5/VK8):</b> <u>ĐỪNG chờ OTE tít xa</u> dễ tuột tàu → bám <b>VWAP 1p (40–50%)</b> và <b>VWAP 5p (50–60%)</b> khi Đồng Hồ &amp; 3 khung VWAP cùng thuận.</div>
-            <div>• <b>4. Chọn khung nến:</b> <b>15p</b> xem hướng &amp; bật <code>OTE/FVG ✓</code> → <b>5p</b> soi <code>CE FVG 5p</code> đặt Limit → <b>1p</b> bóp cò theo <code>VWAP 1p</code> (nên tắt <code>OTE/FVG ✕</code> ở 1p cho thoáng nến).</div>
+          <div class="mt-1 p-2 rounded-lg border border-violet-400/35 bg-violet-950/40 text-[10px] text-gray-200 leading-relaxed space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-black text-violet-200">📘 HIỂU NHANH CE FVG vs OTE &amp; CÁCH PHỐI HỢP ĐỒNG HỒ + VWAP</span>
+              <button type="button" class="sp-toggle-ict-guide-btn text-[9px] px-1.5 py-0.5 rounded border border-violet-400/40 bg-violet-500/20 text-violet-100 font-bold cursor-pointer">✕ Đóng</button>
+            </div>
+            <div>• <b>CE FVG là gì?</b> <b>FVG</b> là khoảng trống mất cân bằng giá của 3 cây nến (cá mập bơm/xả mạnh), còn <b>CE (50%)</b> là <b>tâm giữa</b> của vùng trống đó — nơi giá hay quay lại chạm rồi bật tiếp. Bấm thẳng ô tím <b>★ Tâm FVG (CE)</b> là copy ngay giá CE FVG để đặt Limit (còn <b>OTE 0.62 / 0.705</b> bên cạnh là mốc hồi sâu hơn để rải lệnh 2 hoặc dự phòng khi không có FVG!).</div>
+            <div>• <b>1. Xác nhận hướng (Xương sống):</b> Nhìn <b>Khung Trạng Thái trên cùng + Đồng Hồ ≥ 6/8 &amp; ≥ 70%</b> trước tiên.</div>
+            <div>• <b>2. Mốc ICT nằm GẦN (≤ 1.0%, sát VWAP 1p/5p — kèo hồi VK4/VK6):</b> Bấm Copy ô tím <b>★ Tâm FVG (CE)</b> (lệnh 1) hoặc <b>OTE 0.705</b> (lệnh 2) dán Limit Binance.</div>
+            <div>• <b>3. Mốc ICT nằm TÍT XA (&gt; 1.2% — sóng bơm/thác đổ VK1/VK5/VK8):</b> <u>ĐỪNG chờ OTE tít xa</u> dễ tuột tàu → bám <b>VWAP 1p (40–50%)</b> và <b>VWAP 5p (50–60%)</b> khi Đồng Hồ &amp; MTF thuận!</div>
+            <div>• <b>4. Chọn khung nến:</b> <b>15p</b> xem hướng &amp; bật <code>OTE/FVG ✓</code> → <b>5p</b> soi <code>CE FVG 5p</code> đặt Limit → <b>1p</b> bóp cò theo <code>VWAP 1p</code> (tắt <code>OTE/FVG ✕</code> ở 1p cho thoáng nến).</div>
           </div>` : "";
         ictRowHtml = `
-          <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
-            <span class="text-[9px] font-black text-violet-300 uppercase" title="Mốc chờ Limit chuẩn thực nghiệm V4.1.6 (Smart Limit = ưu tiên tâm CE 50% FVG 5p/15p, không có lấy OTE 0.62)">🎯 ICT Limit (${ict.side === "SHORT" ? "BÁN" : "MUA"}):</span>
-            ${ict.smartLimit > 0 ? mkIctChip("ICT_SMART", ict.smartLabel || "Smart Limit", ict.smartLimit, "border-violet-400/70 text-violet-200", true) : ""}
-            ${ict.hasFvg && ict.fvgCe > 0 && Math.abs(ict.fvgCe - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_FVG", `CE FVG ${ict.fvgTf}`, ict.fvgCe, "border-purple-400/45 text-purple-200", false) : ""}
-            ${ict.hasDr && ict.ote62 > 0 && Math.abs(ict.ote62 - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_OTE62", "OTE 0.62", ict.ote62, "border-sky-400/45 text-sky-200", false) : ""}
-            ${ict.hasDr && ict.ote705 > 0 ? mkIctChip("ICT_OTE705", "OTE 0.705", ict.ote705, "border-teal-400/50 text-teal-200", false) : ""}
-            ${state.showOteFvg && ict.hasDr && ict.ote79 > 0 ? mkIctChip("ICT_OTE79", "OTE 0.79", ict.ote79, "border-indigo-400/45 text-indigo-200", false) : ""}
+          <div class="flex flex-wrap items-center gap-1 pt-1 border-t border-white/10">
+            <span class="text-[9px] font-black text-violet-300 uppercase" title="Ô tím ★ đầu tiên = Mốc ưu tiên Copy (tâm 50% FVG = CE FVG, không có FVG mới lấy OTE 0.62). Các ô OTE bên cạnh để rải lệnh 2.">🎯 ICT (${ict.side === "SHORT" ? "BÁN" : "MUA"}):</span>
+            ${ict.smartLimit > 0 ? mkIctChip("ICT_SMART", ict.smartLabel || "★ Tâm FVG (CE)", ict.smartLimit, "border-violet-400/75 text-violet-100", true) : ""}
+            ${ict.hasFvg && ict.fvgCe > 0 && Math.abs(ict.fvgCe - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_FVG", `Tâm FVG ${ict.fvgTf}`, ict.fvgCe, "border-purple-400/45 text-purple-200", false) : ""}
+            ${ict.hasDr && ict.ote62 > 0 && Math.abs(ict.ote62 - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_OTE62", "OTE 0.62", ict.ote62, "border-sky-400/35 text-sky-200/90", false) : ""}
+            ${ict.hasDr && ict.ote705 > 0 ? mkIctChip("ICT_OTE705", "OTE 0.705", ict.ote705, "border-teal-400/40 text-teal-200/90", false) : ""}
+            ${state.showOteFvg && ict.hasDr && ict.ote79 > 0 ? mkIctChip("ICT_OTE79", "OTE 0.79", ict.ote79, "border-indigo-400/35 text-indigo-200/85", false) : ""}
             ${oppBadge}
             ${farBadge}
             ${guideBtnHtml}
           </div>${guidePanelHtml}`;
       }
-      const ictZonePill = (ict && ict.zoneLabel)
-        ? `<span class="px-1.5 py-0.5 rounded-md border font-black text-[10px] ${ict.zoneCls}" title="Vị trí giá hiện tại trong vùng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ict.zoneLabel)}</span>`
-        : "";
       const chartModeTxt = state.showVwap3tf
-        ? "VWAP trên chart: 3 khung (1p·5p·15p)"
-        : (state.showVwap ? `VWAP trên chart: 1 khung (${tfViName})` : "VWAP trên chart: TẮT");
-      const v3Html = `
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="px-2 py-0.5 rounded-md border font-black text-[11px] ${elg.cls || "bg-white/10 text-white border-white/20"}">${escapeHtml(elg.label || "--")}</span>
-            ${ictZonePill}
-            <span class="text-[10px] text-gray-300">${escapeHtml(elg.actionHint || "")}</span>
+        ? "VWAP chart: 3K"
+        : (state.showVwap ? `VWAP chart: ${tfViName}` : "VWAP chart: TẮT");
+      const copyToggleBtn = `<button type="button" class="sp-toggle-copy-ruler-btn px-1.5 py-0.5 rounded border border-white/15 bg-white/[0.05] hover:bg-white/15 text-gray-300 font-bold text-[9px] cursor-pointer transition" title="Thu gọn hoặc mở rộng dải mốc Copy giá để nhìn biểu đồ nến rộng hơn">${state.showCopyRuler ? "▴ Thu gọn Copy" : "▾ Mở Mốc Copy (VWAP · POC · ICT)"}</button>`;
+      const v3Html = state.showCopyRuler ? `
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <div class="flex flex-wrap items-center gap-1">
+            <span class="text-[9px] font-black text-amber-300/90 uppercase mr-0.5">📏 VWAP/POC:</span>
+            ${pillChip("VWAP1M", "VWAP 1p", p1Raw, p1Str, v3.dist1mPct, v3.above1m, "border-yellow-400/40 text-yellow-200", state.timeframe === "1m")}
+            ${pillChip("VWAP5M", "VWAP 5p", p5Raw, p5Str, v3.dist5mPct, v3.above5m, "border-orange-400/40 text-orange-200", state.timeframe === "5m")}
+            ${pillChip("VWAP15M", "VWAP 15p", p15Raw, p15Str, v3.dist15mPct, v3.above15m, "border-fuchsia-400/40 text-fuchsia-200", state.timeframe === "15m")}
+            ${pillChip("POC24H", "POC 24h", pocRaw, pocStr, v3.distPocPct, v3.abovePoc, "border-cyan-400/40 text-cyan-200", false)}
           </div>
-          <span class="text-[9px] px-1.5 py-0.5 rounded border ${state.showVwap3tf ? "border-yellow-400/40 bg-yellow-400/15 text-yellow-200" : "border-white/15 bg-white/5 text-gray-300"}">
-            ${chartModeTxt}
-          </span>
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-1.5">
-          <div class="flex flex-wrap items-center gap-1.5">
-            ${pillChip("VWAP1M", "VWAP 1p", p1Raw, p1Str, v3.dist1mPct, v3.above1m, "border-yellow-400/45 text-yellow-200", state.timeframe === "1m")}
-            ${pillChip("VWAP5M", "VWAP 5p", p5Raw, p5Str, v3.dist5mPct, v3.above5m, "border-orange-400/45 text-orange-200", state.timeframe === "5m")}
-            ${pillChip("VWAP15M", "VWAP 15p", p15Raw, p15Str, v3.dist15mPct, v3.above15m, "border-fuchsia-400/45 text-fuchsia-200", state.timeframe === "15m")}
-            ${pillChip("POC24H", "POC 24h", pocRaw, pocStr, v3.distPocPct, v3.abovePoc, "border-cyan-400/45 text-cyan-200", false)}
-          </div>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1">
+            <span class="text-[9px] px-1.5 py-0.5 rounded border ${state.showVwap3tf ? "border-yellow-400/35 bg-yellow-400/10 text-yellow-200" : "border-white/10 bg-white/[0.03] text-gray-400"}">${chartModeTxt}</span>
             <button type="button"
               title="Đổi dấu thập phân khi copy dán sang Binance: VN (,) = 0,01759 cho Binance Tiếng Việt | EN (.) = 0.01759 cho Binance Tiếng Anh"
-              class="sp-toggle-comma-btn px-2 py-1 rounded-md border font-black text-[10px] active:scale-95 transition cursor-pointer ${state.copyDecimalComma ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200" : "border-sky-400/50 bg-sky-500/15 text-sky-200"}">
+              class="sp-toggle-comma-btn px-1.5 py-0.5 rounded border font-black text-[9.5px] active:scale-95 transition cursor-pointer ${state.copyDecimalComma ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200" : "border-sky-400/50 bg-sky-500/15 text-sky-200"}">
               ${state.copyDecimalComma ? "VN (,)" : "EN (.)"}
             </button>
             <button type="button" data-copy-price="${escapeHtml(all4Text)}" data-copy-label="4 mốc VWAP + POC" data-copy-mode="summary"
               title="Copy toàn bộ 4 mốc giá + trạng thái Đèn Hội Tụ"
-              class="sp-copy-vwap-btn px-2 py-1 rounded-md border border-white/15 bg-white/[0.06] hover:bg-white/15 text-gray-200 font-bold text-[10px] active:scale-95 transition">
+              class="sp-copy-vwap-btn px-1.5 py-0.5 rounded border border-white/15 bg-white/[0.06] hover:bg-white/15 text-gray-200 font-bold text-[9.5px] active:scale-95 transition">
               📋 Copy 4 mốc
             </button>
+            ${copyToggleBtn}
           </div>
         </div>
         ${ictRowHtml}
         ${dailyRowHtml}
+      ` : `
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5 text-[9.5px] text-gray-300">
+            <span class="font-bold text-amber-300">📏 Mốc nhanh:</span>
+            <span>VWAP 1p: <b class="text-white">${p1Str}</b></span>
+            <span>· POC: <b class="text-cyan-200">${pocStr}</b></span>
+            ${ict && ict.smartLimit > 0 ? `<span>· ${escapeHtml(ict.smartLabel || "★ Tâm FVG")}: <b class="text-violet-200">${fmtCopyPrice(fmtPrice(ict.smartLimit))}</b></span>` : ""}
+          </div>
+          ${copyToggleBtn}
+        </div>
       `;
       setHtmlIfChanged("spVwap3tfRulerBar", v3Html);
     }
@@ -5541,6 +5576,12 @@
     const v3RulerHost = document.getElementById("spVwap3tfRulerBar");
     if (v3RulerHost) {
       v3RulerHost.addEventListener("click", (e) => {
+        const copyRulerBtn = e.target && e.target.closest ? e.target.closest(".sp-toggle-copy-ruler-btn") : null;
+        if (copyRulerBtn) {
+          state.showCopyRuler = !state.showCopyRuler;
+          renderUI(false);
+          return;
+        }
         const ictGuideBtn = e.target && e.target.closest ? e.target.closest(".sp-toggle-ict-guide-btn") : null;
         if (ictGuideBtn) {
           state.showIctGuide = !state.showIctGuide;

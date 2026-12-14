@@ -1977,20 +1977,22 @@
               </div>
             </div>
 
-            <!-- [V4.0 INSTITUTIONAL PRO]: DẢI HỢP LƯU ĐA KHUNG MTF (1p · 5p · 15p · 1H) + CHẾ ĐỘ THỊ TRƯỜNG + CHỈ DẪN VWAP -->
-            <div id="spMtfConfluenceBar" class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0d1322] border border-cyan-500/20 text-[10px] mono-font">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-black text-cyan-300">🧭 MTF:</span>
-                <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">1p --</span>
-                <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">5p --</span>
-                <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">15p --</span>
-                <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">1H --</span>
+            <!-- [V4.1.7 PRO — PRIORITY DECISION HUD]: KHUNG QUAN SÁT TRỌNG TÂM (ĐÈN QUYẾT ĐỊNH + VỊ TRÍ SÓNG + LA BÀN MTF 4 KHUNG + VWAP 15P) -->
+            <div id="spMtfConfluenceBar" class="w-full mono-font">
+              <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#0d1322] border border-cyan-500/20 text-[10px]">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-black text-cyan-300">🧭 MTF:</span>
+                  <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">1p --</span>
+                  <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">5p --</span>
+                  <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">15p --</span>
+                  <span class="px-1.5 py-0.5 rounded bg-white/5 text-gray-400">1H --</span>
+                </div>
+                <span class="text-gray-400">Đang tính hợp lưu đa khung chuẩn quỹ V4.1.7...</span>
               </div>
-              <span class="text-gray-400">Đang tính hợp lưu đa khung chuẩn quỹ V4.0...</span>
             </div>
 
-            <!-- [V4.1.0 PRO]: ĐÈN HỘI TỤ ENTRY 3 KHUNG VWAP (1p · 5p · 15p) + POC 24H & THƯỚC COPY GIÁ DÁN BINANCE -->
-            <div id="spVwap3tfRulerBar" class="flex flex-col gap-1.5 px-2.5 py-2 rounded-lg bg-[#111626] border border-amber-400/30 text-[10px] mono-font">
+            <!-- [V4.1.7 PRO]: THANH MỐC COPY LIMIT GỌN NHẸ (VWAP 3K · POC 24H · ICT CE FVG / OTE) CÓ NÚT THU GỌN -->
+            <div id="spVwap3tfRulerBar" class="flex flex-col gap-1 px-2 py-1.5 rounded-lg bg-[#0e1320]/90 border border-white/10 text-[9.5px] mono-font">
               <span class="text-gray-400">Đang tính Đèn Hội Tụ Entry 3 Khung VWAP (1p · 5p · 15p) + POC 24h...</span>
             </div>
 
@@ -2332,7 +2334,7 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_6"></script>
+  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_7"></script>
   <script type="module" src="js/dashboard_v2.js?v=20261210_pro_vi_v4_1_4"></script>
   <script>
     lucide.createIcons();
