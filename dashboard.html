@@ -321,20 +321,74 @@
       background: linear-gradient(135deg, rgba(244, 63, 94, 0.38), rgba(136, 19, 55, 0.55)) !important;
     }
     @keyframes spWarnPulseDanger {
-      0%, 100% { box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.75), 0 0 16px rgba(244, 63, 94, 0.40); }
-      50% { box-shadow: 0 0 0 2px rgba(251, 113, 133, 1), 0 0 26px rgba(244, 63, 94, 0.78); }
+      0%, 100% {
+        box-shadow: 0 0 0 1.5px rgba(244, 63, 94, 0.85), 0 0 16px rgba(244, 63, 94, 0.45);
+        filter: brightness(1);
+      }
+      50% {
+        box-shadow: 0 0 0 3px rgba(251, 113, 133, 1), 0 0 34px rgba(244, 63, 94, 0.92), inset 0 0 14px rgba(244, 63, 94, 0.28);
+        filter: brightness(1.18);
+      }
     }
     @keyframes spWarnPulseAmber {
-      0%, 100% { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.70), 0 0 14px rgba(245, 158, 11, 0.35); }
-      50% { box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.95), 0 0 22px rgba(245, 158, 11, 0.65); }
+      0%, 100% {
+        box-shadow: 0 0 0 1.5px rgba(245, 158, 11, 0.80), 0 0 14px rgba(245, 158, 11, 0.42);
+        filter: brightness(1);
+      }
+      50% {
+        box-shadow: 0 0 0 3px rgba(253, 224, 71, 1), 0 0 30px rgba(245, 158, 11, 0.90), inset 0 0 14px rgba(251, 191, 36, 0.26);
+        filter: brightness(1.20);
+      }
+    }
+    @keyframes spBeaconDanger {
+      0%, 100% {
+        box-shadow: 0 0 0 1px rgba(251, 113, 133, 0.85), 0 0 10px rgba(244, 63, 94, 0.55);
+        filter: brightness(1);
+      }
+      50% {
+        box-shadow: 0 0 0 2.5px rgba(254, 205, 211, 1), 0 0 22px rgba(244, 63, 94, 0.98);
+        filter: brightness(1.25);
+      }
+    }
+    @keyframes spBeaconAmber {
+      0%, 100% {
+        box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.85), 0 0 10px rgba(245, 158, 11, 0.50);
+        filter: brightness(1);
+      }
+      50% {
+        box-shadow: 0 0 0 2.5px rgba(254, 240, 138, 1), 0 0 22px rgba(245, 158, 11, 0.95);
+        filter: brightness(1.25);
+      }
+    }
+    @keyframes spBeaconViolet {
+      0%, 100% {
+        box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.80), 0 0 10px rgba(139, 92, 246, 0.45);
+        filter: brightness(1);
+      }
+      50% {
+        box-shadow: 0 0 0 2.5px rgba(221, 214, 254, 1), 0 0 20px rgba(139, 92, 246, 0.92);
+        filter: brightness(1.22);
+      }
     }
     .sp-warn-pulse-danger {
-      animation: spWarnPulseDanger 1.25s ease-in-out infinite;
+      animation: spWarnPulseDanger 1.05s ease-in-out infinite;
       border-color: #fb7185 !important;
     }
     .sp-warn-pulse-amber {
-      animation: spWarnPulseAmber 1.4s ease-in-out infinite;
+      animation: spWarnPulseAmber 1.15s ease-in-out infinite;
       border-color: #fbbf24 !important;
+    }
+    .sp-beacon-danger {
+      animation: spBeaconDanger 0.95s ease-in-out infinite;
+      border-color: #fda4af !important;
+    }
+    .sp-beacon-amber {
+      animation: spBeaconAmber 1.05s ease-in-out infinite;
+      border-color: #fde047 !important;
+    }
+    .sp-beacon-violet {
+      animation: spBeaconViolet 1.2s ease-in-out infinite;
+      border-color: #c4b5fd !important;
     }
 
     /* Thanh kéo co giãn biểu đồ kiểu Binance Futures V2.9 (sáng vàng khi rê chuột / đang kéo) */
@@ -2334,7 +2388,7 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_8"></script>
+  <script src="js/signal_pro_terminal.js?v=20261214_pro_vi_v4_1_9"></script>
   <script type="module" src="js/dashboard_v2.js?v=20261210_pro_vi_v4_1_4"></script>
   <script>
     lucide.createIcons();

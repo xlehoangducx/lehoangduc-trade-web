@@ -2378,13 +2378,13 @@
     const cntTag = cur.count60m > 1 ? ` · Lần #${cur.count60m}/60p` : "";
     const isFomoBell = !cur.isPriceAlert && !cur.isReversal && cur.entryLightCode === "WARN_FOMO";
     const fomoBadgeHtml = isFomoBell
-      ? `<span class="px-2 py-0.5 rounded-md bg-amber-400/25 border border-amber-300/75 text-amber-100 font-black">⚠️ XA VWAP (${Number(cur.dist1mPct || 0) >= 0 ? "+" : ""}${Number(cur.dist1mPct || 0).toFixed(1)}%) · CHỈ ĐẶT LIMIT!</span>`
+      ? `<span class="px-2 py-0.5 rounded-md bg-amber-400/30 border border-amber-300/80 text-amber-50 font-black sp-beacon-amber">⚠️ XA VWAP (${Number(cur.dist1mPct || 0) >= 0 ? "+" : ""}${Number(cur.dist1mPct || 0).toFixed(1)}%) · CHỈ ĐẶT LIMIT!</span>`
       : "";
-    const nextCls = `flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-[12.5px] sm:text-[13px] font-black transition ${
+    const nextCls = `flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border-2 text-[12.5px] sm:text-[13px] font-black transition ${
       cur.isPriceAlert
         ? "border-sky-400/70 bg-sky-500/20 text-sky-100"
         : (isFomoBell
-            ? "border-amber-400/80 bg-amber-500/20 text-amber-100"
+            ? "border-amber-400/85 bg-amber-500/25 text-amber-100 sp-warn-pulse-amber"
             : (isLong ? "sp-chip-alert-long text-emerald-100" : "sp-chip-alert-short text-rose-100"))
     }`;
     if (el.className !== nextCls) el.className = nextCls;
@@ -4370,16 +4370,20 @@
         : (elg.code === "SHORT_READY")
           ? "border-rose-400/80 bg-rose-950/30 shadow-[0_0_20px_rgba(244,63,94,0.22)]"
           : (elg.code === "BLOCK")
-            ? "border-rose-500/60 bg-[#1a0f1d]"
-            : "border-amber-400/70 bg-amber-950/20 shadow-[0_0_16px_rgba(251,191,36,0.12)]";
+            ? "border-rose-500/85 bg-[#200c1b] sp-warn-pulse-danger"
+            : "border-amber-400/85 bg-amber-950/25 sp-warn-pulse-amber";
+      const elgBeaconCls = (elg.code === "BLOCK")
+        ? " sp-beacon-danger"
+        : ((elg.code === "WARN_FOMO" || elg.code === "WARN_POC" || elg.code === "WAIT_LONG_1M" || elg.code === "WAIT_SHORT_1M") ? " sp-beacon-amber" : "");
+      const isRiskyZoneHud = Boolean(ictHud && ictHud.zoneLabel && /ĐU ĐỈNH|ĐU ĐÁY|LƯNG CHỪNG/i.test(ictHud.zoneLabel));
       const ictZoneBadgeHud = (ictHud && ictHud.zoneLabel)
-        ? `<span class="px-2.5 py-1 rounded-md border font-black text-[12px] ${ictHud.zoneCls}" title="Vị trí giá hiện tại trong sóng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ictHud.zoneLabel)}</span>`
+        ? `<span class="px-2.5 py-1 rounded-md border font-black text-[12px] ${ictHud.zoneCls}${isRiskyZoneHud ? " sp-beacon-amber" : ""}" title="Vị trí giá hiện tại trong sóng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ictHud.zoneLabel)}</span>`
         : "";
       const mtfHtml = `
         <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center p-2.5 sm:p-3 rounded-xl border-2 ${hudBorderCls} transition-colors">
           <div class="lg:col-span-7 flex flex-col gap-1.5 min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="px-3 py-1 rounded-lg border font-black text-[14px] sm:text-[15px] tracking-tight ${elg.cls || "bg-white/10 text-white border-white/20"}">${escapeHtml(elg.label || "⏳ Đang tính tín hiệu...")}</span>
+              <span class="px-3 py-1 rounded-lg border font-black text-[14px] sm:text-[15px] tracking-tight ${elg.cls || "bg-white/10 text-white border-white/20"}${elgBeaconCls}">${escapeHtml(elg.label || "⏳ Đang tính tín hiệu...")}</span>
               ${ictZoneBadgeHud}
             </div>
             <div class="text-[12.5px] sm:text-[13px] font-bold text-white leading-snug">${escapeHtml(elg.actionHint || "")}</div>
@@ -4473,7 +4477,7 @@
           return pillChip(id, lbl, rawD, fmtCopyPrice(rawD), dPct, a.price >= val, cls, ring);
         };
         const oppBadge = ict.hasOppFvg
-          ? `<span class="text-[10.5px] px-2 py-0.5 rounded border border-amber-400/55 bg-amber-400/15 text-amber-200 font-black" title="Có vùng FVG ngược chiều nằm ngay trước TP1 — không FOMO Market, ưu tiên chờ hồi về Smart Limit / OTE 0.705">⚠️ FVG Cản TP1</span>`
+          ? `<span class="text-[10.5px] px-2 py-0.5 rounded border border-amber-400/65 bg-amber-400/20 text-amber-100 font-black sp-beacon-amber" title="Có vùng FVG ngược chiều nằm ngay trước TP1 — không FOMO Market, ưu tiên chờ hồi về Smart Limit / OTE 0.705">⚠️ FVG Cản TP1</span>`
           : "";
         const farBadge = ict.isFarLimit
           ? `<span class="text-[10.5px] px-2 py-0.5 rounded border border-sky-400/55 bg-sky-500/15 text-sky-200 font-black" title="Mốc ICT đang cách giá > 1.2% (sóng đã chạy mạnh). Nếu Đồng Hồ >= 6/8 & 3 khung VWAP thuận, ưu tiên bám VWAP 1p / 5p thay vì chờ OTE tít xa!">📍 Mốc xa (${ict.smartDistPct.toFixed(1)}%) → Bám VWAP 1p/5p</span>`
@@ -4491,10 +4495,11 @@
             <div>• <b>3. Mốc ICT nằm TÍT XA (&gt; 1.2% — sóng bơm/thác đổ):</b> <u>ĐỪNG chờ OTE tít xa</u> dễ tuột tàu → bám Limit <b>VWAP 1p (40–50%)</b> và <b>VWAP 5p (50–60%)</b> khi Đồng Hồ &amp; MTF thuận!</div>
             <div>• <b>4. Chọn khung nến:</b> <b>15p</b> xem hướng &amp; bật <code>OTE/FVG ✓</code> → <b>5p</b> soi <code>CE FVG 5p</code> đặt Limit → <b>1p</b> bóp cò theo <code>VWAP 1p</code> (tắt <code>OTE/FVG ✕</code> ở 1p cho thoáng nến).</div>
           </div>` : "";
+        const _fomoGuideCls = elg.code === "WARN_FOMO" ? " sp-beacon-violet" : "";
         ictRowHtml = `
           <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-white/10">
             <span class="text-[10.5px] font-black text-violet-300 uppercase" title="Ô tím ★ đầu tiên = Mốc ưu tiên Copy (tâm 50% FVG = CE FVG, không có FVG mới lấy OTE 0.62). Các ô OTE bên cạnh để rải lệnh 2.">🎯 ICT (${ict.side === "SHORT" ? "BÁN" : "MUA"}):</span>
-            ${ict.smartLimit > 0 ? mkIctChip("ICT_SMART", ict.smartLabel || "★ Tâm FVG (CE)", ict.smartLimit, "border-violet-400/75 text-violet-100", true) : ""}
+            ${ict.smartLimit > 0 ? mkIctChip("ICT_SMART", ict.smartLabel || "★ Tâm FVG (CE)", ict.smartLimit, `border-violet-400/75 text-violet-100${_fomoGuideCls}`, true) : ""}
             ${ict.hasFvg && ict.fvgCe > 0 && Math.abs(ict.fvgCe - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_FVG", `Tâm FVG ${ict.fvgTf}`, ict.fvgCe, "border-purple-400/45 text-purple-200", false) : ""}
             ${ict.hasDr && ict.ote62 > 0 && Math.abs(ict.ote62 - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_OTE62", "OTE 0.62", ict.ote62, "border-sky-400/35 text-sky-200/90", false) : ""}
             ${ict.hasDr && ict.ote705 > 0 ? mkIctChip("ICT_OTE705", "OTE 0.705", ict.ote705, "border-teal-400/40 text-teal-200/90", false) : ""}
@@ -4512,7 +4517,7 @@
         <div class="flex flex-wrap items-center justify-between gap-1.5">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10.5px] font-black text-amber-300 uppercase mr-0.5">📏 VWAP/POC:</span>
-            ${pillChip("VWAP1M", "VWAP 1p", p1Raw, p1Str, v3.dist1mPct, v3.above1m, "border-yellow-400/45 text-yellow-200", state.timeframe === "1m")}
+            ${pillChip("VWAP1M", "VWAP 1p", p1Raw, p1Str, v3.dist1mPct, v3.above1m, `border-yellow-400/45 text-yellow-200${elg.code === "WARN_FOMO" ? " sp-beacon-amber" : ""}`, state.timeframe === "1m")}
             ${pillChip("VWAP5M", "VWAP 5p", p5Raw, p5Str, v3.dist5mPct, v3.above5m, "border-orange-400/45 text-orange-200", state.timeframe === "5m")}
             ${pillChip("VWAP15M", "VWAP 15p", p15Raw, p15Str, v3.dist15mPct, v3.above15m, "border-fuchsia-400/45 text-fuchsia-200", state.timeframe === "15m")}
             ${pillChip("POC24H", "POC 24h", pocRaw, pocStr, v3.distPocPct, v3.abovePoc, "border-cyan-400/45 text-cyan-200", false)}
@@ -4552,11 +4557,12 @@
     const vetoStrip = document.getElementById("spV4VetoStrip");
     if (vetoStrip) {
       const vetoBadges = (a.activeVetos && a.activeVetos.length)
-        ? a.activeVetos.map(v => `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-400/45 font-black">${v.label}</span>`).join("")
+        ? a.activeVetos.map(v => `<span class="px-2 py-0.5 rounded bg-rose-500/25 text-rose-100 border border-rose-400/70 font-black sp-beacon-danger">${v.label}</span>`).join("")
         : `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/35 font-bold">🛡️ 4/4 Khiên Veto Sạch</span>`;
+      const tradeModeBeacon = /CẤM|KHÓA|DAO RƠI|CẢN TÀU|NGƯỢC/i.test(String(a.tradeMode?.label || "")) ? " sp-beacon-danger" : "";
       setHtmlIfChanged("spV4VetoStrip", `
-        <span class="px-2 py-0.5 rounded border font-black ${a.tradeMode.cls}">${a.tradeMode.label}</span>
-        <div class="flex flex-wrap items-center gap-1">${vetoBadges}</div>
+        <span class="px-2 py-0.5 rounded border font-black ${a.tradeMode.cls}${tradeModeBeacon}">${a.tradeMode.label}</span>
+        <div class="flex flex-wrap items-center gap-1.5">${vetoBadges}</div>
       `);
     }
 
@@ -4627,55 +4633,55 @@
       const hasDangerShort = hasBlockingTrapForSide(a.redTraps, "SHORT");
       const isFomoLong = elgCode === "WARN_FOMO" || d1Pct > 1.0 || d5Pct >= 4.0 || (a.rsi15 >= 74 && a.vwapZ >= 2.0);
       const isFomoShort = elgCode === "WARN_FOMO" || d1Pct < -1.0 || d5Pct <= -4.0 || (a.rsi15 <= 26 && a.vwapZ <= -2.0);
-      const vBoxBase = "w-full text-[13.5px] sm:text-[14px] font-black text-center mt-1.5 px-2.5 py-1.5 rounded-lg border leading-snug";
+      const vBoxBase = "w-full text-[13.5px] sm:text-[14px] font-black text-center mt-1.5 px-2.5 py-1.5 rounded-lg border-2 leading-snug";
       if (a.isAtrBomb) {
         elVerdict.textContent = `💣 BOM RÂU ATR ${a.atr15.toFixed(1)}% — SL động kẹp biên ${a.effSlPct}% (${a.slAtrRatio.toFixed(2)}×ATR), đứng ngoài!`;
-        elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/15 border-rose-400/50`;
-        elPill.textContent = "BOM RÂU ATR";
-        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200 animate-pulse";
+        elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/80 sp-warn-pulse-danger`;
+        elPill.textContent = "💣 BOM RÂU ATR";
+        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
       } else if (a.longScore >= reqSc && a.bullPower >= reqPw && a.shortScore <= 4 && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap) {
         if (elgCode === "BLOCK" || hasDangerLong) {
           elVerdict.textContent = `⛔ ĐỦ ĐIỂM MUA (${a.longScore}/8) NHƯNG ĐANG BỊ KHÓA (${hasDangerLong ? "Bẫy Đỏ" : "Lệch khung"}) — ĐỨNG NGOÀI!`;
-          elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/20 border-rose-400/65`;
+          elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/85 sp-warn-pulse-danger`;
           elPill.textContent = "⛔ KHÓA MUA";
-          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
         } else if (isFomoLong) {
           elVerdict.textContent = `⚠️ ĐỦ LỰC MUA (${a.longScore}/8 · ${a.bullPower}%) NHƯNG XA VWAP (+${d1Pct.toFixed(1)}%) — CẤM MARKET, CHỈ ĐẶT LIMIT HỒI!`;
-          elVerdict.className = `${vBoxBase} text-amber-100 bg-amber-500/20 border-amber-400/75`;
+          elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
           elPill.textContent = "⚠️ CHỈ LIMIT";
-          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-200 animate-pulse";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
         } else if (elgCode === "WARN_POC" || elgCode === "WAIT_LONG_1M") {
           elVerdict.textContent = `🟡 ĐỦ LỰC MUA (${a.longScore}/8 · ${a.bullPower}%) — CHỜ ${elgCode === "WARN_POC" ? "VƯỢT POC 24h" : "1P VƯỢT VWAP 1p"} HÃY VÀO!`;
-          elVerdict.className = `${vBoxBase} text-amber-200 bg-amber-500/15 border-amber-400/55`;
+          elVerdict.className = `${vBoxBase} text-amber-100 bg-amber-500/20 border-amber-400/75 sp-warn-pulse-amber`;
           elPill.textContent = "🟡 CHỜ XÁC NHẬN";
-          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-200";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-100 border border-amber-300/75 sp-beacon-amber";
         } else {
           elVerdict.textContent = `🟢 CHUẨN SÁT VWAP (${a.longScore}/8 · ${a.bullPower}%) — SẴN SÀNG LONG!`;
-          elVerdict.className = `${vBoxBase} text-emerald-200 bg-emerald-500/20 border-emerald-400/70`;
+          elVerdict.className = `${vBoxBase} text-emerald-100 bg-emerald-500/20 border-emerald-400/80 sp-chip-alert-long`;
           elPill.textContent = `🟢 MUA ${a.longScore}/8`;
-          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 animate-pulse";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/30 text-emerald-100 animate-pulse";
         }
       } else if (a.shortScore >= reqSc && a.bearPower >= reqPw && a.longScore <= 4 && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap) {
         if (elgCode === "BLOCK" || hasDangerShort) {
           elVerdict.textContent = `⛔ ĐỦ ĐIỂM BÁN (${a.shortScore}/8) NHƯNG ĐANG BỊ KHÓA (${hasDangerShort ? "Bẫy Đỏ" : "Lệch khung"}) — ĐỨNG NGOÀI!`;
-          elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/20 border-rose-400/65`;
+          elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/85 sp-warn-pulse-danger`;
           elPill.textContent = "⛔ KHÓA BÁN";
-          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
         } else if (isFomoShort) {
           elVerdict.textContent = `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8 · ${a.bearPower}%) NHƯNG XA VWAP (${d1Pct.toFixed(1)}%) — CẤM MARKET, CHỈ ĐẶT LIMIT HỒI!`;
-          elVerdict.className = `${vBoxBase} text-amber-100 bg-amber-500/20 border-amber-400/75`;
+          elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
           elPill.textContent = "⚠️ CHỈ LIMIT";
-          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-200 animate-pulse";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
         } else if (elgCode === "WARN_POC" || elgCode === "WAIT_SHORT_1M") {
           elVerdict.textContent = `🟡 ĐỦ LỰC BÁN (${a.shortScore}/8 · ${a.bearPower}%) — CHỜ ${elgCode === "WARN_POC" ? "THỦNG POC 24h" : "1P THỦNG VWAP 1p"} HÃY VÀO!`;
-          elVerdict.className = `${vBoxBase} text-amber-200 bg-amber-500/15 border-amber-400/55`;
+          elVerdict.className = `${vBoxBase} text-amber-100 bg-amber-500/20 border-amber-400/75 sp-warn-pulse-amber`;
           elPill.textContent = "🟡 CHỜ XÁC NHẬN";
-          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-200";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-100 border border-amber-300/75 sp-beacon-amber";
         } else {
           elVerdict.textContent = `🔴 CHUẨN SÁT VWAP (${a.shortScore}/8 · ${a.bearPower}%) — SẴN SÀNG SHORT!`;
-          elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/20 border-rose-400/70`;
+          elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/20 border-rose-400/80 sp-chip-alert-short`;
           elPill.textContent = `🔴 BÁN ${a.shortScore}/8`;
-          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200 animate-pulse";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 animate-pulse";
         }
       } else if (a.bullPower >= 62 && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap) {
         elVerdict.textContent = `📈 Phe Mua nắm quyền (${a.longScore}/8 · ${a.bullPower}%) — chờ đủ ≥${reqSc}/8 & ≥${reqPw}%`;
@@ -4689,14 +4695,14 @@
         elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300";
       } else if (a.vetoStructLong || a.vetoCvdLong || (a.belowAll3Vwap && a.longScore >= a.shortScore)) {
         elVerdict.textContent = "⛔ KHIÊN VETO KHÓA LONG — Đang dưới 3 VWAP / CVD xả ròng!";
-        elVerdict.className = `${vBoxBase} text-rose-200 bg-rose-500/15 border-rose-400/50`;
-        elPill.textContent = "CẤM DAO RƠI";
-        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-200";
+        elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/85 sp-warn-pulse-danger`;
+        elPill.textContent = "⛔ CẤM DAO RƠI";
+        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
       } else if (a.vetoStructShort || a.vetoCvdShort || (a.aboveAll3Vwap && a.shortScore > a.longScore)) {
         elVerdict.textContent = "⛔ KHIÊN VETO KHÓA SHORT — Đang trên 3 VWAP / CVD gom mạnh!";
-        elVerdict.className = `${vBoxBase} text-emerald-200 bg-emerald-500/15 border-emerald-400/50`;
-        elPill.textContent = "CẤM CẢN TÀU";
-        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200";
+        elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/25 border-rose-400/85 sp-warn-pulse-danger`;
+        elPill.textContent = "⛔ CẤM CẢN TÀU";
+        elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-rose-500/30 text-rose-100 border border-rose-300/80 sp-beacon-danger";
       } else {
         elVerdict.textContent = "⚪ Hai phe đang cân bằng — đứng ngoài chờ";
         elVerdict.className = `${vBoxBase} text-gray-200 bg-white/[0.04] border-white/10`;
@@ -4704,7 +4710,7 @@
         elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-white/10 text-gray-300";
       }
 
-      // [V4.1.8 PRO]: Phanh thị giác nhẹ trên nút MUA NGAY / BÁN NGAY khi đang WARN_FOMO / BLOCK / Bẫy Đỏ
+      // [V4.1.9 PRO]: Phanh thị giác phát sáng nhấp nháy trên nút MUA NGAY / BÁN NGAY khi đang WARN_FOMO / BLOCK / Bẫy Đỏ
       const btnQL = document.getElementById("spBtnQuickLong");
       const btnQS = document.getElementById("spBtnQuickShort");
       if (btnQL) {
@@ -4712,9 +4718,9 @@
         const longFomo = !longBlocked && isFomoLong && a.longScore >= a.shortScore;
         btnQL.innerHTML = longBlocked ? "<span>⛔ MUA (KHÓA)</span>" : (longFomo ? "<span>⚠️ MUA (XA VWAP)</span>" : "<span>🟢 MUA NGAY</span>");
         btnQL.className = longBlocked
-          ? "px-2.5 py-1 rounded-lg bg-emerald-900/50 hover:bg-emerald-700/70 text-emerald-200/75 border border-rose-400/50 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95"
+          ? "px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-100 border border-rose-400/80 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-danger"
           : (longFomo
-              ? "px-2.5 py-1 rounded-lg bg-amber-500/80 hover:bg-amber-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95"
+              ? "px-2.5 py-1 rounded-lg bg-amber-500/90 hover:bg-amber-400 text-black border border-amber-200 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-amber"
               : "px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-emerald-500/30 active:scale-95");
       }
       if (btnQS) {
@@ -4722,14 +4728,14 @@
         const shortFomo = !shortBlocked && isFomoShort && a.shortScore > a.longScore;
         btnQS.innerHTML = shortBlocked ? "<span>⛔ BÁN (KHÓA)</span>" : (shortFomo ? "<span>⚠️ BÁN (XA VWAP)</span>" : "<span>🔴 BÁN NGAY</span>");
         btnQS.className = shortBlocked
-          ? "px-2.5 py-1 rounded-lg bg-rose-900/50 hover:bg-rose-700/70 text-rose-200/75 border border-rose-400/50 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95"
+          ? "px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-100 border border-rose-400/80 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-danger"
           : (shortFomo
-              ? "px-2.5 py-1 rounded-lg bg-amber-500/80 hover:bg-amber-400 text-black text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95"
+              ? "px-2.5 py-1 rounded-lg bg-amber-500/90 hover:bg-amber-400 text-black border border-amber-200 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-amber"
               : "px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-black transition inline-flex items-center gap-1 shadow-sm shadow-rose-500/30 active:scale-95");
       }
     }
 
-    // Thanh tự nhận biết vị thế đang mở (nếu anh đã vào lệnh cặp này trên Binance/PC2)
+    // Thanh tự nhận biết vị thế đang mở (nếu anh đã vào lệnh cặp này trên Binance/PC2) + Nhắc kỷ luật SL nhấp nháy khi âm
     const posBanner = document.getElementById("spActivePositionBanner");
     if (posBanner) {
       if (a.botPos) {
@@ -4737,14 +4743,18 @@
         const isPosLong = String(p.side || "").toUpperCase() === "LONG";
         const upnl = Number(p.unrealized_pnl || 0);
         const ppct = Number(p.pnl_pct || 0);
-        posBanner.className = `kenzo-card px-4 py-2.5 border ${isPosLong ? "border-emerald-400/60 bg-emerald-500/10" : "border-rose-400/60 bg-rose-500/10"} flex flex-wrap items-center justify-between gap-2 text-xs`;
+        const inLossGlow = ppct < -0.2 ? " sp-warn-pulse-amber" : "";
+        posBanner.className = `kenzo-card px-4 py-2.5 border-2 ${isPosLong ? "border-emerald-400/70 bg-emerald-500/12" : "border-rose-400/70 bg-rose-500/12"}${inLossGlow} flex flex-wrap items-center justify-between gap-2 text-[13px]`;
         posBanner.innerHTML = `
           <div class="flex flex-wrap items-center gap-2">
-            <span class="px-2 py-0.5 rounded font-black ${isPosLong ? "bg-emerald-500/25 text-emerald-200" : "bg-rose-500/25 text-rose-200"}">● ĐÃ NHẬN BIẾT VỊ THẾ ĐANG MỞ: ${p.side} ${p.leverage}x</span>
+            <span class="px-2.5 py-0.5 rounded font-black ${isPosLong ? "bg-emerald-500/25 text-emerald-200" : "bg-rose-500/25 text-rose-200"}">● VỊ THẾ ĐANG MỞ: ${p.side} ${p.leverage}x</span>
             <span class="text-white mono-font">Giá vào: <strong>${fmtPrice(p.entry_price)}</strong></span>
             <span class="mono-font font-black ${upnl >= 0 ? "text-emerald-300" : "text-rose-300"}">PnL: ${upnl >= 0 ? "+" : ""}${upnl.toFixed(4)} $ (${ppct >= 0 ? "+" : ""}${ppct.toFixed(2)}%)</span>
           </div>
-          <div class="text-[11px] text-amber-300 font-bold">🛡️ ${p.trailing_status || "Bot PC2 đang kéo Tam Tầng SL bảo vệ"}</div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 rounded border border-amber-400/75 bg-amber-500/20 text-amber-100 font-black text-[11.5px]${ppct < 0 ? " sp-beacon-amber" : ""}">🚫 CẤM NỚI SL · CẤM NHỒI LỖ · CẤM SIẾT SL &lt;0.5×ATR</span>
+            <span class="text-[12px] text-amber-300 font-bold">🛡️ ${p.trailing_status || "Bot PC2 đang kéo Tam Tầng SL bảo vệ"}</span>
+          </div>
         `;
       } else {
         posBanner.className = "hidden";
@@ -4789,12 +4799,12 @@
       }
 
       if (hasAnyWarn) {
-        const pulseCls = hasDanger ? "bg-rose-500/[0.16] border-rose-400/80 sp-warn-pulse-danger" : "bg-amber-500/[0.13] border-amber-400/65 sp-warn-pulse-amber";
-        const hdrCls = hasDanger ? "text-rose-200" : "text-amber-200";
+        const pulseCls = hasDanger ? "bg-rose-500/[0.20] border-rose-400/90 sp-warn-pulse-danger" : "bg-amber-500/[0.16] border-amber-400/80 sp-warn-pulse-amber";
+        const hdrCls = hasDanger ? "text-rose-100 bg-rose-500/35 border-rose-300/80 sp-beacon-danger" : "text-amber-100 bg-amber-500/30 border-amber-300/80 sp-beacon-amber";
         blocks.push(`
-          <div class="px-3.5 py-2.5 rounded-xl border-2 ${pulseCls} flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] sm:text-[12.5px]">
-            <span class="font-black ${hdrCls}">${hasDanger ? "🚨 CẢNH BÁO NGUY HIỂM" : "⚠️ CẢNH BÁO BIẾN ĐỘNG"} (${a.redTraps.length}):</span>
-            ${a.redTraps.map(t => `<span class="text-white"><strong class="${t.severity === "danger" ? "text-rose-300" : "text-amber-300"}">${t.icon} ${t.title}:</strong> ${t.desc}</span>`).join("")}
+          <div class="px-3.5 py-2.5 rounded-xl border-2 ${pulseCls} flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] sm:text-[12.5px]">
+            <span class="px-2 py-0.5 rounded-md border font-black ${hdrCls}">${hasDanger ? "🚨 CẢNH BÁO NGUY HIỂM" : "⚠️ CẢNH BÁO BIẾN ĐỘNG"} (${a.redTraps.length})</span>
+            ${a.redTraps.map(t => `<span class="text-white"><strong class="${t.severity === "danger" ? "text-rose-200 underline decoration-rose-400/80" : "text-amber-200"}">${t.icon} ${t.title}:</strong> ${t.desc}</span>`).join("")}
           </div>
         `);
       } else {
