@@ -850,6 +850,10 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
       manual_tam_tang_v41: deleteField(),
       free_roll_recycling: deleteField(),
       tradfi_enabled: deleteField(),
+      min_score: deleteField(),
+      min_power: deleteField(),
+      side_filter: deleteField(),
+      skip_exhaustion_8: deleteField(),
       result_message: deleteField(),
       executed_at: deleteField(),
       ...extraData,
@@ -870,6 +874,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
     else if (command === 'update_config') label = `ĐÒN BẨY ${extraData.max_leverage || ''}X & ${extraData.max_open_trades || ''} LỆNH`;
     else if (command === 'signal_pro_entry') label = `TỰ ĐỘNG VÀO ${extraData.direction || ''} ${extraData.symbol || ''} (${extraData.score || ''}/${extraData.score_scale || 8} · ${extraData.power_pct || ''}%)`;
     else if (command === 'toggle_manual_tam_tang') label = extraData.enabled ? 'BẬT TAM TẦNG V4.1 LỆNH TAY (CHỐT 50% + GỒNG RUNNER)' : 'TẮT TAM TẦNG V4.1 LỆNH TAY (CHỈ SL/TP CỨNG)';
+    else if (command === 'toggle_signal_pro_native_auto') label = extraData.enabled ? 'BẬT SIGNAL PRO AUTO 24/7 NGAY TRÊN PC2 (ĐÓNG WEB THOẢI MÁI)' : 'TẮT SIGNAL PRO AUTO 24/7 TRÊN PC2';
     else if (command === 'signal_pro_archive_reset') label = 'LƯU TRỮ & LÀM MỚI NHẬT KÝ XÁC SUẤT 24/7 (PC2 + WEB)';
 
     showToast(`⚡ Đã gửi lệnh [${label}]! PC2 đang xử lý...`, "info");
@@ -2363,6 +2368,7 @@ function listenToBotTelemetry(userId, isAdmin) {
           openPositions: rawPositions,
           autoAdoptEnabled: Boolean(data.auto_adopt_manual_positions),
           manualTamTangEnabled: Boolean(data.manual_tam_tang_v41),
+          signalProNativeAuto: data.signal_pro_native_auto || null,
           botRunning: data.is_running !== false,
           equity: Number(data.equity ?? data.balance ?? 0),
           availableBalance: Number(data.available_balance ?? data.balance ?? 0),

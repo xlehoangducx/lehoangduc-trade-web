@@ -187,6 +187,7 @@
     soundEnabled: true,
     autoWatchEnabled: true,
     autoEnterEnabled: false,
+    pc2NativeAuto: { enabled: false, min_score: 6, min_power: 75, side_filter: "BOTH", leverage: 5, margin_pct: 3.0, skip_exhaustion_8: true, last_status: "", last_symbol: "" },
     autoSideFilter: "BOTH", // BOTH | LONG | SHORT
     minScoreThreshold: 6,
     minPowerThreshold: 75,
@@ -2082,6 +2083,19 @@
   function updateAutoStatusPill() {
     const pill = document.getElementById("spAutoEntryStatusPill");
     if (!pill) return;
+    const nat = state.pc2NativeAuto || {};
+    if (nat.enabled) {
+      const nSide = nat.side_filter === "LONG" ? "Chỉ MUA" : (nat.side_filter === "SHORT" ? "Chỉ BÁN" : "Cả 2 chiều");
+      const nMin = Number(nat.min_score || 6);
+      const nPw = Number(nat.min_power || 75);
+      const nRange = (nat.skip_exhaustion_8 !== false && nMin <= 7)
+        ? (nMin === 7 ? "7/8 (bỏ 8/8)" : `${nMin}–7/8 (bỏ 8/8)`)
+        : `${nMin}/8`;
+      const nStat = nat.last_status ? ` · ${nat.last_status}` : "";
+      pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [OOS + TAM TẦNG V4.1] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%)${nStat}`;
+      pill.className = "text-[10.5px] font-black text-emerald-300";
+      return;
+    }
     const sideTxt = state.autoSideFilter === "LONG" ? "Chỉ MUA" : (state.autoSideFilter === "SHORT" ? "Chỉ BÁN" : "Cả 2 chiều");
     const scoreRangeTxt = state.minScoreThreshold <= 7
       ? (state.minScoreThreshold === 7 ? "7/8 (bỏ 8/8)" : `${state.minScoreThreshold}–7/8 (bỏ 8/8)`)
@@ -2092,7 +2106,7 @@
       pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN OOS + TAM TẦNG V4.1] (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
       pill.className = "text-[10.5px] font-black text-amber-300";
     } else {
-      pill.textContent = `V4.1.19 PRO (OOS Unlock + Tam Tầng V4.1): Chỉ báo chuông (${sideTxt} · Auto ${scoreRangeTxt} & ≥${state.minPowerThreshold}%)`;
+      pill.textContent = `V4.1.20 PRO (Native PC2 24/7 + OOS + Tam Tầng V4.1): Đang TẮT Auto (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}%)`;
       pill.className = "text-[10.5px] font-bold text-gray-400";
     }
   }
@@ -2697,7 +2711,10 @@
       }
     }
 
-    // 2. [V4.1.18 PRO — OOS UNLOCK GATE + CAP 6–7/8 (BỎ 8/8 CUỐI SÓNG) + TAM TẦNG V4.1]: Tự Động Gửi Lệnh Sang PC2!
+    // 2. [V4.1.20 PRO — BOM #235 SINGLE-BRAIN LOCK]: Khi PC2 đang bật Native Auto 24/7,
+    // trình duyệt Web TUYỆT ĐỐI KHÔNG gửi thêm lệnh tự động `signal_pro_entry` (0% rủi ro bắn lệnh đôi)!
+    if (state.pc2NativeAuto && state.pc2NativeAuto.enabled) return;
+    // [V4.1.18 PRO — OOS UNLOCK GATE + CAP 6–7/8 (BỎ 8/8 CUỐI SÓNG) + TAM TẦNG V4.1]: Tự Động Gửi Lệnh Sang PC2!
     // (1H THUẬN + 4H KHÔNG NGƯỢC + 3 VWAP + POC 24H + Sát VWAP 1p <0.85% + Râu ngược <40% + 0 Bẫy Đỏ -> PC2 tự quản bằng FULL Tam Tầng V4.1!)
     if (!state.autoEnterEnabled || !meta || meta.hasRedTrap) return;
     if (state.autoSideFilter !== "BOTH" && state.autoSideFilter !== side) return;
@@ -5771,11 +5788,32 @@
       });
     }
 
+    const syncPc2NativeAutoParamsIfEnabled = () => {
+      if (state.pc2NativeAuto && state.pc2NativeAuto.enabled && typeof window.sendBotCommand === "function") {
+        const levVal = Number(document.getElementById("spQuickLevSelect")?.value || state.quickLeverage || 5);
+        const mgVal = Number(document.getElementById("spQuickMarginSelect")?.value || state.quickMarginPct || 3.0);
+        state.pc2NativeAuto.min_score = state.minScoreThreshold;
+        state.pc2NativeAuto.min_power = state.minPowerThreshold;
+        state.pc2NativeAuto.side_filter = state.autoSideFilter;
+        state.pc2NativeAuto.skip_exhaustion_8 = state.minScoreThreshold <= 7;
+        window.sendBotCommand("toggle_signal_pro_native_auto", {
+          enabled: true,
+          min_score: state.minScoreThreshold,
+          min_power: state.minPowerThreshold,
+          side_filter: state.autoSideFilter,
+          leverage: levVal,
+          margin_pct: mgVal,
+          skip_exhaustion_8: state.minScoreThreshold <= 7
+        });
+      }
+    };
+
     if (selMinScore) {
       selMinScore.value = String(state.minScoreThreshold);
       selMinScore.addEventListener("change", () => {
         state.minScoreThreshold = Number(selMinScore.value) || 6;
         saveThresholdPrefs();
+        syncPc2NativeAutoParamsIfEnabled();
         updateAutoStatusPill();
         showPinToast(`⚙️ Đã đổi ngưỡng tự canh sang: ≥ ${state.minScoreThreshold}/8 Trụ & ≥ ${state.minPowerThreshold}% Lực phe.`);
       });
@@ -5785,6 +5823,7 @@
       selMinPower.addEventListener("change", () => {
         state.minPowerThreshold = Number(selMinPower.value) || 75;
         saveThresholdPrefs();
+        syncPc2NativeAutoParamsIfEnabled();
         updateAutoStatusPill();
         showPinToast(`⚙️ Đã đổi ngưỡng tự canh sang: ≥ ${state.minScoreThreshold}/8 Trụ & ≥ ${state.minPowerThreshold}% Lực phe.`);
       });
@@ -5794,6 +5833,7 @@
       selAutoSide.addEventListener("change", () => {
         state.autoSideFilter = selAutoSide.value || "BOTH";
         saveThresholdPrefs();
+        syncPc2NativeAutoParamsIfEnabled();
         updateAutoStatusPill();
         const txt = state.autoSideFilter === "LONG" ? "CHỈ canh vào MUA (LONG)" : (state.autoSideFilter === "SHORT" ? "CHỈ canh vào BÁN (SHORT)" : "Cả 2 chiều (phe nào chạm ngưỡng trước vào phe đó)");
         showPinToast(`↕️ Đã chọn chế độ chiều: ${txt}.`);
@@ -5807,28 +5847,58 @@
           const sideDesc = state.autoSideFilter === "LONG"
             ? "CHỈ VÀO MUA (LONG)"
             : (state.autoSideFilter === "SHORT" ? "CHỈ VÀO BÁN (SHORT)" : "CẢ 2 CHIỀU (phe nào đạt ngưỡng trước & phe ngược ≤ 4/8 + sạch 4 Khiên Veto)");
+          const levVal = Number(document.getElementById("spQuickLevSelect")?.value || state.quickLeverage || 5);
+          const mgVal = Number(document.getElementById("spQuickMarginSelect")?.value || state.quickMarginPct || 3.0);
           const ok = window.confirm(
-            `XÁC NHẬN BẬT 🤖 TỰ ĐỘNG VÀO LỆNH PC2 [CHUẨN MỞ KHÓA OOS + TAM TẦNG V4.1]?\n\n` +
+            `XÁC NHẬN BẬT 🤖 SIGNAL PRO AUTO 24/7 CHẠY THẲNG TRÊN PC2 (ĐÓNG WEB THOẢI MÁI)?\n\n` +
             `• Chiều cho phép: ${sideDesc}\n` +
-            `• Điều kiện kích hoạt BẮT BUỘC (kiểm chứng trên 21,000+ mẫu tháng 10–12):\n` +
+            `• Điều kiện kích hoạt BẮT BUỘC (chuẩn 1-1 OOS đã kiểm chứng trên PC2):\n` +
             `  1. ${state.minScoreThreshold <= 7 ? `${state.minScoreThreshold === 7 ? "7/8" : `${state.minScoreThreshold}–7/8`} Trụ (TỰ ĐỘNG BỎ 8/8 cuối sóng)` : "8/8 Trụ"} & ≥ ${state.minPowerThreshold}% Lực phe + Sạch 4 Khiên Veto & 0 Bẫy Đỏ.\n` +
-            `  2. ĐÈN ĐÃ MỞ KHÓA CHUẨN OOS (LONG_READY / SHORT_READY): 1H THUẬN + 4H KHÔNG NGƯỢC + 3 VWAP + Đúng phía POC + Sát VWAP 1p (<0.85%) + Râu xả ngược <40%.\n` +
-            `• Phạm vi canh: Cặp đang mở + Mã anh đã ghim + TOP 1..4 Bot (khi tab Web đang mở).\n` +
-            `• Quản trị rủi ro & chốt lời trên PC2: FULL TAM TẦNG V4.1 (SL 1.5×ATR, Cushion SL, Flash Hard BE, Soft 50% TP1 + 50% Gồng Runner, ISOLATED, trần đòn bẩy an toàn 5x/4x/2x).\n\n` +
-            `Bấm OK để bật, hoặc Hủy để giữ chế độ đánh tay.`
+            `  2. ĐẠT CHUẨN MỞ KHÓA OOS: 1H THUẬN + 4H KHÔNG NGƯỢC + 3 VWAP (1p/5p/15p thật) + Đúng phía POC + Sát VWAP 1p (<0.85%) + Râu xả ngược <40%.\n` +
+            `• Chạy độc lập trong Tool PC2 (lưu cứng vào settings.yaml, sống sót qua cả Restart PC2):\n` +
+            `  → Bật xong anh ĐÓNG HẲN CHROME / TẮT PC1 / KHÓA ĐIỆN THOẠI thoải mái, 0% lag & 0% bắn lệnh đôi!\n` +
+            `• Quản trị rủi ro & chốt lời: FULL TAM TẦNG V4.1 (SL 1.5×ATR, Cushion SL, Flash Hard BE, Soft 50% TP1 + 50% Gồng Runner, ISOLATED, trần đòn bẩy 5x/4x/2x).\n\n` +
+            `Bấm OK để gửi lệnh BẬT xuống PC2, hoặc Hủy.`
           );
           if (!ok) {
             chkAutoEnter.checked = false;
             return;
           }
-          state.autoEnterEnabled = true;
-          state.lastAutoAckText = "Sẵn sàng chờ tín hiệu";
+          // [BOM #235 SINGLE-BRAIN LOCK]: Chuyển giao 100% sang PC2 Native Auto 24/7 (trình duyệt KHÔNG tự bắn song song!)
+          state.autoEnterEnabled = false;
+          state.pc2NativeAuto = {
+            ...(state.pc2NativeAuto || {}),
+            enabled: true,
+            min_score: state.minScoreThreshold,
+            min_power: state.minPowerThreshold,
+            side_filter: state.autoSideFilter,
+            leverage: levVal,
+            margin_pct: mgVal,
+            skip_exhaustion_8: state.minScoreThreshold <= 7,
+            last_status: "⏳ Đang đồng bộ xuống PC2..."
+          };
+          if (typeof window.sendBotCommand === "function") {
+            window.sendBotCommand("toggle_signal_pro_native_auto", {
+              enabled: true,
+              min_score: state.minScoreThreshold,
+              min_power: state.minPowerThreshold,
+              side_filter: state.autoSideFilter,
+              leverage: levVal,
+              margin_pct: mgVal,
+              skip_exhaustion_8: state.minScoreThreshold <= 7
+            });
+          }
           updateAutoStatusPill();
-          showPinToast(`🤖 ĐÃ BẬT TỰ VÀO LỆNH PC2 (${sideDesc})! Khi PC2 khớp lệnh sẽ kêu tiếng Order Fill và hiện xác nhận ngay trên thanh trạng thái.`);
+          showPinToast(`🟢 ĐÃ GỬI LỆNH BẬT SIGNAL PRO AUTO 24/7 XUỐNG PC2! Chờ 3 giây PC2 xác nhận là anh đóng Web thoải mái.`);
         } else {
           state.autoEnterEnabled = false;
           state.lastAutoAckText = "";
+          state.pc2NativeAuto = { ...(state.pc2NativeAuto || {}), enabled: false, last_status: "" };
+          if (typeof window.sendBotCommand === "function") {
+            window.sendBotCommand("toggle_signal_pro_native_auto", { enabled: false });
+          }
           updateAutoStatusPill();
+          showPinToast("🛑 Đã gửi lệnh TẮT Signal Pro Auto 24/7 xuống PC2.");
         }
       });
     }
@@ -6298,6 +6368,23 @@
       }
       if (ctx.autoAdoptEnabled !== undefined) state.autoAdoptEnabled = Boolean(ctx.autoAdoptEnabled);
       if (ctx.manualTamTangEnabled !== undefined) state.manualTamTangEnabled = Boolean(ctx.manualTamTangEnabled);
+      if (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object") {
+        state.pc2NativeAuto = {
+          enabled: Boolean(ctx.signalProNativeAuto.enabled),
+          min_score: Number(ctx.signalProNativeAuto.min_score || 6),
+          min_power: Number(ctx.signalProNativeAuto.min_power || 75),
+          side_filter: String(ctx.signalProNativeAuto.side_filter || "BOTH").toUpperCase(),
+          leverage: Number(ctx.signalProNativeAuto.leverage || 5),
+          margin_pct: Number(ctx.signalProNativeAuto.margin_pct || 3.0),
+          skip_exhaustion_8: ctx.signalProNativeAuto.skip_exhaustion_8 !== false,
+          last_status: String(ctx.signalProNativeAuto.last_status || ""),
+          last_symbol: String(ctx.signalProNativeAuto.last_symbol || "")
+        };
+        if (state.pc2NativeAuto.enabled) state.autoEnterEnabled = false;
+        const chkAE = document.getElementById("spAutoEnterToggle");
+        if (chkAE) chkAE.checked = Boolean(state.pc2NativeAuto.enabled);
+        updateAutoStatusPill();
+      }
       if (ctx.botRunning !== undefined) state.botRunning = Boolean(ctx.botRunning);
       if (Number(ctx.maxLeverage) > 0) state.pc2MaxLeverage = Number(ctx.maxLeverage);
       if (Number(ctx.maxOpenTrades) > 0) state.pc2MaxOpenTrades = Number(ctx.maxOpenTrades);
@@ -6317,8 +6404,21 @@
         // [V4.1.19 PRO MULTI-GMAIL ISOLATION]: Nếu đổi sang Gmail khác trên cùng trình duyệt -> TẮT NGAY Auto-PC2 & xóa sạch RAM phiên cũ!
         if (prevUid) {
           state.autoEnterEnabled = false;
+          state.pc2NativeAuto = (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object")
+            ? {
+                enabled: Boolean(ctx.signalProNativeAuto.enabled),
+                min_score: Number(ctx.signalProNativeAuto.min_score || 6),
+                min_power: Number(ctx.signalProNativeAuto.min_power || 75),
+                side_filter: String(ctx.signalProNativeAuto.side_filter || "BOTH").toUpperCase(),
+                leverage: Number(ctx.signalProNativeAuto.leverage || 5),
+                margin_pct: Number(ctx.signalProNativeAuto.margin_pct || 3.0),
+                skip_exhaustion_8: ctx.signalProNativeAuto.skip_exhaustion_8 !== false,
+                last_status: String(ctx.signalProNativeAuto.last_status || ""),
+                last_symbol: String(ctx.signalProNativeAuto.last_symbol || "")
+              }
+            : { enabled: false, min_score: 6, min_power: 75, side_filter: "BOTH", leverage: 5, margin_pct: 3.0, skip_exhaustion_8: true, last_status: "", last_symbol: "" };
           const chkAE = document.getElementById("spAutoEnterToggle");
-          if (chkAE) chkAE.checked = false;
+          if (chkAE) chkAE.checked = Boolean(state.pc2NativeAuto.enabled);
           state.openPositions = Array.isArray(ctx.openPositions) ? ctx.openPositions : [];
           state.prevOpenPosKeys = new Set();
           state.hasSyncedPositionsOnce = false;
