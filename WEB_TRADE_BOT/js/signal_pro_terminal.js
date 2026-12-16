@@ -526,10 +526,11 @@
     return out;
   }
 
-  // [V4.0 INSTITUTIONAL]: Rolling 24h Volume Profile (96 x 15m bars -> POC / VAH / VAL)
+  // [V4.0 INSTITUTIONAL + BOM #240B VP06]: Rolling 24h Volume Profile (96 x 15m CLOSED bars -> POC / VAH / VAL, Zero-Lookahead parity 1-1 PC2)
   function calcVolumeProfile24h(klines15m) {
     if (!Array.isArray(klines15m) || klines15m.length < 12) return null;
-    const win = klines15m.slice(-96);
+    const closedSrc = klines15m.length >= 13 ? klines15m.slice(0, -1) : klines15m;
+    const win = closedSrc.slice(-96);
     let pMin = Infinity, pMax = -Infinity;
     for (const c of win) {
       if (c.low < pMin) pMin = c.low;
