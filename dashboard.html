@@ -480,14 +480,28 @@
   
   <div class="fixed inset-0 bg-radial-vignette pointer-events-none z-0"></div>
 
+  <!-- Pre-warm Top-Level AudioContext TRƯỚC iframe để kế thừa quyền Autoplay khi điều hướng từ trang chủ -->
+  <script>
+    try {
+      var _tmAC = window.AudioContext || window.webkitAudioContext;
+      if (_tmAC && !window.__tmPrewarmedAudioCtx) {
+        window.__tmPrewarmedAudioCtx = new _tmAC();
+        if (window.__tmPrewarmedAudioCtx.state === 'suspended') {
+          window.__tmPrewarmedAudioCtx.resume().catch(function() {});
+        }
+      }
+    } catch (_) {}
+  </script>
+
   <!-- Loading Screen (Bảo mật: Phim Intro Điện Ảnh che toàn bộ số liệu khi đang xác thực tài khoản) -->
   <div id="authLoadingScreen" class="fixed inset-0 bg-[#020306] transition-opacity duration-500" style="z-index: 200000;">
-    <iframe id="authIntroFrame" src="intro.html?embed=auth" title="TradeMatrix Quant Security Intro" allow="autoplay" style="width:100%;height:100%;border:0;display:block;background:#020306;"></iframe>
+    <iframe id="authIntroFrame" src="intro.html?embed=auth&v=20261217_246e" title="TradeMatrix Quant Security Intro" allow="autoplay 'self'; fullscreen" style="width:100%;height:100%;border:0;display:block;background:#020306;"></iframe>
   </div>
 
   <!-- Inline Security Fail-Closed + Auth Cinema Handshake Controller -->
   <script>
     (function() {
+
       var authApproved = false;
       var dismissed = false;
       var readyPulseTimer = null;
@@ -502,9 +516,26 @@
         } catch (_) {}
       }
 
+      // Chuyển tiếp mọi thao tác chạm/bấm/phím ở trang cha sang mở khóa âm thanh ngay lập tức
+      function unlockParentAudio() {
+        if (dismissed) return;
+        try {
+          if (window.__tmPrewarmedAudioCtx && window.__tmPrewarmedAudioCtx.state === 'suspended') {
+            window.__tmPrewarmedAudioCtx.resume().catch(function() {});
+          }
+        } catch (_) {}
+        sendToIntro('TM_AUDIO_UNLOCK');
+      }
+      ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'click'].forEach(function(ev) {
+        window.addEventListener(ev, unlockParentAudio, { passive: true });
+      });
+
       function dismissNow() {
         if (dismissed) return;
         dismissed = true;
+        ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'click'].forEach(function(ev) {
+          window.removeEventListener(ev, unlockParentAudio);
+        });
         if (readyPulseTimer) { clearInterval(readyPulseTimer); readyPulseTimer = null; }
         if (safetyFallbackTimer) { clearTimeout(safetyFallbackTimer); safetyFallbackTimer = null; }
         sendToIntro('TM_AUTH_STOP');
