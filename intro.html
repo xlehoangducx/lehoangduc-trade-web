@@ -568,7 +568,8 @@
                 audioCtx._fxBus = comp;
                 audioInitialized = true;
 
-                // Attempt immediate autoplay
+                // Attempt immediate autoplay (and sync button state immediately so UI never lies when Chrome suspends)
+                updateSoundButtonUI();
                 if (audioCtx.state === 'suspended') {
                     audioCtx.resume().then(() => {
                         updateSoundButtonUI();
