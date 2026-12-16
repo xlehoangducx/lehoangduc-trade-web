@@ -3001,17 +3001,23 @@ onAuthStateChanged(auth, async (user) => {
 
 
 
-  const dismissLoading = () => {
-
+  const dismissLoading = (immediate = false) => {
+    if (!immediate && window.__tmAuthCinema && typeof window.__tmAuthCinema.onApproved === "function") {
+      window.__tmAuthCinema.onApproved();
+      return;
+    }
+    if (window.__tmAuthCinema && typeof window.__tmAuthCinema.dismissNow === "function") {
+      window.__tmAuthCinema.dismissNow();
+      return;
+    }
     if (authLoadingScreen) authLoadingScreen.classList.add("hidden");
-
   };
 
 
 
   if (!user) {
 
-    dismissLoading();
+    dismissLoading(true);
 
     window.location.href = "index.html";
 
@@ -3067,10 +3073,6 @@ onAuthStateChanged(auth, async (user) => {
 
     };
 
-  } finally {
-
-    dismissLoading();
-
   }
 
 
@@ -3081,9 +3083,11 @@ onAuthStateChanged(auth, async (user) => {
 
 
 
-  // Kiểm tra quyền hạn: Nếu Member chưa duyệt -> Chỉ hiện màn hình chờ duyệt
+  // Kiểm tra quyền hạn: Nếu Member chưa duyệt -> Đóng ngay màn hình Intro & hiện màn hình chờ duyệt
 
   if (!isApproved && !isAdmin) {
+
+    dismissLoading(true);
 
     if (dashboardApp) dashboardApp.classList.add("hidden");
 
@@ -3099,11 +3103,13 @@ onAuthStateChanged(auth, async (user) => {
 
 
 
-  // Đã được duyệt hoặc là Admin: Hiện toàn bộ Dashboard
+  // Đã được duyệt hoặc là Admin: Mở Dashboard phía sau & báo Intro điện ảnh hoàn tất mượt mà
 
   if (pendingOverlay) pendingOverlay.classList.add("hidden");
 
   if (dashboardApp) dashboardApp.classList.remove("hidden");
+
+  dismissLoading(false);
 
 
 

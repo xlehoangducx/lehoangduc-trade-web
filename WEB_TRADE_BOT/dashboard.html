@@ -480,24 +480,94 @@
   
   <div class="fixed inset-0 bg-radial-vignette pointer-events-none z-0"></div>
 
-    <!-- Loading Screen (Bảo mật: Che toàn bộ số liệu khi chưa xác thực xong) -->
-  <div id="authLoadingScreen" class="fixed inset-0 z-50 bg-[#07080d] flex flex-col items-center justify-center p-4">
-    <div class="w-12 h-12 rounded-2xl bg-amber-400/10 border border-amber-400/30 flex items-center justify-center text-amber-400 mb-4 animate-spin">
-      <i data-lucide="loader-2" class="w-6 h-6"></i>
-    </div>
-    <div class="text-sm font-semibold text-gray-300 mono-font tracking-wide">Đang xác thực bảo mật tài khoản...</div>
+  <!-- Loading Screen (Bảo mật: Phim Intro Điện Ảnh che toàn bộ số liệu khi đang xác thực tài khoản) -->
+  <div id="authLoadingScreen" class="fixed inset-0 bg-[#020306] transition-opacity duration-500" style="z-index: 200000;">
+    <iframe id="authIntroFrame" src="intro.html?embed=auth" title="TradeMatrix Quant Security Intro" allow="autoplay" style="width:100%;height:100%;border:0;display:block;background:#020306;"></iframe>
   </div>
 
-  <!-- Inline Security Fail-Closed: Không bao giờ tự mở giao diện nếu chưa xác thực Firebase Auth -->
+  <!-- Inline Security Fail-Closed + Auth Cinema Handshake Controller -->
   <script>
-    setTimeout(function() {
-      var loader = document.getElementById('authLoadingScreen');
-      var app = document.getElementById('dashboardApp');
-      if (loader && !loader.classList.contains('hidden') && app && app.classList.contains('hidden')) {
-        console.warn('Auth timeout: Chưa xác thực được tài khoản Google -> chuyển về trang đăng nhập.');
-        window.location.href = 'index.html';
+    (function() {
+      var authApproved = false;
+      var dismissed = false;
+      var readyPulseTimer = null;
+      var safetyFallbackTimer = null;
+
+      function sendToIntro(type) {
+        try {
+          var frame = document.getElementById('authIntroFrame');
+          if (frame && frame.contentWindow) {
+            frame.contentWindow.postMessage({ type: type }, '*');
+          }
+        } catch (_) {}
       }
-    }, 8000);
+
+      function dismissNow() {
+        if (dismissed) return;
+        dismissed = true;
+        if (readyPulseTimer) { clearInterval(readyPulseTimer); readyPulseTimer = null; }
+        if (safetyFallbackTimer) { clearTimeout(safetyFallbackTimer); safetyFallbackTimer = null; }
+        sendToIntro('TM_AUTH_STOP');
+        var loader = document.getElementById('authLoadingScreen');
+        if (loader) {
+          loader.style.opacity = '0';
+          loader.style.pointerEvents = 'none';
+          setTimeout(function() {
+            loader.classList.add('hidden');
+            var frame = document.getElementById('authIntroFrame');
+            if (frame) {
+              try { frame.src = 'about:blank'; } catch (_) {}
+              if (frame.parentNode) frame.parentNode.removeChild(frame);
+            }
+          }, 420);
+        }
+      }
+
+      function onApproved() {
+        if (dismissed) return;
+        authApproved = true;
+        sendToIntro('TM_AUTH_READY');
+        var frame = document.getElementById('authIntroFrame');
+        if (frame) {
+          frame.addEventListener('load', function() {
+            if (authApproved && !dismissed) sendToIntro('TM_AUTH_READY');
+          });
+        }
+        if (!readyPulseTimer) {
+          readyPulseTimer = setInterval(function() {
+            if (dismissed) { clearInterval(readyPulseTimer); readyPulseTimer = null; return; }
+            sendToIntro('TM_AUTH_READY');
+          }, 450);
+        }
+        if (!safetyFallbackTimer) {
+          // Safety net: luôn tự mở bảng điều khiển sau tối đa 11 giây kể từ khi xác thực xong
+          safetyFallbackTimer = setTimeout(dismissNow, 11000);
+        }
+      }
+
+      window.addEventListener('message', function(ev) {
+        var d = ev && ev.data;
+        if (d && d.type === 'TM_INTRO_DONE' && authApproved) {
+          dismissNow();
+        }
+      });
+
+      window.__tmAuthCinema = {
+        onApproved: onApproved,
+        dismissNow: dismissNow
+      };
+
+      // Fail-Closed Security Timeout: Không bao giờ tự mở giao diện nếu chưa xác thực Firebase Auth
+      setTimeout(function() {
+        var loader = document.getElementById('authLoadingScreen');
+        var app = document.getElementById('dashboardApp');
+        if (loader && !loader.classList.contains('hidden') && app && app.classList.contains('hidden')) {
+          console.warn('Auth timeout: Chưa xác thực được tài khoản Google -> chuyển về trang đăng nhập.');
+          dismissNow();
+          window.location.href = 'index.html';
+        }
+      }, 8000);
+    })();
   </script>
 
   <!-- Pending Approval Screen (Hiển thị riêng cho Gmail chưa được duyệt - Hoàn toàn không thấy số liệu Admin) -->
@@ -573,12 +643,6 @@
         <!-- User Menu & Contact Gear Action -->
         <div class="flex items-center space-x-2 shrink-0">
           
-          <!-- Dark Cinema Intro Showcase Button -->
-          <a href="intro.html?next=dashboard.html" title="Xem phim hoạt ảnh điện ảnh giới thiệu hệ sinh thái TradeMatrix (có âm thanh)" class="flex items-center space-x-1 px-2.5 py-1.5 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-400/35 text-cyan-300 text-[11px] font-bold transition shadow-sm shadow-cyan-400/10">
-            <span>🎬</span>
-            <span class="hidden xl:inline">Intro</span>
-          </a>
-
           <!-- Gear Contact Button to Author Section -->
           <a href="https://lehoangduc.pages.dev/#author" target="_blank" title="Xem hồ sơ kiến trúc sư Lê Hoàng Đức & liên hệ" class="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-full bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 text-amber-400 text-[11px] font-bold transition group shadow-sm shadow-amber-400/10">
             <img src="assets/img/gear-gold-3d.png" class="w-3.5 h-3.5 object-contain animate-spin-cw group-hover:scale-110 transition-transform" alt="Gear">
@@ -2426,7 +2490,7 @@
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
   <script src="js/signal_pro_terminal.js?v=20261215_pro_vi_v4_1_20"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261215_pro_vi_v4_1_20"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261217_bom246d"></script>
   <script>
     lucide.createIcons();
   </script>
