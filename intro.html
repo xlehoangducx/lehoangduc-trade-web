@@ -1206,7 +1206,7 @@
 
         function triggerRedirect() {
             if (isRedirecting) return;
-            if (isAuthEmbed && !serverReady) return; // Fail-closed: never dismiss before auth verified
+            if (!isPreviewMode && !serverReady) return; // Fail-closed: never redirect PC2 or Web before server/auth ready (prevents ERR_CONNECTION_REFUSED)
             isRedirecting = true;
             clearInterval(simInterval);
             clearInterval(pingInterval);
@@ -1226,22 +1226,28 @@
             }, 680);
         }
 
-        // Smooth ~7.5s-8.5s cinematic progression (holds at 92% in auth-embed until Firebase Auth verifies)
+        // Smooth ~7.5s-8.5s cinematic progression:
+        // - Auth-embed holds at 92% until Firebase Auth verifies
+        // - PC2 cold boot holds at 95% until Flask Port 5000 actually responds (0% "This site can't be reached"!)
         const simInterval = setInterval(() => {
             if (isRedirecting) return;
-            const step = (serverReady && progress >= 76) ? 3.2 : 1.65;
-            const cap = (isAuthEmbed && !serverReady) ? 92 : 100;
+            const step = (serverReady && progress >= 76) ? 3.5 : 1.65;
+            const cap = (!isPreviewMode && !serverReady) ? (isAuthEmbed ? 92 : 95) : 100;
             progress = Math.min(cap, progress + step);
             const disp = Math.round(progress);
             bar.style.width = disp + '%';
             pct.textContent = disp + '%';
             applyAct(disp);
-            if (progress >= 100 && (!isAuthEmbed || serverReady)) {
+            if (!isPreviewMode && !isAuthEmbed && !serverReady && disp >= 95 && srvBadge) {
+                srvBadge.textContent = '● ĐANG CHỜ MÁY CHỦ PORT 5000 SẴN SÀNG...';
+                srvBadge.style.color = '#fbbf24';
+            }
+            if (progress >= 100 && (isPreviewMode || serverReady)) {
                 triggerRedirect();
             }
         }, 125);
 
-        // Live Port 5000 handshake check (or instant ready in standalone showcase; auth-embed waits for TM_AUTH_READY)
+        // Live Port 5000 handshake check every 500ms for instant smooth entry as soon as Flask binds!
         function quickPing() {
             if (isRedirecting || isAuthEmbed) return;
             if (isPreviewMode) {
@@ -1254,7 +1260,7 @@
                 fetch('http://127.0.0.1:5000/api/status', { mode: 'no-cors', cache: 'no-store' })
                     .then(() => {
                         serverReady = true;
-                        srvBadge.textContent = '● HỆ THỐNG ĐÃ KẾT NỐI';
+                        srvBadge.textContent = '● HỆ THỐNG ĐÃ KẾT NỐI · SẴN SÀNG';
                         srvBadge.style.color = '#00ff88';
                     })
                     .catch(() => {});
@@ -1262,8 +1268,8 @@
         }
 
         applyAct(0);
-        const pingInterval = setInterval(quickPing, 1400);
-        setTimeout(quickPing, 1200);
+        const pingInterval = setInterval(quickPing, 500);
+        setTimeout(quickPing, 400);
     </script>
 </body>
 </html>
