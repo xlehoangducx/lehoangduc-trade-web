@@ -2609,13 +2609,13 @@
     const isLong = cur.side === "LONG";
     const timeStr = new Date(cur.ts).toLocaleTimeString("vi-VN", { hour12: false });
     const cntTag = cur.count60m > 1 ? ` · Lần #${cur.count60m}/60p` : "";
-    const isFomoBell = !cur.isPriceAlert && !cur.isReversal && (cur.entryLightCode === "WARN_FOMO" || cur.entryLightCode === "WARN_WICK" || cur.entryLightCode === "WARN_H1_NEUTRAL" || cur.entryLightCode === "WARN_POC");
+    const isFomoBell = !cur.isPriceAlert && !cur.isReversal && (cur.entryLightCode === "WARN_FOMO" || cur.entryLightCode === "WARN_WICK" || cur.entryLightCode === "WARN_H1_NEUTRAL" || cur.entryLightCode === "WARN_POC" || cur.entryLightCode === "WARN_FVG_1H");
     const isBlockedBell = !cur.isPriceAlert && !cur.isReversal && cur.entryLightCode === "BLOCK";
     const isUnlockedBell = !cur.isPriceAlert && !cur.isReversal && (cur.entryLightCode === (isLong ? "LONG_READY" : "SHORT_READY"));
     const fomoBadgeHtml = isBlockedBell
       ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/35 border border-rose-300/85 text-rose-50 font-black sp-beacon-danger">⛔ ĐANG KHÓA (Bẫy Đỏ / Ngược 1H-4H)</span>`
       : (isFomoBell
-          ? `<span class="px-2 py-0.5 rounded-md bg-amber-400/30 border border-amber-300/80 text-amber-50 font-black sp-beacon-amber">${cur.entryLightCode === "WARN_FOMO" ? `⚠️ XA VWAP (${Number(cur.dist1mPct || 0) >= 0 ? "+" : ""}${Number(cur.dist1mPct || 0).toFixed(1)}%) · CHỈ ĐẶT LIMIT!` : "⚠️ CHỈ ĐẶT LIMIT (1H Ngang / Râu / POC)"}</span>`
+          ? `<span class="px-2 py-0.5 rounded-md bg-amber-400/30 border border-amber-300/80 text-amber-50 font-black sp-beacon-amber">${cur.entryLightCode === "WARN_FOMO" ? `⚠️ XA VWAP (${Number(cur.dist1mPct || 0) >= 0 ? "+" : ""}${Number(cur.dist1mPct || 0).toFixed(1)}%) · CHỈ ĐẶT LIMIT!` : (cur.entryLightCode === "WARN_FVG_1H" ? "⚠️ TƯỜNG FVG 1H — TRÁNH ĐÂM TƯỜNG!" : "⚠️ CHỈ ĐẶT LIMIT (1H Ngang / Râu / POC)")}</span>`
           : (isUnlockedBell ? `<span class="px-2 py-0.5 rounded-md bg-emerald-400/25 border border-emerald-300/80 text-emerald-50 font-black">✅ ĐÃ MỞ KHÓA OOS</span>` : ""));
     const nextCls = `flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border-2 text-[12.5px] sm:text-[13px] font-black transition ${
       cur.isPriceAlert
@@ -4744,7 +4744,7 @@
             : "border-amber-400/85 bg-amber-950/25 sp-warn-pulse-amber";
       const elgBeaconCls = (elg.code === "BLOCK")
         ? " sp-beacon-danger"
-        : ((elg.code === "WARN_FOMO" || elg.code === "WARN_WICK" || elg.code === "WARN_H1_NEUTRAL" || elg.code === "WARN_POC" || elg.code === "WAIT_LONG_1M" || elg.code === "WAIT_SHORT_1M") ? " sp-beacon-amber" : "");
+        : ((elg.code === "WARN_FOMO" || elg.code === "WARN_WICK" || elg.code === "WARN_H1_NEUTRAL" || elg.code === "WARN_POC" || elg.code === "WARN_FVG_1H" || elg.code === "WAIT_LONG_1M" || elg.code === "WAIT_SHORT_1M") ? " sp-beacon-amber" : "");
       const isRiskyZoneHud = Boolean(ictHud && ictHud.zoneLabel && /ĐU ĐỈNH|ĐU ĐÁY|LƯNG CHỪNG/i.test(ictHud.zoneLabel));
       const ictZoneBadgeHud = (ictHud && ictHud.zoneLabel)
         ? `<span class="px-2.5 py-1 rounded-md border font-black text-[12px] ${ictHud.zoneCls}${isRiskyZoneHud ? " sp-beacon-amber" : ""}" title="Vị trí giá hiện tại trong sóng Dealing Range 15p/5p (≥0.50 là vùng chiết khấu/OTE xác suất cao)">${escapeHtml(ictHud.zoneLabel)}</span>`
@@ -5006,7 +5006,7 @@
       const h1OrH4CounterShort = a.h1Trend === "BULL" || a.h4Trend === "BULL";
       const isFomoLong = elgCode === "WARN_FOMO" || d1Pct >= 0.85 || d5Pct >= 3.5 || (a.rsi15 >= 74 && a.vwapZ >= 2.0);
       const isFomoShort = elgCode === "WARN_FOMO" || d1Pct <= -0.85 || d5Pct <= -3.5 || (a.rsi15 <= 26 && a.vwapZ <= -2.0);
-      const isWickOrH1NeutralWarn = elgCode === "WARN_WICK" || elgCode === "WARN_H1_NEUTRAL";
+      const isWickOrH1NeutralWarn = elgCode === "WARN_WICK" || elgCode === "WARN_H1_NEUTRAL" || elgCode === "WARN_FVG_1H";
       const vBoxBase = "w-full text-[13.5px] sm:text-[14px] font-black text-center mt-1.5 px-2.5 py-1.5 rounded-lg border-2 leading-snug";
       if (a.isAtrBomb) {
         elVerdict.textContent = `💣 BOM RÂU ATR ${a.atr15.toFixed(1)}% — SL động kẹp biên ${a.effSlPct}% (${a.slAtrRatio.toFixed(2)}×ATR), đứng ngoài!`;
@@ -5028,9 +5028,11 @@
         } else if (isWickOrH1NeutralWarn || a.h1Trend !== "BULL") {
           elVerdict.textContent = elgCode === "WARN_WICK"
             ? `⚠️ ĐỦ LỰC MUA (${a.longScore}/8) NHƯNG RÂU XẢ ĐỈNH ≥40% — CHỈ ĐẶT LIMIT HỒI!`
-            : `⚠️ ĐỦ LỰC MUA (${a.longScore}/8) NHƯNG 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT SÁT VWAP!`;
+            : (elgCode === "WARN_FVG_1H"
+                ? `⚠️ ĐỦ LỰC MUA (${a.longScore}/8) NHƯNG CÓ TƯỜNG FVG 1H ĐỐI KHÁNG — CHỜ ĐÓNG XUYÊN TƯỜNG!`
+                : `⚠️ ĐỦ LỰC MUA (${a.longScore}/8) NHƯNG 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT SÁT VWAP!`);
           elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
-          elPill.textContent = elgCode === "WARN_WICK" ? "⚠️ RÂU XẢ" : "⚠️ 1H NGANG";
+          elPill.textContent = elgCode === "WARN_WICK" ? "⚠️ RÂU XẢ" : (elgCode === "WARN_FVG_1H" ? "⚠️ FVG 1H" : "⚠️ 1H NGANG");
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
         } else if (elgCode === "WARN_POC" || elgCode === "WAIT_LONG_1M") {
           elVerdict.textContent = `🟡 ĐỦ LỰC MUA (${a.longScore}/8 · ${a.bullPower}%) — CHỜ ${elgCode === "WARN_POC" ? "VƯỢT POC 24h" : "1P VƯỢT VWAP 1p"} HÃY VÀO!`;
@@ -5058,9 +5060,11 @@
         } else if (isWickOrH1NeutralWarn || a.h1Trend !== "BEAR") {
           elVerdict.textContent = elgCode === "WARN_WICK"
             ? `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8) NHƯNG RÂU RÚT CHÂN ≥40% — CHỈ ĐẶT LIMIT HỒI!`
-            : `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8) NHƯNG 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT SÁT VWAP!`;
+            : (elgCode === "WARN_FVG_1H"
+                ? `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8) NHƯNG CÓ TƯỜNG FVG 1H ĐỐI KHÁNG — CHỜ ĐÓNG XUYÊN TƯỜNG!`
+                : `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8) NHƯNG 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT SÁT VWAP!`);
           elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
-          elPill.textContent = elgCode === "WARN_WICK" ? "⚠️ RÂU ĐÁY" : "⚠️ 1H NGANG";
+          elPill.textContent = elgCode === "WARN_WICK" ? "⚠️ RÂU ĐÁY" : (elgCode === "WARN_FVG_1H" ? "⚠️ FVG 1H" : "⚠️ 1H NGANG");
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
         } else if (elgCode === "WARN_POC" || elgCode === "WAIT_SHORT_1M") {
           elVerdict.textContent = `🟡 ĐỦ LỰC BÁN (${a.shortScore}/8 · ${a.bearPower}%) — CHỜ ${elgCode === "WARN_POC" ? "THỦNG POC 24h" : "1P THỦNG VWAP 1p"} HÃY VÀO!`;
@@ -5122,7 +5126,7 @@
       if (btnQL) {
         const longBlocked = elgCode === "BLOCK" || hasDangerLong || h1OrH4CounterLong || a.vetoStructLong || a.vetoCvdLong || a.belowAll3Vwap;
         const longWarn = !longBlocked && (isFomoLong || isWickOrH1NeutralWarn || a.h1Trend !== "BULL") && a.longScore >= a.shortScore;
-        const longWarnTxt = isFomoLong ? "⚠️ MUA (XA VWAP)" : (elgCode === "WARN_WICK" ? "⚠️ MUA (RÂU XẢ)" : "⚠️ MUA (1H NGANG)");
+        const longWarnTxt = isFomoLong ? "⚠️ MUA (XA VWAP)" : (elgCode === "WARN_WICK" ? "⚠️ MUA (RÂU XẢ)" : (elgCode === "WARN_FVG_1H" ? "⚠️ MUA (FVG 1H)" : "⚠️ MUA (1H NGANG)"));
         btnQL.innerHTML = longBlocked ? "<span>⛔ MUA (KHÓA)</span>" : (longWarn ? `<span>${longWarnTxt}</span>` : "<span>🟢 MUA NGAY</span>");
         btnQL.className = longBlocked
           ? "px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-100 border border-rose-400/80 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-danger"
@@ -5133,7 +5137,7 @@
       if (btnQS) {
         const shortBlocked = elgCode === "BLOCK" || hasDangerShort || h1OrH4CounterShort || a.vetoStructShort || a.vetoCvdShort || a.aboveAll3Vwap;
         const shortWarn = !shortBlocked && (isFomoShort || isWickOrH1NeutralWarn || a.h1Trend !== "BEAR") && a.shortScore > a.longScore;
-        const shortWarnTxt = isFomoShort ? "⚠️ BÁN (XA VWAP)" : (elgCode === "WARN_WICK" ? "⚠️ BÁN (RÂU ĐÁY)" : "⚠️ BÁN (1H NGANG)");
+        const shortWarnTxt = isFomoShort ? "⚠️ BÁN (XA VWAP)" : (elgCode === "WARN_WICK" ? "⚠️ BÁN (RÂU ĐÁY)" : (elgCode === "WARN_FVG_1H" ? "⚠️ BÁN (FVG 1H)" : "⚠️ BÁN (1H NGANG)"));
         btnQS.innerHTML = shortBlocked ? "<span>⛔ BÁN (KHÓA)</span>" : (shortWarn ? `<span>${shortWarnTxt}</span>` : "<span>🔴 BÁN NGAY</span>");
         btnQS.className = shortBlocked
           ? "px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-100 border border-rose-400/80 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-danger"
