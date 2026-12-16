@@ -285,12 +285,12 @@
     latestAlertBanner: null,
     hasSyncedPositionsOnce: false,
     lastFillSoundByKey: new Map(),
-    quickLeverage: 10,
+    quickLeverage: 5,
     quickMarginPct: 3,
     accountEquity: 0,
     availableBalance: 0,
     usedMargin: 0,
-    pc2MaxLeverage: 10,
+    pc2MaxLeverage: 5,
     pc2MaxOpenTrades: 3,
     pc2AtRiskCount: -1,
     pc2FreeRollCount: 0,
@@ -2152,7 +2152,7 @@
         ? (nMin === 7 ? "7/8 (bỏ 8/8)" : `${nMin}–7/8 (bỏ 8/8)`)
         : `${nMin}/8`;
       const nStat = nat.last_status ? ` · ${nat.last_status}` : "";
-      pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [OOS + TAM TẦNG V4.1] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%)${nStat}`;
+      pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%)${nStat}`;
       pill.className = "text-[10.5px] font-black text-emerald-300";
       return;
     }
@@ -5854,8 +5854,9 @@
 
     const syncPc2NativeAutoParamsIfEnabled = () => {
       if (state.pc2NativeAuto && state.pc2NativeAuto.enabled && typeof window.sendBotCommand === "function") {
-        const levVal = Number(document.getElementById("spQuickLevSelect")?.value || state.quickLeverage || 5);
-        const mgVal = Number(document.getElementById("spQuickMarginSelect")?.value || state.quickMarginPct || 3.0);
+        const pc2Cap = Math.max(1, Math.min(5, Number(state.pc2MaxLeverage || 5)));
+        const levVal = Math.max(1, Math.min(pc2Cap, Number(state.pc2NativeAuto.leverage || pc2Cap)));
+        const mgVal = Number(state.pc2NativeAuto.margin_pct || 3.0);
         state.pc2NativeAuto.min_score = state.minScoreThreshold;
         state.pc2NativeAuto.min_power = state.minPowerThreshold;
         state.pc2NativeAuto.side_filter = state.autoSideFilter;
@@ -5911,17 +5912,19 @@
           const sideDesc = state.autoSideFilter === "LONG"
             ? "CHỈ VÀO MUA (LONG)"
             : (state.autoSideFilter === "SHORT" ? "CHỈ VÀO BÁN (SHORT)" : "CẢ 2 CHIỀU (phe nào đạt ngưỡng trước & phe ngược ≤ 4/8 + sạch 4 Khiên Veto)");
-          const levVal = Number(document.getElementById("spQuickLevSelect")?.value || state.quickLeverage || 5);
-          const mgVal = Number(document.getElementById("spQuickMarginSelect")?.value || state.quickMarginPct || 3.0);
+          const pc2Cap = Math.max(1, Math.min(5, Number(state.pc2MaxLeverage || 5)));
+          const levVal = Math.max(1, Math.min(pc2Cap, Number(state.pc2NativeAuto?.leverage || pc2Cap)));
+          const mgVal = Number(state.pc2NativeAuto?.margin_pct || 3.0);
           const ok = window.confirm(
             `XÁC NHẬN BẬT 🤖 SIGNAL PRO AUTO 24/7 CHẠY THẲNG TRÊN PC2 (ĐÓNG WEB THOẢI MÁI)?\n\n` +
             `• Chiều cho phép: ${sideDesc}\n` +
+            `• Định cỡ Vốn & Đòn bẩy (BOM #245): ĐỒNG BỘ 1-1 RISK PARITY (% NAV) + CPPI K20 + ĐÒN BẨY TỪ TOOL PC2 (chỉnh 1 chỗ ăn cả 2 động cơ; 2 ô Vốn/Đòn bẩy trên Web chỉ dùng cho lệnh bấm tay).\n` +
             `• Điều kiện kích hoạt BẮT BUỘC (chuẩn 1-1 OOS đã kiểm chứng trên PC2):\n` +
             `  1. ${state.minScoreThreshold <= 7 ? `${state.minScoreThreshold === 7 ? "7/8" : `${state.minScoreThreshold}–7/8`} Trụ (TỰ ĐỘNG BỎ 8/8 cuối sóng)` : "8/8 Trụ"} & ≥ ${state.minPowerThreshold}% Lực phe + Sạch 4 Khiên Veto & 0 Bẫy Đỏ.\n` +
-            `  2. ĐẠT CHUẨN MỞ KHÓA OOS: 1H THUẬN + 4H KHÔNG NGƯỢC + 3 VWAP (1p/5p/15p thật) + Đúng phía POC + Sát VWAP 1p (<0.85%) + Râu xả ngược <40%.\n` +
+            `  2. ĐẠT CHUẨN MỞ KHÓA OOS: 1H THUẬN + 4H KHÔNG NGƯỢC + 3 VWAP (1p/5p/15p thật) + Đúng phía POC + Sát VWAP 1p (<0.85%) + Râu xả ngược <40% + Không dính tường OppFVG 1H.\n` +
             `• Chạy độc lập trong Tool PC2 (lưu cứng vào settings.yaml, sống sót qua cả Restart PC2):\n` +
             `  → Bật xong anh ĐÓNG HẲN CHROME / TẮT PC1 / KHÓA ĐIỆN THOẠI thoải mái, 0% lag & 0% bắn lệnh đôi!\n` +
-            `• Quản trị rủi ro & chốt lời: FULL TAM TẦNG V4.1 (SL 1.5×ATR, Cushion SL, Flash Hard BE, Soft 50% TP1 + 50% Gồng Runner, ISOLATED, trần đòn bẩy 5x/4x/2x).\n\n` +
+            `• Quản trị rủi ro & chốt lời: FULL TAM TẦNG V4.1 (SL 1.5×ATR, Cushion SL, Flash Hard BE, Soft 50% TP1 + 50% Gồng Runner, ISOLATED, trần đòn bẩy 5x/4x/2x, Cầu dao lỗ ngày -2.5%).\n\n` +
             `Bấm OK để gửi lệnh BẬT xuống PC2, hoặc Hủy.`
           );
           if (!ok) {
