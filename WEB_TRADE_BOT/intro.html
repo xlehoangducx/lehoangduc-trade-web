@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRADEMATRIX QUANT · KHỞI THỨC HỆ THỐNG</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --bg: #020306;
+            --green: #00ff88;
+            --cyan: #00e5ff;
+            --red: #ff2a55;
+            --amber: #ffb020;
+            --text: #e2e8f0;
+            --muted: #64748b;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Consolas', 'JetBrains Mono', 'Segoe UI', monospace;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* 60fps Dark Quant Cinema Canvas */
+        canvas#cinemaCanvas {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            display: block;
+            z-index: 1;
+        }
+
+        /* Vignette + Subtle CRT Scanlines + Film Grain */
+        .film-vignette {
+            position: fixed;
+            inset: 0;
+            z-index: 2;
+            pointer-events: none;
+            background:
+                radial-gradient(circle at 50% 48%, rgba(0,0,0,0.06) 28%, rgba(2,3,6,0.78) 78%, rgba(0,0,0,0.96) 100%),
+                repeating-linear-gradient(0deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 1px, transparent 1px, transparent 3px);
+        }
+
+        /* Anamorphic 2.39:1 Cinema Letterbox Bars */
+        .letterbox {
+            position: fixed;
+            left: 0; right: 0;
+            height: 7.5vh;
+            background: #000;
+            z-index: 20;
+            transition: transform 0.85s cubic-bezier(0.77, 0, 0.175, 1);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 28px;
+            font-size: 11px;
+            letter-spacing: 2.2px;
+            color: rgba(148, 163, 184, 0.55);
+            text-transform: uppercase;
+        }
+        .letterbox.top {
+            top: 0;
+            border-bottom: 1px solid rgba(0, 229, 255, 0.12);
+        }
+        .letterbox.bottom {
+            bottom: 0;
+            border-top: 1px solid rgba(0, 229, 255, 0.12);
+        }
+        body.cinema-exit .letterbox.top { transform: translateY(-100%); }
+        body.cinema-exit .letterbox.bottom { transform: translateY(100%); }
+
+        .rec-dot {
+            display: inline-block;
+            width: 7px; height: 7px;
+            border-radius: 50%;
+            background: var(--red);
+            box-shadow: 0 0 10px var(--red);
+            margin-right: 7px;
+            animation: blinkRec 1.1s infinite;
+        }
+        @keyframes blinkRec { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+
+        /* Center Cinematic HUD Stage */
+        .stage {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 11vh 36px 10vh;
+            pointer-events: none;
+            transition: opacity 0.65s ease, transform 0.65s ease;
+        }
+        body.cinema-exit .stage {
+            opacity: 0;
+            transform: scale(1.06);
+        }
+
+        /* Top Act Kicker */
+        .act-header {
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+        .act-code {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 4px;
+            color: var(--cyan);
+            text-transform: uppercase;
+            text-shadow: 0 0 14px rgba(0, 229, 255, 0.5);
+        }
+        .brand-title {
+            font-size: clamp(24px, 3.6vw, 44px);
+            font-weight: 900;
+            letter-spacing: 8px;
+            color: #ffffff;
+            text-transform: uppercase;
+            text-shadow: 0 0 28px rgba(0, 255, 136, 0.28), 0 0 60px rgba(0, 229, 255, 0.14);
+            position: relative;
+        }
+        .brand-title span {
+            color: var(--green);
+        }
+        .act-subtitle {
+            font-size: 12px;
+            letter-spacing: 2.5px;
+            color: rgba(226, 232, 240, 0.72);
+            text-transform: uppercase;
+            min-height: 18px;
+            transition: opacity 0.35s ease;
+        }
+
+        /* Side Tactical Telemetry Columns */
+        .side-hud {
+            position: fixed;
+            top: 50%;
+            transform: translateY(-50%);
+            z-index: 12;
+            width: 230px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+            transition: opacity 0.55s ease;
+        }
+        .side-hud.left { left: 28px; }
+        .side-hud.right { right: 28px; text-align: right; }
+        body.cinema-exit .side-hud { opacity: 0; }
+        @media (max-width: 980px) { .side-hud { display: none; } }
+
+        .hud-chip {
+            background: rgba(6, 10, 18, 0.72);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            border-left: 2px solid rgba(148, 163, 184, 0.28);
+            padding: 7px 10px;
+            border-radius: 4px;
+            font-size: 10.5px;
+            line-height: 1.45;
+            color: var(--muted);
+            backdrop-filter: blur(4px);
+            transition: all 0.35s ease;
+        }
+        .side-hud.right .hud-chip {
+            border-left: 1px solid rgba(148, 163, 184, 0.14);
+            border-right: 2px solid rgba(148, 163, 184, 0.28);
+        }
+        .hud-chip.active {
+            color: #e2e8f0;
+            border-color: rgba(0, 229, 255, 0.35);
+            border-left-color: var(--cyan);
+            box-shadow: 0 0 16px rgba(0, 229, 255, 0.10);
+        }
+        .side-hud.right .hud-chip.active {
+            border-left-color: rgba(0, 229, 255, 0.35);
+            border-right-color: var(--green);
+            box-shadow: 0 0 16px rgba(0, 255, 136, 0.10);
+        }
+        .hud-chip.armed {
+            color: #f8fafc;
+            border-color: rgba(0, 255, 136, 0.45);
+            border-left-color: var(--green);
+        }
+        .side-hud.right .hud-chip.armed {
+            border-left-color: rgba(0, 255, 136, 0.45);
+            border-right-color: var(--green);
+        }
+        .hud-chip .k {
+            font-size: 9.5px;
+            letter-spacing: 1.4px;
+            text-transform: uppercase;
+            color: var(--cyan);
+            font-weight: 700;
+            display: block;
+        }
+        .hud-chip.armed .k { color: var(--green); }
+        .hud-chip .st {
+            font-weight: 700;
+            font-size: 10px;
+            letter-spacing: 0.8px;
+        }
+
+        /* Center Core Percentage Overlay */
+        .core-readout {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            gap: 4px;
+        }
+        .pct-num {
+            font-size: clamp(44px, 6vw, 68px);
+            font-weight: 900;
+            letter-spacing: 2px;
+            color: #ffffff;
+            text-shadow: 0 0 24px rgba(0, 255, 136, 0.65), 0 0 48px rgba(0, 229, 255, 0.25);
+            line-height: 1;
+        }
+        .pct-tag {
+            font-size: 10px;
+            letter-spacing: 3.5px;
+            color: var(--green);
+            text-transform: uppercase;
+            font-weight: 700;
+        }
+
+        /* Bottom Subtitle + Progress Track */
+        .bottom-dock {
+            width: min(640px, 90vw);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+        .cinema-quote {
+            font-size: clamp(12px, 1.35vw, 15px);
+            font-style: italic;
+            color: rgba(241, 245, 249, 0.88);
+            text-align: center;
+            letter-spacing: 0.6px;
+            text-shadow: 0 2px 14px rgba(0, 0, 0, 0.95);
+            min-height: 22px;
+            transition: opacity 0.35s ease;
+        }
+        .progress-shell {
+            width: 100%;
+            height: 6px;
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(0, 229, 255, 0.28);
+            border-radius: 999px;
+            overflow: hidden;
+            position: relative;
+            box-shadow: 0 0 24px rgba(0, 229, 255, 0.14);
+        }
+        .progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, var(--red) 0%, var(--amber) 25%, var(--cyan) 65%, var(--green) 100%);
+            box-shadow: 0 0 18px rgba(0, 255, 136, 0.75);
+            transition: width 0.18s linear;
+        }
+        .status-line {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 11px;
+            color: #94a3b8;
+            letter-spacing: 0.8px;
+        }
+        #status {
+            color: #cbd5e1;
+            font-weight: 600;
+        }
+
+        /* Interactive Controls inside bottom letterbox */
+        .cinema-ctrl {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            pointer-events: auto;
+        }
+        .c-btn {
+            background: rgba(15, 23, 42, 0.78);
+            border: 1px solid rgba(0, 255, 136, 0.42);
+            color: var(--green);
+            padding: 5px 12px;
+            border-radius: 5px;
+            font-family: inherit;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            text-decoration: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .c-btn:hover {
+            background: var(--green);
+            color: #020306;
+            box-shadow: 0 0 18px rgba(0, 255, 136, 0.55);
+        }
+        .c-btn.sec {
+            border-color: rgba(148, 163, 184, 0.35);
+            color: #cbd5e1;
+        }
+        .c-btn.sec:hover {
+            border-color: var(--cyan);
+            background: rgba(0, 229, 255, 0.16);
+            color: var(--cyan);
+            box-shadow: none;
+        }
+
+        /* Dramatic white/emerald flash on 100% breach */
+        .breach-flash {
+            position: fixed;
+            inset: 0;
+            z-index: 30;
+            pointer-events: none;
+            background: radial-gradient(circle at 50% 50%, rgba(0, 255, 136, 0.45), rgba(0, 229, 255, 0.18) 45%, #000 100%);
+            opacity: 0;
+            transition: opacity 0.45s ease;
+        }
+        body.cinema-exit .breach-flash {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="cinemaCanvas"></canvas>
+    <div class="film-vignette"></div>
+    <div class="breach-flash"></div>
+
+    <!-- ANAMORPHIC TOP BAR -->
+    <div class="letterbox top">
+        <div><span class="rec-dot"></span>TRADEMATRIX QUANT · INSTITUTIONAL AUTONOMOUS ENGINE</div>
+        <div id="topTelemetry">CRYPTO &amp; WALL STREET · 0MS REAL-TIME · ZERO-EMOTION</div>
+    </div>
+
+    <!-- LEFT TACTICAL HUD -->
+    <aside class="side-hud left">
+        <div class="hud-chip" id="mod-whale">
+            <span class="k">01 · WHALE LIQUIDITY RADAR</span>
+            <span class="st">Đang quét dấu vết Cá Mập đa thị trường...</span>
+        </div>
+        <div class="hud-chip" id="mod-ai">
+            <span class="k">02 · QUANT AI COUNCIL</span>
+            <span class="st">Đang triệu hồi Hội Đồng Trí Tuệ Đa Tầng...</span>
+        </div>
+        <div class="hud-chip" id="mod-ict">
+            <span class="k">03 · MARKET STRUCTURE &amp; FLOW</span>
+            <span class="st">Đang đọc Hồ Sơ Khối Lượng &amp; Vùng Thanh Khoản...</span>
+        </div>
+    </aside>
+
+    <!-- RIGHT TACTICAL HUD -->
+    <aside class="side-hud right">
+        <div class="hud-chip" id="mod-weapons">
+            <span class="k">04 · M1 PRECISION SNIPER</span>
+            <span class="st">Đang căn chỉnh Xạ Thủ điểm vào 0ms...</span>
+        </div>
+        <div class="hud-chip" id="mod-shield">
+            <span class="k">05 · TRI-LAYER CAPITAL SHIELD</span>
+            <span class="st">Đang nạp Giáp Bảo Toàn Vốn 3 Tầng...</span>
+        </div>
+        <div class="hud-chip" id="mod-cppi">
+            <span class="k">06 · ADAPTIVE COMPOUNDING</span>
+            <span class="st">Đang khóa Động Cơ Lãi Kép &amp; Cân Bằng Rủi Ro...</span>
+        </div>
+    </aside>
+
+    <!-- CENTER CINEMATIC STAGE -->
+    <main class="stage">
+        <header class="act-header">
+            <div class="act-code" id="actCode">HỒI I · THỨC TỈNH TRONG BÓNG TỐI</div>
+            <h1 class="brand-title">TRADE<span>MATRIX</span></h1>
+            <div class="act-subtitle" id="actSub">HỆ THỐNG ĐỊNH LƯỢNG TỰ HÀNH · SĂN DÒNG TIỀN CÁ MẬP</div>
+        </header>
+
+        <section class="core-readout">
+            <div class="pct-num" id="pct">0%</div>
+            <div class="pct-tag" id="pctTag">AWAKENING QUANTUM CORE</div>
+        </section>
+
+        <footer class="bottom-dock">
+            <div class="cinema-quote" id="quote">“Giữa biển thanh khoản hỗn loạn, kẻ săn mồi không bao giờ đoán — chỉ đọc dấu vết Cá Mập.”</div>
+            <div class="progress-shell">
+                <div class="progress-fill" id="bar"></div>
+            </div>
+            <div class="status-line">
+                <span id="status">Đang mở luồng dữ liệu thời gian thực 0ms · Crypto &amp; Cổ Phiếu Mỹ...</span>
+                <span id="serverBadge" style="color:var(--amber);">● ĐANG KHỞI TẠO LÕI</span>
+            </div>
+        </footer>
+    </main>
+
+    <!-- ANAMORPHIC BOTTOM BAR -->
+    <div class="letterbox bottom">
+        <div id="clockCine">TRADEMATRIX QUANT · DARK ALGORITHMIC PROTOCOL · 24/7</div>
+        <div class="cinema-ctrl">
+            <button type="button" class="c-btn sec" id="soundBtn" onclick="toggleAudio()">🔊 Âm Thanh: ĐANG BẬT</button>
+            <a href="http://127.0.0.1:5000" class="c-btn" id="directBtn">VÀO TÁC CHIẾN NGAY ➔</a>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. 7-LAYER DARK CINEMATIC PROCEDURAL SOUND ENGINE (100% OFFLINE WEB AUDIO)
+        //    Auto-play ngay khi mở (kèm mở khóa tức thì khi chạm/phím nếu Chrome chặn cold-boot)
+        // ============================================================
+        let audioCtx = null;
+        let masterGain = null;
+        let droneFilter = null;
+        let droneGain = null;
+        let padGain = null;
+        let noiseBuf = null;
+        let audioInitialized = false;
+        let audioMuted = false;
+        let lastLitWeapons = 0;
+        let lastSweepTurns = -1;
+
+        function createNoiseBuffer(ctx) {
+            const len = ctx.sampleRate * 2.5;
+            const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            let lastOut = 0.0;
+            for (let i = 0; i < len; i++) {
+                const white = Math.random() * 2 - 1;
+                data[i] = (lastOut + 0.04 * white) / 1.04;
+                lastOut = data[i];
+                data[i] *= 2.8;
+            }
+            return buf;
+        }
+
+        function updateSoundButtonUI() {
+            const btn = document.getElementById('soundBtn');
+            if (!btn) return;
+            if (audioMuted) {
+                btn.textContent = '🔇 Âm Thanh: TẮT';
+                btn.style.borderColor = 'rgba(148, 163, 184, 0.35)';
+                btn.style.color = '#94a3b8';
+            } else if (audioCtx && audioCtx.state === 'running') {
+                btn.textContent = '🔊 Âm Thanh Điện Ảnh: BẬT';
+                btn.style.borderColor = 'rgba(0, 255, 136, 0.55)';
+                btn.style.color = '#00ff88';
+            } else {
+                btn.textContent = '⚡ Bấm/Chạm Mở Âm Thanh';
+                btn.style.borderColor = 'rgba(255, 176, 32, 0.7)';
+                btn.style.color = '#ffb020';
+            }
+        }
+
+        function initCinemaAudio() {
+            if (audioInitialized) {
+                if (audioCtx && audioCtx.state === 'suspended' && !audioMuted) {
+                    audioCtx.resume().then(updateSoundButtonUI).catch(() => {});
+                }
+                return;
+            }
+            try {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (!AC) return;
+                audioCtx = new AC();
+                noiseBuf = createNoiseBuffer(audioCtx);
+
+                // Master bus + gentle dynamics compressor for theater punch
+                const comp = audioCtx.createDynamicsCompressor();
+                comp.threshold.value = -16;
+                comp.knee.value = 18;
+                comp.ratio.value = 6;
+                comp.attack.value = 0.005;
+                comp.release.value = 0.2;
+
+                masterGain = audioCtx.createGain();
+                masterGain.gain.value = audioMuted ? 0.0 : 0.78;
+                comp.connect(masterGain);
+                masterGain.connect(audioCtx.destination);
+
+                // LAYER 1: Hans Zimmer Abyssal Sub-Bass Drone (D1 36.7Hz + A1 55Hz + Detuned Saw)
+                droneFilter = audioCtx.createBiquadFilter();
+                droneFilter.type = 'lowpass';
+                droneFilter.frequency.value = 105;
+                droneFilter.Q.value = 2.8;
+
+                droneGain = audioCtx.createGain();
+                droneGain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+                droneGain.gain.linearRampToValueAtTime(0.24, audioCtx.currentTime + 1.4);
+
+                const sub1 = audioCtx.createOscillator();
+                sub1.type = 'sawtooth'; sub1.frequency.value = 36.71; // D1
+                const sub2 = audioCtx.createOscillator();
+                sub2.type = 'triangle'; sub2.frequency.value = 55.0; // A1
+                const sub3 = audioCtx.createOscillator();
+                sub3.type = 'sawtooth'; sub3.frequency.value = 73.42; // D2
+                sub3.detune.value = -9;
+
+                // Subtle slow breathing LFO on drone filter
+                const lfo = audioCtx.createOscillator();
+                const lfoG = audioCtx.createGain();
+                lfo.frequency.value = 0.22;
+                lfoG.gain.value = 28;
+                lfo.connect(lfoG);
+                lfoG.connect(droneFilter.frequency);
+
+                sub1.connect(droneFilter);
+                sub2.connect(droneFilter);
+                sub3.connect(droneFilter);
+                droneFilter.connect(droneGain);
+                droneGain.connect(comp);
+                sub1.start(); sub2.start(); sub3.start(); lfo.start();
+
+                // LAYER 2: Dark Phrygian Cyber-Thriller Tension Pad (D3, Eb3, A3)
+                const padFilter = audioCtx.createBiquadFilter();
+                padFilter.type = 'bandpass';
+                padFilter.frequency.value = 340;
+                padFilter.Q.value = 1.6;
+                padGain = audioCtx.createGain();
+                padGain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+                padGain.gain.linearRampToValueAtTime(0.065, audioCtx.currentTime + 2.2);
+
+                [146.83, 155.56, 220.0].forEach((freq, idx) => {
+                    const po = audioCtx.createOscillator();
+                    po.type = 'sine';
+                    po.frequency.value = freq;
+                    po.detune.value = (idx - 1) * 7;
+                    po.connect(padFilter);
+                    po.start();
+                });
+                padFilter.connect(padGain);
+                padGain.connect(comp);
+
+                // Store compressor bus for SFX layers
+                audioCtx._fxBus = comp;
+                audioInitialized = true;
+
+                // Attempt immediate autoplay
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume().then(() => {
+                        updateSoundButtonUI();
+                        playAbyssalWhoosh();
+                    }).catch(() => {
+                        updateSoundButtonUI();
+                    });
+                } else {
+                    updateSoundButtonUI();
+                    playAbyssalWhoosh();
+                }
+            } catch (_) {}
+        }
+
+        function ensureRunningAudio() {
+            if (audioMuted) return false;
+            if (!audioInitialized) initCinemaAudio();
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().then(updateSoundButtonUI).catch(() => {});
+            }
+            return Boolean(audioCtx && audioCtx.state === 'running' && audioCtx._fxBus);
+        }
+
+        function toggleAudio() {
+            if (!audioInitialized) {
+                audioMuted = false;
+                initCinemaAudio();
+                return;
+            }
+            audioMuted = !audioMuted;
+            if (masterGain && audioCtx) {
+                masterGain.gain.setTargetAtTime(audioMuted ? 0.0 : 0.78, audioCtx.currentTime, 0.05);
+            }
+            if (!audioMuted && audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().then(updateSoundButtonUI).catch(() => {});
+            }
+            updateSoundButtonUI();
+            if (!audioMuted) playSonarPing(1.0);
+        }
+
+        // LAYER 3: Deep Radar Sonar Ping + Sub Heartbeat Thump (synced to radar sweep!)
+        function playSonarPing(intensity) {
+            if (!ensureRunningAudio()) return;
+            const now = audioCtx.currentTime;
+            const bus = audioCtx._fxBus;
+
+            // Sonar high crystalline ping with echo
+            [0, 0.22].forEach((delay, idx) => {
+                const o = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                o.type = 'sine';
+                o.frequency.setValueAtTime(idx === 0 ? 1174.66 : 880.0, now + delay); // D6 -> A5 echo
+                o.frequency.exponentialRampToValueAtTime(idx === 0 ? 587.33 : 440.0, now + delay + 0.32);
+                const amp = (idx === 0 ? 0.075 : 0.028) * (intensity || 1.0);
+                g.gain.setValueAtTime(0.0001, now + delay);
+                g.gain.linearRampToValueAtTime(amp, now + delay + 0.012);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.42);
+                o.connect(g); g.connect(bus);
+                o.start(now + delay); o.stop(now + delay + 0.45);
+            });
+
+            // Deep heartbeat sub-thump (65Hz -> 28Hz)
+            const k = audioCtx.createOscillator();
+            const kg = audioCtx.createGain();
+            k.type = 'sine';
+            k.frequency.setValueAtTime(68, now);
+            k.frequency.exponentialRampToValueAtTime(28, now + 0.22);
+            kg.gain.setValueAtTime(0.28, now);
+            kg.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+            k.connect(kg); kg.connect(bus);
+            k.start(now); k.stop(now + 0.30);
+        }
+
+        // LAYER 4: Weapon Node Ignition Chime (12 orbital weapons ascending dark D-minor scale)
+        const WEAPON_SCALE = [293.66, 349.23, 392.00, 440.00, 523.25, 587.33, 698.46, 783.99, 880.00, 1046.50, 1174.66, 1318.51];
+        function playWeaponIgnite(idx) {
+            if (!ensureRunningAudio()) return;
+            const now = audioCtx.currentTime;
+            const bus = audioCtx._fxBus;
+            const f = WEAPON_SCALE[idx % WEAPON_SCALE.length];
+
+            const o = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(f, now);
+            o.frequency.exponentialRampToValueAtTime(f * 1.02, now + 0.08);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.linearRampToValueAtTime(0.065, now + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
+            o.connect(g); g.connect(bus);
+            o.start(now); o.stop(now + 0.21);
+        }
+
+        // LAYER 5A: Abyssal Cinematic Wind / Whoosh (Act I & Transitions)
+        function playAbyssalWhoosh() {
+            if (!ensureRunningAudio() || !noiseBuf) return;
+            const now = audioCtx.currentTime;
+            const bus = audioCtx._fxBus;
+            const src = audioCtx.createBufferSource();
+            src.buffer = noiseBuf;
+            const flt = audioCtx.createBiquadFilter();
+            flt.type = 'bandpass';
+            flt.Q.value = 3.2;
+            flt.frequency.setValueAtTime(90, now);
+            flt.frequency.exponentialRampToValueAtTime(780, now + 0.65);
+            flt.frequency.exponentialRampToValueAtTime(140, now + 1.35);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.18, now + 0.45);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+            src.connect(flt); flt.connect(g); g.connect(bus);
+            src.start(now); src.stop(now + 1.5);
+        }
+
+        // LAYER 5B: Metallic Sniper Lock-On (Act III: S37 + OppFVG + M1 Sniper)
+        function playSniperLock() {
+            if (!ensureRunningAudio() || !noiseBuf) return;
+            const now = audioCtx.currentTime;
+            const bus = audioCtx._fxBus;
+            // Crisp mechanical bolt click (filtered short burst)
+            [0, 0.11].forEach((dt, i) => {
+                const src = audioCtx.createBufferSource();
+                src.buffer = noiseBuf;
+                const hp = audioCtx.createBiquadFilter();
+                hp.type = 'highpass';
+                hp.frequency.value = i === 0 ? 1800 : 2600;
+                const g = audioCtx.createGain();
+                g.gain.setValueAtTime(0.18, now + dt);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.055);
+                src.connect(hp); hp.connect(g); g.connect(bus);
+                src.start(now + dt); src.stop(now + dt + 0.07);
+            });
+            // Dual target-lock chirp
+            [0.16, 0.26].forEach((dt, i) => {
+                const o = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                o.type = 'square';
+                o.frequency.value = i === 0 ? 1320 : 1760;
+                g.gain.setValueAtTime(0.035, now + dt);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.07);
+                o.connect(g); g.connect(bus);
+                o.start(now + dt); o.stop(now + dt + 0.08);
+            });
+        }
+
+        // LAYER 5C: Heavy Triple Armor Lock (Act IV: Tam Tầng V4.1 & CPPI Fortress)
+        function playArmorTripleLock() {
+            if (!ensureRunningAudio()) return;
+            const now = audioCtx.currentTime;
+            const bus = audioCtx._fxBus;
+            [0, 0.18, 0.36].forEach((dt, i) => {
+                const o = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                o.type = 'sawtooth';
+                o.frequency.setValueAtTime(110 + i * 28, now + dt);
+                o.frequency.exponentialRampToValueAtTime(42, now + dt + 0.16);
+                const lp = audioCtx.createBiquadFilter();
+                lp.type = 'lowpass'; lp.frequency.value = 320 + i * 120;
+                g.gain.setValueAtTime(0.24, now + dt);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.20);
+                o.connect(lp); lp.connect(g); g.connect(bus);
+                o.start(now + dt); o.stop(now + dt + 0.22);
+            });
+        }
+
+        // LAYER 5D: Massive Cinematic BRAAM + Emerald Chord Breach at 100%!
+        function playCinemaBreachBraam() {
+            if (!ensureRunningAudio() || !noiseBuf) return;
+            const now = audioCtx.currentTime;
+            const bus = audioCtx._fxBus;
+
+            // Epic brassy sub-braam (D1 + D2 + A2 sawtooth stack through sweeping lowpass)
+            const flt = audioCtx.createBiquadFilter();
+            flt.type = 'lowpass';
+            flt.frequency.setValueAtTime(1600, now);
+            flt.frequency.exponentialRampToValueAtTime(120, now + 0.95);
+            const bg = audioCtx.createGain();
+            bg.gain.setValueAtTime(0.32, now);
+            bg.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
+            flt.connect(bg); bg.connect(bus);
+
+            [36.71, 73.42, 110.0, 146.83].forEach((freq, i) => {
+                const o = audioCtx.createOscillator();
+                o.type = i === 0 ? 'sine' : 'sawtooth';
+                o.frequency.value = freq;
+                o.detune.value = (i - 1.5) * 8;
+                o.connect(flt);
+                o.start(now); o.stop(now + 1.1);
+            });
+
+            // High crystalline power chord shimmer (D5 + F#5 + A5)
+            [587.33, 739.99, 880.0].forEach(freq => {
+                const o = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                o.type = 'triangle';
+                o.frequency.value = freq;
+                g.gain.setValueAtTime(0.055, now);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.78);
+                o.connect(g); g.connect(bus);
+                o.start(now); o.stop(now + 0.82);
+            });
+        }
+
+        // Auto-unlock audio immediately on first gesture if browser initially suspended AudioContext
+        function unlockOnFirstGesture() {
+            if (!audioMuted) initCinemaAudio();
+            if (audioCtx && audioCtx.state === 'running') {
+                ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'mousemove'].forEach(ev => {
+                    window.removeEventListener(ev, unlockOnFirstGesture);
+                });
+            }
+        }
+        ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'mousemove'].forEach(ev => {
+            window.addEventListener(ev, unlockOnFirstGesture, { passive: true });
+        });
+        // Immediate auto-start attempt on load!
+        initCinemaAudio();
+
+        // ============================================================
+        // 2. 60FPS DARK CINEMATIC CANVAS (CANDLE ABYSS + QUANTUM RADAR + WEAPON ORBIT)
+        // ============================================================
+        const canvas = document.getElementById('cinemaCanvas');
+        const ctx = canvas.getContext('2d');
+        let W = 0, H = 0, CX = 0, CY = 0;
+
+        function resize() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            W = window.innerWidth; H = window.innerHeight;
+            canvas.width = Math.floor(W * dpr);
+            canvas.height = Math.floor(H * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            CX = W * 0.5; CY = H * 0.49;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Abyssal falling ghost candlesticks & liquidation sparks
+        const candles = Array.from({ length: 48 }, () => ({
+            x: Math.random() * W,
+            y: Math.random() * H,
+            vy: 0.25 + Math.random() * 0.85,
+            h: 16 + Math.random() * 54,
+            w: 3 + Math.random() * 5,
+            bull: Math.random() > 0.52,
+            alpha: 0.05 + Math.random() * 0.14
+        }));
+
+        const embers = Array.from({ length: 75 }, () => ({
+            ang: Math.random() * Math.PI * 2,
+            dist: 90 + Math.random() * Math.max(W, H) * 0.45,
+            spd: 0.35 + Math.random() * 1.15,
+            sz: 1 + Math.random() * 2.1,
+            col: Math.random() > 0.35 ? '#00ff88' : (Math.random() > 0.4 ? '#00e5ff' : '#ff2a55')
+        }));
+
+        const weapons = [
+            'WHALE FLOW', 'ORDER FLOW', 'DARK POOL', 'MTF 4H',
+            'AI COUNCIL', 'M1 SNIPER', 'VOLUME VA', 'LIQUIDITY',
+            'ZERO-TIMER', 'TRI-SHIELD', 'RISK PARITY', 'CPPI ENGINE'
+        ];
+        let progress = 0;
+        let tSec = 0;
+        let shockR = 0;
+        let isRedirecting = false;
+        let serverReady = false;
+
+        function drawFrame() {
+            tSec += 0.016;
+            const pNorm = progress / 100;
+
+            // Deep obsidian fade trail
+            ctx.fillStyle = 'rgba(2, 3, 6, 0.32)';
+            ctx.fillRect(0, 0, W, H);
+
+            // Subtle tactical grid
+            ctx.strokeStyle = 'rgba(0, 229, 255, 0.032)';
+            ctx.lineWidth = 1;
+            const gStep = 56;
+            ctx.beginPath();
+            for (let x = (tSec * 8) % gStep; x < W; x += gStep) {
+                ctx.moveTo(x, 0); ctx.lineTo(x, H);
+            }
+            for (let y = 0; y < H; y += gStep) {
+                ctx.moveTo(0, y); ctx.lineTo(W, y);
+            }
+            ctx.stroke();
+
+            // Layer 1: Abyssal Ghost Candlesticks (Whale Flow)
+            for (const c of candles) {
+                c.y += c.vy * (1 + pNorm * 0.9);
+                if (c.y - c.h > H) { c.y = -c.h; c.x = Math.random() * W; }
+                const col = c.bull ? `rgba(0,255,136,${c.alpha})` : `rgba(255,42,85,${c.alpha})`;
+                ctx.strokeStyle = col;
+                ctx.fillStyle = col;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(c.x, c.y - c.h * 0.75);
+                ctx.lineTo(c.x, c.y + c.h * 0.75);
+                ctx.stroke();
+                ctx.fillRect(c.x - c.w * 0.5, c.y - c.h * 0.35, c.w, c.h * 0.7);
+            }
+
+            // Layer 2: Inward-flowing Quantum Liquidity Embers
+            for (const e of embers) {
+                e.ang += 0.0025 + pNorm * 0.005;
+                e.dist -= e.spd * (0.4 + pNorm * 2.2);
+                if (e.dist < 42) {
+                    e.dist = Math.max(W, H) * (0.35 + Math.random() * 0.25);
+                    e.ang = Math.random() * Math.PI * 2;
+                }
+                const ex = CX + Math.cos(e.ang) * e.dist;
+                const ey = CY + Math.sin(e.ang) * e.dist;
+                ctx.fillStyle = e.col;
+                ctx.globalAlpha = Math.min(0.85, 0.22 + (1 - e.dist / (W * 0.5)) * 0.65);
+                ctx.beginPath();
+                ctx.arc(ex, ey, e.sz, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // Layer 3: Central Dark Quant Radar & Triple Shield Core
+            const baseR = Math.min(W, H) * 0.23;
+
+            // Deep glow aura
+            const aura = ctx.createRadialGradient(CX, CY, 15, CX, CY, baseR * 1.45);
+            aura.addColorStop(0, pNorm > 0.72 ? 'rgba(0,255,136,0.22)' : 'rgba(0,229,255,0.16)');
+            aura.addColorStop(0.55, pNorm < 0.35 ? 'rgba(255,42,85,0.08)' : 'rgba(0,229,255,0.05)');
+            aura.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = aura;
+            ctx.beginPath();
+            ctx.arc(CX, CY, baseR * 1.45, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Sweeping radar beam + synchronized sonar ping per full turn!
+            const sweepAng = tSec * (1.45 + pNorm * 1.8);
+            const curTurns = Math.floor(sweepAng / (Math.PI * 2));
+            if (curTurns > lastSweepTurns && !isRedirecting) {
+                lastSweepTurns = curTurns;
+                playSonarPing(0.85 + pNorm * 0.4);
+            }
+            if (droneFilter && audioCtx && audioCtx.state === 'running' && !audioMuted) {
+                droneFilter.frequency.setTargetAtTime(100 + pNorm * 320, audioCtx.currentTime, 0.15);
+            }
+            ctx.save();
+            ctx.translate(CX, CY);
+            ctx.rotate(sweepAng);
+            const beam = ctx.createLinearGradient(0, 0, baseR * 1.25, 0);
+            beam.addColorStop(0, 'rgba(0, 255, 136, 0.26)');
+            beam.addColorStop(1, 'rgba(0, 229, 255, 0.0)');
+            ctx.fillStyle = beam;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.arc(0, 0, baseR * 1.22, -0.34, 0.02);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(0, 255, 136, 0.75)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(baseR * 1.22, 0);
+            ctx.stroke();
+            ctx.restore();
+
+            // Concentric tactical armor rings (Tam Tầng V4.1)
+            const rings = [
+                { r: baseR * 0.62, dash: [6, 6], spd: -0.65, col: 'rgba(0, 255, 136, 0.55)', w: 1.5 },
+                { r: baseR * 0.88, dash: [24, 10], spd: 0.42, col: 'rgba(0, 229, 255, 0.42)', w: 1.8 },
+                { r: baseR * 1.15, dash: [3, 9], spd: -0.25, col: pNorm > 0.68 ? 'rgba(0,255,136,0.45)' : 'rgba(255,42,85,0.35)', w: 1.2 }
+            ];
+            for (const rg of rings) {
+                ctx.save();
+                ctx.translate(CX, CY);
+                ctx.rotate(tSec * rg.spd);
+                ctx.setLineDash(rg.dash);
+                ctx.strokeStyle = rg.col;
+                ctx.lineWidth = rg.w;
+                ctx.beginPath();
+                ctx.arc(0, 0, rg.r, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+            ctx.setLineDash([]);
+
+            // Sniper Crosshair Lock-on ticks
+            const tickOut = baseR * 1.32;
+            const tickIn = baseR * 1.18;
+            ctx.strokeStyle = pNorm >= 0.9 ? 'rgba(0,255,136,0.85)' : 'rgba(255,42,85,0.55)';
+            ctx.lineWidth = 1.6;
+            for (let k = 0; k < 4; k++) {
+                const a = (k * Math.PI) / 2;
+                ctx.beginPath();
+                ctx.moveTo(CX + Math.cos(a) * tickIn, CY + Math.sin(a) * tickIn);
+                ctx.lineTo(CX + Math.cos(a) * tickOut, CY + Math.sin(a) * tickOut);
+                ctx.stroke();
+            }
+
+            // 12 Orbital Weapon Nodes igniting sequentially with progress + audio ignition chime!
+            const litCount = Math.floor(pNorm * weapons.length);
+            if (litCount > lastLitWeapons && !isRedirecting) {
+                playWeaponIgnite(litCount - 1);
+                lastLitWeapons = litCount;
+            }
+            for (let i = 0; i < weapons.length; i++) {
+                const a = (i / weapons.length) * Math.PI * 2 - Math.PI / 2 + tSec * 0.12;
+                const wx = CX + Math.cos(a) * (baseR * 1.02);
+                const wy = CY + Math.sin(a) * (baseR * 1.02);
+                const lit = i < litCount;
+                if (lit) {
+                    ctx.strokeStyle = 'rgba(0, 255, 136, 0.22)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(CX + Math.cos(a) * (baseR * 0.62), CY + Math.sin(a) * (baseR * 0.62));
+                    ctx.lineTo(wx, wy);
+                    ctx.stroke();
+                }
+                ctx.fillStyle = lit ? '#00ff88' : 'rgba(100, 116, 139, 0.35)';
+                ctx.beginPath();
+                ctx.arc(wx, wy, lit ? 4.2 : 2.6, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.font = '700 9px Consolas, monospace';
+                ctx.fillStyle = lit ? '#e2e8f0' : 'rgba(100, 116, 139, 0.45)';
+                ctx.textAlign = 'center';
+                ctx.fillText(weapons[i], wx, wy - 8);
+            }
+
+            // Progress Arc Ring around Core
+            ctx.strokeStyle = '#00ff88';
+            ctx.lineWidth = 3.2;
+            ctx.shadowColor = '#00ff88';
+            ctx.shadowBlur = 14;
+            ctx.beginPath();
+            ctx.arc(CX, CY, baseR * 0.74, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pNorm);
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+
+            // Shockwave pulse at 100%
+            if (isRedirecting) {
+                shockR += 28;
+                ctx.strokeStyle = `rgba(0, 255, 136, ${Math.max(0, 1 - shockR / (W * 0.8))})`;
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(CX, CY, shockR, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            requestAnimationFrame(drawFrame);
+        }
+        requestAnimationFrame(drawFrame);
+
+        // ============================================================
+        // 3. 5-ACT CINEMATIC SCRIPT + REAL PORT 5000 BOOT HANDSHAKE
+        // ============================================================
+        const bar = document.getElementById('bar');
+        const pct = document.getElementById('pct');
+        const pctTag = document.getElementById('pctTag');
+        const statusText = document.getElementById('status');
+        const actCode = document.getElementById('actCode');
+        const actSub = document.getElementById('actSub');
+        const quoteEl = document.getElementById('quote');
+        const srvBadge = document.getElementById('serverBadge');
+
+        const ACTS = [
+            {
+                at: 0,
+                code: 'HỒI I · THỨC TỈNH TRONG BÓNG TỐI',
+                sub: 'SĂN DẤU VẾT CÁ MẬP · ĐỌC VỊ DÒNG TIỀN THỰC',
+                quote: '“Giữa biển thanh khoản hỗn loạn, kẻ săn mồi không bao giờ đoán — chỉ đọc dấu vết Cá Mập.”',
+                tag: 'TRACKING WHALE LIQUIDITY',
+                status: 'Đang mở luồng dữ liệu thời gian thực 0ms · Crypto & Cổ Phiếu Mỹ...',
+                mod: ['mod-whale', 'active', 'Quét Dòng Tiền Cá Mập 24/7: ĐANG MỞ']
+            },
+            {
+                at: 22,
+                code: 'HỒI II · TRIỆU HỒI HỘI ĐỒNG AI',
+                sub: 'TRÍ TUỆ ĐỊNH LƯỢNG · ĐỒNG THUẬN ĐA KHUNG THỜI GIAN',
+                quote: '“Thuận theo Số Đông Chiến Lược — loại bỏ 100% cảm xúc, chỉ tin vào xác suất.”',
+                tag: 'SYNCING QUANT AI COUNCIL',
+                status: 'Đang kết nối Hội Đồng AI Đa Tầng & Khiên Xu Hướng Đa Khung...',
+                mod: ['mod-ai', 'active', 'Hội Đồng AI · Xu Hướng Đa Khung: ĐỒNG BỘ']
+            },
+            {
+                at: 46,
+                code: 'HỒI III · XUYÊN THẤU CẤU TRÚC THỊ TRƯỜNG',
+                sub: 'HỒ SƠ KHỐI LƯỢNG · QUÉT BẪY THANH KHOẢN · XẠ THỦ M1',
+                quote: '“Bỏ qua 95% bẫy nhiễu của đám đông — chỉ bóp cò khi cấu trúc hội tụ tuyệt đối.”',
+                tag: 'LOCKING PRECISION SNIPER',
+                status: 'Đang khóa Hồ Sơ Khối Lượng, Vùng Thanh Khoản & Xạ Thủ Điểm Vào M1...',
+                mod: ['mod-ict', 'armed', 'Hồ Sơ Khối Lượng & Bẫy Thanh Khoản: ĐÃ KHÓA']
+            },
+            {
+                at: 70,
+                code: 'HỒI IV · KÍCH HOẠT GIÁP BẢO TOÀN VỐN',
+                sub: 'GIÁP TAM TẦNG · KHÓA HÒA VỐN THÉP · LÃI KÉP TỰ THÍCH ỨNG',
+                quote: '“Bảo toàn vốn là sinh mệnh — Lãi kép có kỷ luật là vũ khí tối thượng.”',
+                tag: 'ENGAGING TRI-LAYER SHIELD',
+                status: 'Đang kích hoạt Giáp Bảo Vệ 3 Tầng, Cân Bằng Rủi Ro & Động Cơ Lãi Kép...',
+                mod: ['mod-shield', 'armed', 'Giáp Bảo Toàn Vốn 3 Tầng · Runner: ARMED']
+            },
+            {
+                at: 92,
+                code: 'HỒI V · MỞ CỔNG PHÒNG TÁC CHIẾN',
+                sub: 'TRADEMATRIX QUANT · TOÀN BỘ HỆ THỐNG ĐÃ SẴN SÀNG',
+                quote: '“Im lặng rình rập. Khớp lệnh lạnh lùng. Bảo vệ từng đô la.”',
+                tag: 'SYSTEM ARMED · ENTERING COMMAND',
+                status: '✅ Hệ thống đã sẵn sàng — Chào mừng vào Trung Tâm Tác Chiến TradeMatrix!',
+                mod: ['mod-cppi', 'armed', 'Lãi Kép Tự Thích Ứng & Phanh Vốn: ONLINE']
+            }
+        ];
+
+        let lastActIdx = -1;
+        function applyAct(p) {
+            let idx = 0;
+            for (let i = 0; i < ACTS.length; i++) {
+                if (p >= ACTS[i].at) idx = i;
+            }
+            if (idx === lastActIdx) return;
+            lastActIdx = idx;
+            const a = ACTS[idx];
+            actCode.textContent = a.code;
+            actSub.textContent = a.sub;
+            quoteEl.textContent = a.quote;
+            pctTag.textContent = a.tag;
+            statusText.textContent = a.status;
+            // Context-accurate cinematic SFX per Act!
+            if (idx === 0) {
+                playAbyssalWhoosh();
+            } else if (idx === 1) {
+                playAbyssalWhoosh();
+                playSonarPing(1.1);
+            } else if (idx === 2) {
+                playSniperLock();
+            } else if (idx === 3) {
+                playArmorTripleLock();
+            } else if (idx === 4) {
+                playCinemaBreachBraam();
+            }
+
+            // Light up progressive side HUD modules
+            if (p >= 22) markMod('mod-whale', 'armed', 'Radar Cá Mập 0ms · 24/7: ONLINE');
+            if (p >= 46) markMod('mod-ai', 'armed', 'Hội Đồng AI · Đa Khung 4H: ONLINE');
+            if (p >= 56) markMod('mod-weapons', 'armed', 'Xạ Thủ Vi Cấu Trúc M1: ARMED');
+            if (a.mod) markMod(a.mod[0], a.mod[1], a.mod[2]);
+            if (p >= 92) {
+                markMod('mod-ict', 'armed', 'Hồ Sơ Khối Lượng & Cấu Trúc: ARMED');
+                markMod('mod-shield', 'armed', 'Giáp Bảo Vệ 3 Tầng · Hòa Vốn: ARMED');
+                markMod('mod-cppi', 'armed', 'Lãi Kép Tự Thích Ứng CPPI: ONLINE');
+            }
+        }
+
+        function markMod(id, cls, text) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.remove('active', 'armed');
+            if (cls) el.classList.add(cls);
+            const st = el.querySelector('.st');
+            if (st && text) st.textContent = text;
+        }
+
+        // Smart target detection: works seamlessly on PC2 local boot (file://), local Flask (/intro), AND Web Cloudflare Pages (/intro.html)!
+        const _urlParams = new URLSearchParams(window.location.search);
+        const _nextParam = _urlParams.get('next');
+        const isWebIntro = window.location.pathname.endsWith('/intro.html') || window.location.pathname === '/intro.html';
+        const isPreviewMode = (window.location.pathname === '/intro') || isWebIntro;
+        const resolvedTargetUrl = _nextParam && /^[a-zA-Z0-9._/-]+$/.test(_nextParam)
+            ? _nextParam
+            : (isWebIntro ? 'index.html' : (window.location.pathname === '/intro' ? '/' : 'http://127.0.0.1:5000'));
+        const directBtnEl = document.getElementById('directBtn');
+        if (directBtnEl) {
+            directBtnEl.href = resolvedTargetUrl;
+            if (isWebIntro) directBtnEl.textContent = 'VÀO TRANG CHỦ NGAY ➔';
+        }
+
+        function triggerRedirect() {
+            if (isRedirecting) return;
+            isRedirecting = true;
+            clearInterval(simInterval);
+            clearInterval(pingInterval);
+            progress = 100;
+            applyAct(100);
+            bar.style.width = '100%';
+            pct.textContent = '100%';
+            playCinemaBreachBraam();
+            document.body.classList.add('cinema-exit');
+            setTimeout(() => {
+                window.location.href = resolvedTargetUrl;
+            }, 720);
+        }
+
+        // Smooth 8.5s cinematic progression (matches Python engine startup)
+        const simInterval = setInterval(() => {
+            if (isRedirecting) return;
+            const step = (serverReady && progress >= 78) ? 3 : 1.5;
+            progress = Math.min(100, progress + step);
+            const disp = Math.round(progress);
+            bar.style.width = disp + '%';
+            pct.textContent = disp + '%';
+            applyAct(disp);
+            if (progress >= 100) {
+                triggerRedirect();
+            }
+        }, 125);
+
+        // Live Port 5000 handshake check (or instant ready in Web/Preview showcase mode)
+        function quickPing() {
+            if (isRedirecting) return;
+            if (isPreviewMode) {
+                serverReady = true;
+                srvBadge.textContent = isWebIntro ? '● TRADEMATRIX SHOWCASE FILM' : '● CHẾ ĐỘ XEM PHIM INTRO';
+                srvBadge.style.color = '#00e5ff';
+                return;
+            }
+            try {
+                fetch('http://127.0.0.1:5000/api/status', { mode: 'no-cors', cache: 'no-store' })
+                    .then(() => {
+                        serverReady = true;
+                        srvBadge.textContent = '● HỆ THỐNG ĐÃ KẾT NỐI';
+                        srvBadge.style.color = '#00ff88';
+                    })
+                    .catch(() => {});
+            } catch (_) {}
+        }
+
+        applyAct(0);
+        const pingInterval = setInterval(quickPing, 1400);
+        setTimeout(quickPing, 1200);
+    </script>
+</body>
+</html>
