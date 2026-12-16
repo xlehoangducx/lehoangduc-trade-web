@@ -425,6 +425,7 @@
         let noiseBuf = null;
         let audioInitialized = false;
         let audioMuted = false;
+        let playedUnlockCue = false;
         let lastLitWeapons = 0;
         let lastSweepTurns = -1;
 
@@ -463,14 +464,38 @@
         function initCinemaAudio() {
             if (audioInitialized) {
                 if (audioCtx && audioCtx.state === 'suspended' && !audioMuted) {
-                    audioCtx.resume().then(updateSoundButtonUI).catch(() => {});
+                    audioCtx.resume().then(() => {
+                        updateSoundButtonUI();
+                        if (!playedUnlockCue && !audioMuted) {
+                            playedUnlockCue = true;
+                            playAbyssalWhoosh();
+                            playSonarPing(1.0);
+                        }
+                    }).catch(() => {});
                 }
                 return;
             }
             try {
+                // Reuse top-level parent AudioContext when embedded in Web dashboard (inherits Chrome same-origin navigation autoplay!)
+                let sharedCtx = null;
+                try {
+                    if (window.parent && window.parent !== window && window.parent.__tmPrewarmedAudioCtx) {
+                        const pCtx = window.parent.__tmPrewarmedAudioCtx;
+                        if (pCtx && pCtx.state !== 'closed') sharedCtx = pCtx;
+                    }
+                } catch (_) {}
+
                 const AC = window.AudioContext || window.webkitAudioContext;
-                if (!AC) return;
-                audioCtx = new AC();
+                if (!sharedCtx && !AC) return;
+                audioCtx = sharedCtx || new AC();
+                audioCtx.onstatechange = () => {
+                    updateSoundButtonUI();
+                    if (audioCtx && audioCtx.state === 'running' && !playedUnlockCue && !audioMuted) {
+                        playedUnlockCue = true;
+                        playAbyssalWhoosh();
+                        playSonarPing(1.0);
+                    }
+                };
                 noiseBuf = createNoiseBuffer(audioCtx);
 
                 // Master bus + gentle dynamics compressor for theater punch
@@ -547,11 +572,15 @@
                 if (audioCtx.state === 'suspended') {
                     audioCtx.resume().then(() => {
                         updateSoundButtonUI();
-                        playAbyssalWhoosh();
+                        if (!playedUnlockCue && !audioMuted) {
+                            playedUnlockCue = true;
+                            playAbyssalWhoosh();
+                        }
                     }).catch(() => {
                         updateSoundButtonUI();
                     });
                 } else {
+                    playedUnlockCue = true;
                     updateSoundButtonUI();
                     playAbyssalWhoosh();
                 }
@@ -1139,7 +1168,15 @@
                     masterGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08);
                 }
                 if (audioCtx && audioCtx.state !== 'closed') {
-                    setTimeout(() => { try { audioCtx.close(); } catch (_) {} }, 250);
+                    const ctxToClose = audioCtx;
+                    setTimeout(() => {
+                        try { ctxToClose.close(); } catch (_) {}
+                        try {
+                            if (window.parent && window.parent.__tmPrewarmedAudioCtx === ctxToClose) {
+                                window.parent.__tmPrewarmedAudioCtx = null;
+                            }
+                        } catch (_) {}
+                    }, 250);
                 }
             } catch (_) {}
         }
@@ -1155,6 +1192,8 @@
                         srvBadge.style.color = '#00ff88';
                     }
                     if (directBtnEl) directBtnEl.style.display = 'inline-block';
+                } else if (d.type === 'TM_AUDIO_UNLOCK') {
+                    if (!audioMuted) initCinemaAudio();
                 } else if (d.type === 'TM_AUTH_STOP') {
                     isRedirecting = true;
                     clearInterval(simInterval);
