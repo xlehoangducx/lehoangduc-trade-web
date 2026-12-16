@@ -1102,22 +1102,71 @@
             if (st && text) st.textContent = text;
         }
 
-        // Smart target detection: works seamlessly on PC2 local boot (file://), local Flask (/intro), AND Web Cloudflare Pages (/intro.html)!
+        // Smart target detection: works seamlessly on PC2 local boot (file://), Web auth-embed (?embed=auth), AND standalone (/intro.html)!
         const _urlParams = new URLSearchParams(window.location.search);
         const _nextParam = _urlParams.get('next');
+        const isAuthEmbed = _urlParams.get('embed') === 'auth';
         const isWebIntro = window.location.pathname.endsWith('/intro.html') || window.location.pathname === '/intro.html';
-        const isPreviewMode = (window.location.pathname === '/intro') || isWebIntro;
+        const isPreviewMode = !isAuthEmbed && ((window.location.pathname === '/intro') || isWebIntro);
         const resolvedTargetUrl = _nextParam && /^[a-zA-Z0-9._/-]+$/.test(_nextParam)
             ? _nextParam
             : (isWebIntro ? 'index.html' : (window.location.pathname === '/intro' ? '/' : 'http://127.0.0.1:5000'));
         const directBtnEl = document.getElementById('directBtn');
         if (directBtnEl) {
-            directBtnEl.href = resolvedTargetUrl;
-            if (isWebIntro) directBtnEl.textContent = 'VÀO TRANG CHỦ NGAY ➔';
+            if (isAuthEmbed) {
+                directBtnEl.href = '#';
+                directBtnEl.textContent = 'VÀO BẢNG ĐIỀU KHIỂN NGAY ➔';
+                // Fail-closed security: hide skip button until parent verifies Firebase Auth
+                directBtnEl.style.display = 'none';
+                directBtnEl.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    if (serverReady) triggerRedirect();
+                });
+            } else {
+                directBtnEl.href = resolvedTargetUrl;
+                if (isWebIntro) directBtnEl.textContent = 'VÀO TRANG CHỦ NGAY ➔';
+            }
+        }
+        if (isAuthEmbed && srvBadge) {
+            srvBadge.textContent = '● ĐANG XÁC THỰC BẢO MẬT TÀI KHOẢN...';
+            srvBadge.style.color = '#fbbf24';
+        }
+
+        function stopCinemaAudio() {
+            audioMuted = true;
+            try {
+                if (masterGain && audioCtx) {
+                    masterGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08);
+                }
+                if (audioCtx && audioCtx.state !== 'closed') {
+                    setTimeout(() => { try { audioCtx.close(); } catch (_) {} }, 250);
+                }
+            } catch (_) {}
+        }
+
+        if (isAuthEmbed) {
+            window.addEventListener('message', (ev) => {
+                const d = ev && ev.data;
+                if (!d || typeof d !== 'object') return;
+                if (d.type === 'TM_AUTH_READY') {
+                    serverReady = true;
+                    if (srvBadge) {
+                        srvBadge.textContent = '● XÁC THỰC BẢO MẬT HOÀN TẤT · SẴN SÀNG';
+                        srvBadge.style.color = '#00ff88';
+                    }
+                    if (directBtnEl) directBtnEl.style.display = 'inline-block';
+                } else if (d.type === 'TM_AUTH_STOP') {
+                    isRedirecting = true;
+                    clearInterval(simInterval);
+                    clearInterval(pingInterval);
+                    stopCinemaAudio();
+                }
+            });
         }
 
         function triggerRedirect() {
             if (isRedirecting) return;
+            if (isAuthEmbed && !serverReady) return; // Fail-closed: never dismiss before auth verified
             isRedirecting = true;
             clearInterval(simInterval);
             clearInterval(pingInterval);
@@ -1128,27 +1177,33 @@
             playCinemaBreachBraam();
             document.body.classList.add('cinema-exit');
             setTimeout(() => {
-                window.location.href = resolvedTargetUrl;
-            }, 720);
+                if (isAuthEmbed) {
+                    stopCinemaAudio();
+                    try { window.parent.postMessage({ type: 'TM_INTRO_DONE' }, '*'); } catch (_) {}
+                } else {
+                    window.location.href = resolvedTargetUrl;
+                }
+            }, 680);
         }
 
-        // Smooth 8.5s cinematic progression (matches Python engine startup)
+        // Smooth ~7.5s-8.5s cinematic progression (holds at 92% in auth-embed until Firebase Auth verifies)
         const simInterval = setInterval(() => {
             if (isRedirecting) return;
-            const step = (serverReady && progress >= 78) ? 3 : 1.5;
-            progress = Math.min(100, progress + step);
+            const step = (serverReady && progress >= 76) ? 3.2 : 1.65;
+            const cap = (isAuthEmbed && !serverReady) ? 92 : 100;
+            progress = Math.min(cap, progress + step);
             const disp = Math.round(progress);
             bar.style.width = disp + '%';
             pct.textContent = disp + '%';
             applyAct(disp);
-            if (progress >= 100) {
+            if (progress >= 100 && (!isAuthEmbed || serverReady)) {
                 triggerRedirect();
             }
         }, 125);
 
-        // Live Port 5000 handshake check (or instant ready in Web/Preview showcase mode)
+        // Live Port 5000 handshake check (or instant ready in standalone showcase; auth-embed waits for TM_AUTH_READY)
         function quickPing() {
-            if (isRedirecting) return;
+            if (isRedirecting || isAuthEmbed) return;
             if (isPreviewMode) {
                 serverReady = true;
                 srvBadge.textContent = isWebIntro ? '● TRADEMATRIX SHOWCASE FILM' : '● CHẾ ĐỘ XEM PHIM INTRO';
