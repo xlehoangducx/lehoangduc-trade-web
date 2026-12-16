@@ -566,6 +566,46 @@
     return { poc, vah: pMin + (hiI + 1) * step, val: pMin + loI * step };
   }
 
+  // [BOM #241 — OPP_FVG_1H WALL (ZERO-LOOKAHEAD PARITY 1-1 PC2)]:
+  // Quét tối đa 36 nến 1H ĐÃ ĐÓNG (loại nến cuối đang chạy) tìm FVG đối kháng chưa lấp chắn trong [0.10%, 0.95*tp1Pct].
+  function hasOppFvg1hWall(klines1h, side, price, tp1PctRatio = 0.0135) {
+    if (!Array.isArray(klines1h) || klines1h.length < 5 || !Number.isFinite(price) || price <= 0) {
+      return { hit: false, distPct: 0 };
+    }
+    const closed1h = klines1h.slice(0, -1);
+    const win = closed1h.slice(-36);
+    const n = win.length;
+    if (n < 4) return { hit: false, distPct: 0 };
+    const isLong = String(side || "").toUpperCase() !== "SHORT";
+    const minGap = 0.0008;
+    const maxAhead = Math.max(0.0020, Number(tp1PctRatio || 0.0135) * 0.95);
+    let nearest = null;
+    for (let k = 2; k < n; k++) {
+      if (isLong) {
+        if (win[k].high < win[k - 2].low * (1 - minGap)) {
+          const loG = win[k].high, hiG = win[k - 2].low;
+          let filled = false;
+          for (let j = k + 1; j < n; j++) { if (win[j].close > hiG) { filled = true; break; } }
+          if (!filled) {
+            const dist = (loG - price) / price;
+            if (dist >= 0.0010 && dist <= maxAhead && (nearest === null || dist < nearest)) nearest = dist;
+          }
+        }
+      } else {
+        if (win[k].low > win[k - 2].high * (1 + minGap)) {
+          const loG = win[k - 2].high, hiG = win[k].low;
+          let filled = false;
+          for (let j = k + 1; j < n; j++) { if (win[j].close < loG) { filled = true; break; } }
+          if (!filled) {
+            const dist = (price - hiG) / price;
+            if (dist >= 0.0010 && dist <= maxAhead && (nearest === null || dist < nearest)) nearest = dist;
+          }
+        }
+      }
+    }
+    return nearest === null ? { hit: false, distPct: 0 } : { hit: true, distPct: Math.round(nearest * 100000) / 1000 };
+  }
+
   // [V4.0 INSTITUTIONAL]: Multi-Bar Rolling CVD (6-bar 1.5h / 12-bar 3h) + CMF20 + OBV
   function calcMultiBarFlow(klines15m, klines1m, allowLiveCvdMap = false) {
     if (!Array.isArray(klines15m) || klines15m.length < 12) {
@@ -1432,6 +1472,9 @@
     const atPoc = Math.abs(distPocPct) < 0.005;
     const abovePoc = !atPoc && price > pocPrice;
     const belowPoc = !atPoc && price < pocPrice;
+    const tp1Ratio241 = Number(profile.tp1Pct || 1.35) / 100;
+    const oppFvg1hLong = hasOppFvg1hWall(k1hList, "LONG", price, tp1Ratio241);
+    const oppFvg1hShort = hasOppFvg1hWall(k1hList, "SHORT", price, tp1Ratio241);
     let entryLight;
     if (isTwinWick || isAtrBomb) {
       entryLight = {
@@ -1483,6 +1526,14 @@
           label: "⚠️ 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT NHỎ",
           shortReason: "1H chưa xác nhận TĂNG hẳn (chỉ khi 1H THUẬN mới đạt PF 1.20 IS / 1.05 OOS)",
           actionHint: `3 khung VWAP thuận Mua nhưng 1H đang đi ngang — ưu tiên đặt Limit sát VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc đợi 1H bật TĂNG 🟢!`,
+          cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
+        };
+      } else if (oppFvg1hLong.hit) {
+        entryLight = {
+          code: "WARN_FVG_1H",
+          label: `⚠️ TƯỜNG FVG 1H ĐỐI KHÁNG (+${oppFvg1hLong.distPct.toFixed(2)}%) — TRÁNH ĐÂM TƯỜNG`,
+          shortReason: `Có Bearish FVG 1H chưa lấp cách +${oppFvg1hLong.distPct.toFixed(2)}% chắn trước TP1 (BOM #241)`,
+          actionHint: `🛡️ Tạm giữ Auto: phía trước mặt có tường FVG 1H đối kháng cách +${oppFvg1hLong.distPct.toFixed(2)}% chắn trước TP1 — chờ giá đóng xuyên tường hãy vào!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
       } else {
@@ -1555,6 +1606,14 @@
           label: "⚠️ 1H ĐANG ĐI NGANG — ƯU TIÊN LIMIT NHỎ",
           shortReason: "1H chưa xác nhận GIẢM hẳn (chỉ khi 1H THUẬN mới đạt PF 1.20 IS / 1.05 OOS)",
           actionHint: `3 khung VWAP thuận Bán nhưng 1H đang đi ngang — ưu tiên đặt Limit sát VWAP 1p (${fmtPrice(vwap1mVal)}) hoặc đợi 1H bật GIẢM 🔴!`,
+          cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
+        };
+      } else if (oppFvg1hShort.hit) {
+        entryLight = {
+          code: "WARN_FVG_1H",
+          label: `⚠️ TƯỜNG FVG 1H ĐỐI KHÁNG (+${oppFvg1hShort.distPct.toFixed(2)}%) — TRÁNH ĐÂM TƯỜNG`,
+          shortReason: `Có Bullish FVG 1H chưa lấp cách +${oppFvg1hShort.distPct.toFixed(2)}% chắn trước TP1 (BOM #241)`,
+          actionHint: `🛡️ Tạm giữ Auto: phía trước mặt có tường FVG 1H đối kháng cách +${oppFvg1hShort.distPct.toFixed(2)}% chắn trước TP1 — chờ giá đóng xuyên tường hãy vào!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
       } else {
