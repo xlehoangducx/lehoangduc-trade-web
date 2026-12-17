@@ -639,6 +639,21 @@
     };
   }
 
+  function computeEmaSeriesJs(closes, span) {
+    const n = closes.length;
+    const out = new Array(n);
+    if (!n) return out;
+    const alpha = 2 / (span + 1);
+    const oneM = 1 - alpha;
+    let val = Number(closes[0] || 0);
+    out[0] = val;
+    for (let i = 1; i < n; i++) {
+      val = Number(closes[i] || 0) * alpha + val * oneM;
+      out[i] = val;
+    }
+    return out;
+  }
+
   function evaluateBom248Closed(k15m, k5m, k1h, btcK15m, btcK1h, side, price, rvol15, atr15Pct, isTradfi, isBtc) {
     const out = {
       passed: true, code: "PASS", reason: "",
@@ -646,7 +661,10 @@
       barExtAtr: 0, barExtHit: false,
       closedVwap5Ok: true,
       adverseSmt15m: false, adverseSmt1h: false, adverseSmt: false, proSmt: false,
-      drPos: 0.5, inIctOte: false, sizeMult: 1.0,
+      drPos: 0.5, inIctOte: false,
+      qualClosed8: 0, waveExhausted8b: false,
+      engLqOk: false, ema200_1hOk: true,
+      sizeMult: 1.0,
     };
     if (!Array.isArray(k15m) || k15m.length < 18 || !Number.isFinite(price) || price <= 0) return out;
     const isLong = String(side || "").toUpperCase() !== "SHORT";
@@ -696,7 +714,79 @@
       out.proSmt = Boolean(s15.proSmt || s1h.proSmt);
     }
 
-    // ICT Dealing Range (24 closed 15m bars) & Sizing Boost [1.00x..1.25x]
+    // [BOM #249A — ZERO-TIMER WAVE EXHAUSTION (QualLast8Bars <= 3, 0 đồng hồ, bất tử cúp điện)]
+    const n15 = closed15.length;
+    if (n15 >= 55) {
+      const c15Arr = closed15.map(b => Number(b.close || 0));
+      const o15Arr = closed15.map(b => Number(b.open || 0));
+      const h15Arr = closed15.map(b => Number(b.high || 0));
+      const l15Arr = closed15.map(b => Number(b.low || 0));
+      const v15Arr = closed15.map(b => Number(b.volume || 0));
+      const e9 = computeEmaSeriesJs(c15Arr, 9);
+      const e21 = computeEmaSeriesJs(c15Arr, 21);
+      const e50 = computeEmaSeriesJs(c15Arr, 50);
+      let qCnt = 0;
+      const stI = Math.max(20, n15 - 8);
+      for (let k = stI; k < n15; k++) {
+        let vSum = 0, vCnt = 0;
+        for (let j = Math.max(0, k - 19); j <= k; j++) { vSum += v15Arr[j]; vCnt++; }
+        const rvK = (vCnt > 0 && vSum > 1e-12) ? (v15Arr[k] / (vSum / vCnt)) : 1.0;
+        if (!(rvK >= 1.0 && rvK < 2.80)) continue;
+        let sdv = 0, sv = 0;
+        for (let j = Math.max(0, k - 5); j <= k; j++) {
+          const rng = h15Arr[j] - l15Arr[j];
+          const vj = v15Arr[j];
+          sv += vj;
+          if (rng > 1e-12) sdv += ((c15Arr[j] - o15Arr[j]) / rng) * vj;
+        }
+        const cvd6K = sv > 1e-12 ? (sdv / sv) : 0;
+        const ok = isLong
+          ? (c15Arr[k] > e21[k] && e9[k] > e21[k] && e21[k] > e50[k] && cvd6K > 0.05)
+          : (c15Arr[k] < e21[k] && e9[k] < e21[k] && e21[k] < e50[k] && cvd6K < -0.05);
+        if (ok) qCnt++;
+      }
+      out.qualClosed8 = qCnt;
+      out.waveExhausted8b = qCnt > 3;
+    }
+
+    // [BOM #249C — ENG LQ + POI Pattern (12-bar sweep + 24-bar POI) & EMA 200 (1H) Soft Sizing]
+    if (n15 >= 26) {
+      let hasSw = false;
+      const swStart = Math.max(10, n15 - 12);
+      for (let k = swStart; k < n15; k++) {
+        if (isLong) {
+          let prevLo = Infinity;
+          for (let j = k - 10; j < k; j++) prevLo = Math.min(prevLo, Number(closed15[j].low || Infinity));
+          if (Number(closed15[k].low) < prevLo && Number(closed15[k].close) > prevLo) { hasSw = true; break; }
+        } else {
+          let prevHi = -Infinity;
+          for (let j = k - 10; j < k; j++) prevHi = Math.max(prevHi, Number(closed15[j].high || -Infinity));
+          if (Number(closed15[k].high) > prevHi && Number(closed15[k].close) < prevHi) { hasSw = true; break; }
+        }
+      }
+      if (hasSw) {
+        const rbWin = closed15.slice(-24);
+        const rHi = Math.max(...rbWin.map(b => Number(b.high || 0)));
+        const rLo = Math.min(...rbWin.map(b => Number(b.low || 0)));
+        const rRng = rHi - rLo;
+        if (Number.isFinite(rRng) && rRng > 1e-12) {
+          const pRng = (Number(lastC15.close || 0) - rLo) / rRng;
+          out.engLqOk = isLong ? (pRng >= 0.15 && pRng <= 0.62) : (pRng >= 0.38 && pRng <= 0.85);
+        }
+      }
+    }
+    if (Array.isArray(k1h) && k1h.length >= 51) {
+      const closed1h = k1h.slice(0, -1);
+      const c1hArr = closed1h.map(b => Number(b.close || 0));
+      const e200_1h = computeEmaSeriesJs(c1hArr, 200);
+      const last1hC = c1hArr[c1hArr.length - 1];
+      const last1hE = e200_1h[e200_1h.length - 1];
+      if (Number.isFinite(last1hC) && Number.isFinite(last1hE) && last1hE > 0) {
+        out.ema200_1hOk = isLong ? (last1hC > last1hE) : (last1hC < last1hE);
+      }
+    }
+
+    // ICT Dealing Range (24 closed 15m bars) & Sizing Boost [0.80x..1.25x] (BOM #248 + #249C)
     const drWin = closed15.slice(-24);
     const drHi = Math.max(...drWin.map(x => Number(x.high || 0)));
     const drLo = Math.min(...drWin.map(x => Number(x.low || 0)));
@@ -711,7 +801,9 @@
       else if (drPos <= 0.78) mult = 1.08;
     }
     if (out.proSmt) mult += 0.10;
-    out.sizeMult = Math.round(Math.min(1.25, Math.max(0.85, mult)) * 100) / 100;
+    if (out.engLqOk) mult += 0.15;
+    if (!out.ema200_1hOk) mult -= 0.15;
+    out.sizeMult = Math.round(Math.min(1.25, Math.max(0.80, mult)) * 100) / 100;
 
     if (out.climaxRvol) {
       out.passed = false;
@@ -730,6 +822,10 @@
       out.code = "WARN_ADVERSE_SMT";
       const tf = (out.adverseSmt15m && out.adverseSmt1h) ? "15M & 1H" : (out.adverseSmt15m ? "15M" : "1H");
       out.reason = `Phân kỳ SMT ${tf} đối kháng so với BTC (BOM #248)`;
+    } else if (out.waveExhausted8b) {
+      out.passed = false;
+      out.code = "WARN_WAVE_EXHAUSTED_8B";
+      out.reason = `Sóng 15p đã cạn lực (${out.qualClosed8}/8 nến đóng đạt ngưỡng — BOM #249A Zero-Timer)`;
     }
     return out;
   }
@@ -1670,16 +1766,16 @@
       } else if (!bom248Long.passed) {
         entryLight = {
           code: bom248Long.code,
-          label: `⚠️ ${bom248Long.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Long.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Long.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
+          label: `⚠️ ${bom248Long.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Long.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Long.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Long.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Long.qualClosed8}/8 NẾN)` : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
           shortReason: bom248Long.reason,
-          actionHint: `🛡️ BOM #248 giữ Auto tránh bẫy đu đỉnh: ${bom248Long.reason}`,
+          actionHint: `🛡️ BOM #248/#249 giữ Auto tránh bẫy đu đỉnh: ${bom248Long.reason}`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
       } else {
         entryLight = {
           code: "LONG_READY",
-          label: `🟢 LONG CHUẨN (+++ · >POC) · 1H TĂNG ✓${bom248Long.inIctOte ? " · 💎OTE" : ""}${bom248Long.proSmt ? " · 🟢PRO-SMT" : ""}`,
-          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (+${distVwap1mPct.toFixed(2)}%)${bom248Long.sizeMult > 1.01 ? ` · Size ×${bom248Long.sizeMult.toFixed(2)}` : ""}`,
+          label: `🟢 LONG CHUẨN (+++ · >POC) · 1H TĂNG ✓${bom248Long.inIctOte ? " · 💎OTE" : ""}${bom248Long.proSmt ? " · 🟢PRO-SMT" : ""}${bom248Long.engLqOk ? " · 🎯ENG-LQ" : ""}`,
+          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (+${distVwap1mPct.toFixed(2)}%) · Nhịp ${bom248Long.qualClosed8}/8${Math.abs(bom248Long.sizeMult - 1.0) >= 0.02 ? ` · Size ×${bom248Long.sizeMult.toFixed(2)}` : ""}`,
           actionHint: `✅ ĐẠT CHUẨN QUỸ OOS (1H TĂNG · 4H sạch · 3 VWAP · >POC · Sát VWAP 1p ${fmtPrice(vwap1mVal)}) — ĐÃ MỞ KHÓA MUA!`,
           cls: "bg-emerald-500/20 text-emerald-200 border-emerald-400/60"
         };
@@ -1758,16 +1854,16 @@
       } else if (!bom248Short.passed) {
         entryLight = {
           code: bom248Short.code,
-          label: `⚠️ ${bom248Short.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Short.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Short.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
+          label: `⚠️ ${bom248Short.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Short.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Short.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Short.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Short.qualClosed8}/8 NẾN)` : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
           shortReason: bom248Short.reason,
-          actionHint: `🛡️ BOM #248 giữ Auto tránh bẫy đu đáy: ${bom248Short.reason}`,
+          actionHint: `🛡️ BOM #248/#249 giữ Auto tránh bẫy đu đáy: ${bom248Short.reason}`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
       } else {
         entryLight = {
           code: "SHORT_READY",
-          label: `🔴 SHORT CHUẨN (--- · <POC) · 1H GIẢM ✓${bom248Short.inIctOte ? " · 💎OTE" : ""}${bom248Short.proSmt ? " · 🟢PRO-SMT" : ""}`,
-          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (${distVwap1mPct.toFixed(2)}%)${bom248Short.sizeMult > 1.01 ? ` · Size ×${bom248Short.sizeMult.toFixed(2)}` : ""}`,
+          label: `🔴 SHORT CHUẨN (--- · <POC) · 1H GIẢM ✓${bom248Short.inIctOte ? " · 💎OTE" : ""}${bom248Short.proSmt ? " · 🟢PRO-SMT" : ""}${bom248Short.engLqOk ? " · 🎯ENG-LQ" : ""}`,
+          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (${distVwap1mPct.toFixed(2)}%) · Nhịp ${bom248Short.qualClosed8}/8${Math.abs(bom248Short.sizeMult - 1.0) >= 0.02 ? ` · Size ×${bom248Short.sizeMult.toFixed(2)}` : ""}`,
           actionHint: `✅ ĐẠT CHUẨN QUỸ OOS (1H GIẢM · 4H sạch · 3 VWAP · <POC · Sát VWAP 1p ${fmtPrice(vwap1mVal)}) — ĐÃ MỞ KHÓA BÁN!`,
           cls: "bg-rose-500/25 text-rose-100 border-rose-400/70"
         };
@@ -5019,7 +5115,9 @@
         const bom248BadgesHtml = [
           _b248Ui.proSmt ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-emerald-400/55 bg-emerald-500/15 text-emerald-200 font-black" title="Smart Money Technique thuận chiều so với BTC (BOM #248)">🟢 PRO-SMT</span>` : "",
           _b248Ui.adverseSmt ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-rose-400/60 bg-rose-500/20 text-rose-200 font-black" title="Phân kỳ SMT đối kháng với BTC — Auto đã khóa tránh bẫy (BOM #248)">🔴 ADV-SMT</span>` : "",
-          _b248Ui.inIctOte ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 text-cyan-200 font-black" title="Giá đang trong vùng ICT OTE/Discount (DR=${Number(_b248Ui.drPos||0).toFixed(2)} ≤ 0.62) — tăng hệ số vốn lên ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x">💎 ICT OTE ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x</span>` : "",
+          _b248Ui.engLqOk ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-emerald-400/55 bg-emerald-500/15 text-emerald-200 font-black" title="Mẫu quét thanh khoản ENG LQ + vùng POI (+0.15x size mềm, PF 1.38/2.79 — BOM #249C)">🎯 ENG LQ</span>` : "",
+          _b248Ui.waveExhausted8b ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Sóng 15M cạn lực: ${Number(_b248Ui.qualClosed8||0)}/8 nến đóng đạt ngưỡng — Auto đã chặn (BOM #249A Zero-Timer)">🌊 Sóng cạn (${Number(_b248Ui.qualClosed8||0)}/8)</span>` : (Number(_b248Ui.qualClosed8 || 0) >= 1 ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-sky-400/45 bg-sky-500/10 text-sky-200 font-bold" title="Độ tươi sóng Zero-Timer: ${Number(_b248Ui.qualClosed8||0)}/8 nến 15M đóng (trần 3/8 — BOM #249A)">📊 Nhịp ${Number(_b248Ui.qualClosed8||0)}/8</span>` : ""),
+          _b248Ui.inIctOte ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 text-cyan-200 font-black" title="Giá đang trong vùng ICT OTE/Discount (DR=${Number(_b248Ui.drPos||0).toFixed(2)} ≤ 0.62) — hệ số vốn ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x">💎 ICT OTE ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x</span>` : "",
           _b248Ui.climaxRvol ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Bùng nổ RVol cuối sóng ≥ 2.80x — Auto tạm tránh đu đỉnh/đáy (BOM #248)">🔥 CLIMAX RVol≥2.8x</span>` : "",
           _b248Ui.barExtHit ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Nến 15M đóng kéo dài ${Number(_b248Ui.barExtAtr||0).toFixed(2)}×ATR > 1.8×ATR — cấm đuổi nến dài (BOM #248)">⚡ Nến dài &gt;1.8×ATR</span>` : "",
         ].filter(Boolean).join("");
@@ -5640,7 +5738,10 @@
           entry_light: a.vwap3tf.entryLight?.code || "",
           entry_label: a.vwap3tf.entryLight?.label || ""
         } : {},
-        bom248_size_mult: Number(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.sizeMult) || a.bom248?.sizeMult || 1.0)
+        bom248_size_mult: Number(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.sizeMult) || a.bom248?.sizeMult || 1.0),
+        qual_closed_8: Number(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.qualClosed8) || a.bom248?.qualClosed8 || 0),
+        eng_lq_ok: Boolean(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.engLqOk) || a.bom248?.engLqOk),
+        ema200_1h_ok: ((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.ema200_1hOk ?? a.bom248?.ema200_1hOk ?? true)
       } : {},
       bom248_size_mult: a ? Number(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.sizeMult) || a.bom248?.sizeMult || 1.0) : 1.0,
       pc2_bot_verdict: (a && a.botRadar) ? {
