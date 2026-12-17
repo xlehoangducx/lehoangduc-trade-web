@@ -5628,11 +5628,12 @@
   function getEffectiveQuickOrderParams(assetKey, rawSym, slPctHint, isAutoMode = false) {
     const ac = assetKey || classifyAsset(rawSym || state.symbol);
     const prof = ASSET_PROFILES[ac] || ASSET_PROFILES.ALTCOIN;
-    const pc2Cap = Math.max(1, Math.min(20, Number(state.pc2MaxLeverage || 10)));
-    const classCap = ac === "TRADFI_ETF_3X" ? 2 : (ac === "TRADFI_1X" ? 4 : (isAutoMode ? (prof.autoMaxLev || 5) : pc2Cap));
-    const hardCap = Math.min(classCap, pc2Cap);
-    const rawLev = Math.max(1, Math.min(20, Number(state.quickLeverage || 10)));
-    const effLev = Math.max(1, Math.min(rawLev, hardCap));
+    const pc2Cap = Math.max(1, Math.min(5, Number(state.pc2MaxLeverage || 5)));
+    const hardCap = isAutoMode
+      ? (ac === "TRADFI_ETF_3X" ? 2 : (ac === "TRADFI_1X" ? 4 : Math.min(prof.autoMaxLev || 5, pc2Cap)))
+      : (ac === "TRADFI_ETF_3X" ? 2 : (ac === "TRADFI_1X" ? 4 : 20));
+    const rawLev = Math.max(1, Math.min(20, Number(state.quickLeverage || 5)));
+    const effLev = isAutoMode ? hardCap : Math.max(1, Math.min(rawLev, hardCap));
     const effMarginPct = Math.max(1, Math.min(25, Number(state.quickMarginPct || 3)));
     const eq = Number(state.accountEquity || 0);
     const estMargin = eq > 0 ? eq * (effMarginPct / 100) : 0;
