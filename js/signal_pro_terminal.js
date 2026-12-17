@@ -3080,10 +3080,11 @@
       return;
     }
     const autoAc = classifyAsset(clean);
-    if (autoAc?.key === "TRADFI" || autoAc?.key === "ETF3X") {
+    // [BOM #249H FIX]: classifyAsset() trả về chuỗi ("TRADFI_1X" / "TRADFI_ETF_3X" / "MAJOR" / "ALTCOIN"), KHÔNG phải object .key!
+    if (autoAc === "TRADFI_1X" || autoAc === "TRADFI_ETF_3X") {
       const existingTrf = openPosList.find(p => {
-        const kAc = classifyAsset(normalizePair(p.symbol))?.key;
-        return kAc === "TRADFI" || kAc === "ETF3X";
+        const kAc = classifyAsset(normalizePair(p.symbol));
+        return kAc === "TRADFI_1X" || kAc === "TRADFI_ETF_3X";
       });
       if (existingTrf) {
         const trfBase = extractBase(normalizePair(existingTrf.symbol));
@@ -3095,14 +3096,14 @@
         return;
       }
     }
-    // [V4.1.15 PRO FIX — BOM #185 ALT CORR CAP PRE-CHECK]: Không bắn lặp sang PC2 khi đang giữ sẵn 1 Altcoin rủi ro cùng chiều chưa hòa vốn!
-    if (autoAc?.key === "ALTCOIN") {
+    // [V4.1.15 PRO FIX + BOM #249H FIX — BOM #185 ALT CORR CAP PRE-CHECK]: Không bắn lặp sang PC2 khi đang giữ sẵn 1 Altcoin rủi ro cùng chiều chưa hòa vốn!
+    if (autoAc === "ALTCOIN") {
       const blockingAlt = openPosList.find(p => {
         const pSym = normalizePair(p.symbol);
         const pSide = String(p.side || p.direction || "").toUpperCase();
         const normPSide = (pSide === "BUY" || pSide === "LONG") ? "LONG" : ((pSide === "SELL" || pSide === "SHORT") ? "SHORT" : pSide);
         if (normPSide !== side) return false;
-        if (classifyAsset(pSym)?.key !== "ALTCOIN") return false;
+        if (classifyAsset(pSym) !== "ALTCOIN") return false;
         return !isPosRiskFree(p);
       });
       if (blockingAlt) {
@@ -3693,7 +3694,7 @@
     if (cached && (now - cached.ts) < 300000 && Array.isArray(cached.data) && cached.data.length >= 25) {
       return cached.data;
     }
-    const k1h = await fetchKlines(pair, "1h", 120);
+    const k1h = await fetchKlines(pair, "1h", 220);
     if (Array.isArray(k1h) && k1h.length) {
       state.watchK1hCache.set(pair, { ts: now, data: k1h });
     }
@@ -3815,7 +3816,7 @@
       state.lastK1hRefreshTs = now;
       const sym1h = state.symbol;
       const seq1h = state.loadSeq;
-      fetchKlines(sym1h, "1h", 120).then(k1hFresh => {
+      fetchKlines(sym1h, "1h", 220).then(k1hFresh => {
         if (seq1h === state.loadSeq && sym1h === state.symbol && Array.isArray(k1hFresh) && k1hFresh.length) {
           state.klines1h = k1hFresh;
         }
@@ -5568,7 +5569,7 @@
         fetchKlines(clean, "1m", 150, sig),
         fetchKlines(clean, "5m", 120, sig),
         fetchKlines(clean, "15m", 120, sig),
-        fetchKlines(clean, "1h", 120, sig),
+        fetchKlines(clean, "1h", 220, sig),
         fetchKlines(clean, "1d", 3, sig).catch(() => [])
       ]);
       if (mySeq !== state.loadSeq) return;
