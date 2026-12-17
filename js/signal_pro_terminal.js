@@ -606,6 +606,128 @@
     return nearest === null ? { hit: false, distPct: 0 } : { hit: true, distPct: Math.round(nearest * 100000) / 1000 };
   }
 
+  // [BOM #248C — SMT vs BTC + BAR EXT + CLOSED 5M VWAP + ICT OTE SIZING (0 REST, STRICT CLOSED-BAR PARITY 1-1 PC2)]:
+  function detectSmtVsBtcClosed(kSym, kBtc, side, halfWin = 8) {
+    const out = { available: false, bullSmt: false, bearSmt: false, adverseSmt: false, proSmt: false };
+    if (!Array.isArray(kSym) || !Array.isArray(kBtc) || kSym.length < (2 * halfWin + 2) || kBtc.length < (2 * halfWin + 2)) {
+      return out;
+    }
+    const sc = kSym.slice(0, -1);
+    const bc = kBtc.slice(0, -1);
+    const s1 = sc.slice(-2 * halfWin, -halfWin);
+    const s2 = sc.slice(-halfWin);
+    const b1 = bc.slice(-2 * halfWin, -halfWin);
+    const b2 = bc.slice(-halfWin);
+    const sHi1 = Math.max(...s1.map(x => Number(x.high || 0)));
+    const sHi2 = Math.max(...s2.map(x => Number(x.high || 0)));
+    const sLo1 = Math.min(...s1.map(x => Number(x.low || 0)));
+    const sLo2 = Math.min(...s2.map(x => Number(x.low || 0)));
+    const bHi1 = Math.max(...b1.map(x => Number(x.high || 0)));
+    const bHi2 = Math.max(...b2.map(x => Number(x.high || 0)));
+    const bLo1 = Math.min(...b1.map(x => Number(x.low || 0)));
+    const bLo2 = Math.min(...b2.map(x => Number(x.low || 0)));
+    if (![sHi1, sHi2, sLo1, sLo2, bHi1, bHi2, bLo1, bLo2].every(v => Number.isFinite(v) && v > 0)) return out;
+    const bullSmt = (bLo2 < bLo1 && sLo2 > sLo1) || (sHi2 > sHi1 && bHi2 < bHi1);
+    const bearSmt = (bHi2 > bHi1 && sHi2 < sHi1) || (sLo2 < sLo1 && bLo2 > bLo1);
+    const isShort = String(side || "").toUpperCase() === "SHORT";
+    return {
+      available: true,
+      bullSmt,
+      bearSmt,
+      adverseSmt: isShort ? bullSmt : bearSmt,
+      proSmt: isShort ? bearSmt : bullSmt,
+    };
+  }
+
+  function evaluateBom248Closed(k15m, k5m, k1h, btcK15m, btcK1h, side, price, rvol15, atr15Pct, isTradfi, isBtc) {
+    const out = {
+      passed: true, code: "PASS", reason: "",
+      rvol15: Number(rvol15 || 1), climaxRvol: false,
+      barExtAtr: 0, barExtHit: false,
+      closedVwap5Ok: true,
+      adverseSmt15m: false, adverseSmt1h: false, adverseSmt: false, proSmt: false,
+      drPos: 0.5, inIctOte: false, sizeMult: 1.0,
+    };
+    if (!Array.isArray(k15m) || k15m.length < 18 || !Number.isFinite(price) || price <= 0) return out;
+    const isLong = String(side || "").toUpperCase() !== "SHORT";
+    const closed15 = k15m.slice(0, -1);
+    const lastC15 = closed15[closed15.length - 1];
+    const atrSafe = Math.max(0.15, Number(atr15Pct || 1.2));
+    const rngPct = lastC15 && lastC15.close > 0 ? ((lastC15.high - lastC15.low) / lastC15.close) * 100 : 0;
+    const barExtAtr = rngPct / atrSafe;
+    out.barExtAtr = Math.round(barExtAtr * 100) / 100;
+    out.climaxRvol = out.rvol15 >= 2.80;
+    out.barExtHit = barExtAtr > 1.80;
+
+    // Closed 5M VWAP 2-bar anti-flicker confirmation
+    if (Array.isArray(k5m) && k5m.length >= 15) {
+      const closed5 = k5m.slice(0, -1);
+      const w5 = closed5.slice(-48);
+      let sPv = 0, sV = 0;
+      for (const bar of w5) {
+        const tp = (Number(bar.high) + Number(bar.low) + Number(bar.close)) / 3;
+        const v = Math.max(Number(bar.volume || 0), 1e-9);
+        sPv += tp * v;
+        sV += v;
+      }
+      if (sV > 0) {
+        const vw5 = sPv / sV;
+        const c1 = Number(closed5[closed5.length - 1].close || 0);
+        const c2 = Number(closed5[closed5.length - 2].close || 0);
+        out.closedVwap5Ok = isLong
+          ? (c1 >= vw5 * 0.9999 && c2 >= vw5 * 0.9999)
+          : (c1 <= vw5 * 1.0001 && c2 <= vw5 * 1.0001);
+      }
+    }
+
+    // Anti-Adverse-SMT & Pro-SMT vs BTC (exempt TradFi & BTC)
+    if (!isTradfi && !isBtc) {
+      const s15 = detectSmtVsBtcClosed(k15m, btcK15m, side, 8);
+      const s1h = detectSmtVsBtcClosed(k1h, btcK1h, side, 8);
+      out.adverseSmt15m = Boolean(s15.adverseSmt);
+      out.adverseSmt1h = Boolean(s1h.adverseSmt);
+      out.adverseSmt = out.adverseSmt15m || out.adverseSmt1h;
+      out.proSmt = Boolean(s15.proSmt || s1h.proSmt);
+    }
+
+    // ICT Dealing Range (24 closed 15m bars) & Sizing Boost [1.00x..1.25x]
+    const drWin = closed15.slice(-24);
+    const drHi = Math.max(...drWin.map(x => Number(x.high || 0)));
+    const drLo = Math.min(...drWin.map(x => Number(x.low || 0)));
+    const drRng = drHi - drLo;
+    let mult = 1.0;
+    if (Number.isFinite(drRng) && drRng > 1e-12) {
+      const rawPos = isLong ? ((price - drLo) / drRng) : ((drHi - price) / drRng);
+      const drPos = Math.max(0, Math.min(1, rawPos));
+      out.drPos = Math.round(drPos * 1000) / 1000;
+      out.inIctOte = drPos <= 0.62;
+      if (drPos <= 0.62) mult = 1.20;
+      else if (drPos <= 0.78) mult = 1.08;
+    }
+    if (out.proSmt) mult += 0.10;
+    out.sizeMult = Math.round(Math.min(1.25, Math.max(0.85, mult)) * 100) / 100;
+
+    if (out.climaxRvol) {
+      out.passed = false;
+      out.code = "WARN_CLIMAX_RVOL";
+      out.reason = `RVol 15p bùng nổ cuối sóng ${out.rvol15.toFixed(2)}x ≥ 2.80x (BOM #248)`;
+    } else if (out.barExtHit) {
+      out.passed = false;
+      out.code = "WARN_BAR_EXT";
+      out.reason = `Nến 15p đóng kéo dài ${out.barExtAtr.toFixed(2)}×ATR > 1.80×ATR (BOM #248)`;
+    } else if (!out.closedVwap5Ok) {
+      out.passed = false;
+      out.code = "WARN_VWAP5_CLOSED";
+      out.reason = `Chưa giữ vững 2 nến 5p đóng cùng chiều VWAP 5p (BOM #248)`;
+    } else if (out.adverseSmt) {
+      out.passed = false;
+      out.code = "WARN_ADVERSE_SMT";
+      const tf = (out.adverseSmt15m && out.adverseSmt1h) ? "15M & 1H" : (out.adverseSmt15m ? "15M" : "1H");
+      out.reason = `Phân kỳ SMT ${tf} đối kháng so với BTC (BOM #248)`;
+    }
+    return out;
+  }
+
   // [V4.0 INSTITUTIONAL]: Multi-Bar Rolling CVD (6-bar 1.5h / 12-bar 3h) + CMF20 + OBV
   function calcMultiBarFlow(klines15m, klines1m, allowLiveCvdMap = false) {
     if (!Array.isArray(klines15m) || klines15m.length < 12) {
@@ -1475,6 +1597,9 @@
     const tp1Ratio241 = Number(profile.tp1Pct || 1.35) / 100;
     const oppFvg1hLong = hasOppFvg1hWall(k1hList, "LONG", price, tp1Ratio241);
     const oppFvg1hShort = hasOppFvg1hWall(k1hList, "SHORT", price, tp1Ratio241);
+    const isBtcSym248 = cleanTarget === "BTCUSDT" || cleanTarget === "BTCUSDC" || cleanTarget === "BTC";
+    const bom248Long = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "LONG", price, rvol15, atr15, isTradfiAsset, isBtcSym248);
+    const bom248Short = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "SHORT", price, rvol15, atr15, isTradfiAsset, isBtcSym248);
     let entryLight;
     if (isTwinWick || isAtrBomb) {
       entryLight = {
@@ -1536,11 +1661,19 @@
           actionHint: `🛡️ Tạm giữ Auto: phía trước mặt có tường FVG 1H đối kháng cách +${oppFvg1hLong.distPct.toFixed(2)}% chắn trước TP1 — chờ giá đóng xuyên tường hãy vào!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
+      } else if (!bom248Long.passed) {
+        entryLight = {
+          code: bom248Long.code,
+          label: `⚠️ ${bom248Long.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Long.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Long.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
+          shortReason: bom248Long.reason,
+          actionHint: `🛡️ BOM #248 giữ Auto tránh bẫy đu đỉnh: ${bom248Long.reason}`,
+          cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
+        };
       } else {
         entryLight = {
           code: "LONG_READY",
-          label: "🟢 LONG CHUẨN (+++ · >POC) · 1H TĂNG ✓",
-          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (+${distVwap1mPct.toFixed(2)}%)`,
+          label: `🟢 LONG CHUẨN (+++ · >POC) · 1H TĂNG ✓${bom248Long.inIctOte ? " · 💎OTE" : ""}${bom248Long.proSmt ? " · 🟢PRO-SMT" : ""}`,
+          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (+${distVwap1mPct.toFixed(2)}%)${bom248Long.sizeMult > 1.01 ? ` · Size ×${bom248Long.sizeMult.toFixed(2)}` : ""}`,
           actionHint: `✅ ĐẠT CHUẨN QUỸ OOS (1H TĂNG · 4H sạch · 3 VWAP · >POC · Sát VWAP 1p ${fmtPrice(vwap1mVal)}) — ĐÃ MỞ KHÓA MUA!`,
           cls: "bg-emerald-500/20 text-emerald-200 border-emerald-400/60"
         };
@@ -1616,11 +1749,19 @@
           actionHint: `🛡️ Tạm giữ Auto: phía trước mặt có tường FVG 1H đối kháng cách +${oppFvg1hShort.distPct.toFixed(2)}% chắn trước TP1 — chờ giá đóng xuyên tường hãy vào!`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
         };
+      } else if (!bom248Short.passed) {
+        entryLight = {
+          code: bom248Short.code,
+          label: `⚠️ ${bom248Short.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Short.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Short.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
+          shortReason: bom248Short.reason,
+          actionHint: `🛡️ BOM #248 giữ Auto tránh bẫy đu đáy: ${bom248Short.reason}`,
+          cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
+        };
       } else {
         entryLight = {
           code: "SHORT_READY",
-          label: "🔴 SHORT CHUẨN (--- · <POC) · 1H GIẢM ✓",
-          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (${distVwap1mPct.toFixed(2)}%)`,
+          label: `🔴 SHORT CHUẨN (--- · <POC) · 1H GIẢM ✓${bom248Short.inIctOte ? " · 💎OTE" : ""}${bom248Short.proSmt ? " · 🟢PRO-SMT" : ""}`,
+          shortReason: `Thuận 1H + 4H sạch + Sát VWAP 1p (${distVwap1mPct.toFixed(2)}%)${bom248Short.sizeMult > 1.01 ? ` · Size ×${bom248Short.sizeMult.toFixed(2)}` : ""}`,
           actionHint: `✅ ĐẠT CHUẨN QUỸ OOS (1H GIẢM · 4H sạch · 3 VWAP · <POC · Sát VWAP 1p ${fmtPrice(vwap1mVal)}) — ĐÃ MỞ KHÓA BÁN!`,
           cls: "bg-rose-500/25 text-rose-100 border-rose-400/70"
         };
@@ -1718,6 +1859,7 @@
     // [V4.1.5/V4.1.6 PRO]: ICT OTE (0.62 · 0.705 · 0.79) + FVG (M5/M15) + Smart Limit (100% nến đã đóng, khớp TP1 4 lớp tài sản)
     const ictSide = (shortScore > longScore || (shortScore === longScore && bearPower > bullPower)) ? "SHORT" : "LONG";
     const ict = computeIctOteFvg(k5mArr, k15m, price, ictSide, atr15, effTp1Pct);
+    const bom248 = ictSide === "SHORT" ? bom248Short : bom248Long;
 
     const longPlan = {
       entry: price,
@@ -1742,7 +1884,7 @@
       symbol: cleanTarget, displaySymbol: formatDisplayPair(cleanTarget), assetKey, profile, price, symChg15m,
       atr15, atrBombCap, isAtrBomb, isLowAtrChopLong, isLowAtrChopShort, dynSlPct, slAtrRatio, effSlPct, autoSlPct, effTp1Pct,
       rvol15, rvol1m, adx15, diPlus15, diMinus15, rsi15,
-      vwap15: vwap15Cur.vwap, vwapZ: vwap15Cur.z, vwap3tf, ict,
+      vwap15: vwap15Cur.vwap, vwapZ: vwap15Cur.z, vwap3tf, ict, bom248, bom248Long, bom248Short,
       st15Dir, vp24h, flow, rsBtc,
       mtf: {
         m1: mtf1m,
@@ -4867,6 +5009,14 @@
             <div>• <b>4. Chọn khung nến:</b> <b>15p</b> xem hướng &amp; bật <code>OTE/FVG ✓</code> → <b>5p</b> soi <code>CE FVG 5p</code> đặt Limit → <b>1p</b> bóp cò theo <code>VWAP 1p</code> (tắt <code>OTE/FVG ✕</code> ở 1p cho thoáng nến).</div>
           </div>` : "";
         const _fomoGuideCls = elg.code === "WARN_FOMO" ? " sp-beacon-violet" : "";
+        const _b248Ui = a.bom248 || {};
+        const bom248BadgesHtml = [
+          _b248Ui.proSmt ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-emerald-400/55 bg-emerald-500/15 text-emerald-200 font-black" title="Smart Money Technique thuận chiều so với BTC (BOM #248)">🟢 PRO-SMT</span>` : "",
+          _b248Ui.adverseSmt ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-rose-400/60 bg-rose-500/20 text-rose-200 font-black" title="Phân kỳ SMT đối kháng với BTC — Auto đã khóa tránh bẫy (BOM #248)">🔴 ADV-SMT</span>` : "",
+          _b248Ui.inIctOte ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 text-cyan-200 font-black" title="Giá đang trong vùng ICT OTE/Discount (DR=${Number(_b248Ui.drPos||0).toFixed(2)} ≤ 0.62) — tăng hệ số vốn lên ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x">💎 ICT OTE ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x</span>` : "",
+          _b248Ui.climaxRvol ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Bùng nổ RVol cuối sóng ≥ 2.80x — Auto tạm tránh đu đỉnh/đáy (BOM #248)">🔥 CLIMAX RVol≥2.8x</span>` : "",
+          _b248Ui.barExtHit ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Nến 15M đóng kéo dài ${Number(_b248Ui.barExtAtr||0).toFixed(2)}×ATR > 1.8×ATR — cấm đuổi nến dài (BOM #248)">⚡ Nến dài &gt;1.8×ATR</span>` : "",
+        ].filter(Boolean).join("");
         ictRowHtml = `
           <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-white/10">
             <span class="text-[10.5px] font-black text-violet-300 uppercase" title="Ô tím ★ đầu tiên = Mốc ưu tiên Copy (tâm 50% FVG = CE FVG, không có FVG mới lấy OTE 0.62). Các ô OTE bên cạnh để rải lệnh 2.">🎯 ICT (${ict.side === "SHORT" ? "BÁN" : "MUA"}):</span>
@@ -4875,6 +5025,7 @@
             ${ict.hasDr && ict.ote62 > 0 && Math.abs(ict.ote62 - ict.smartLimit) > 1e-12 ? mkIctChip("ICT_OTE62", "OTE 0.62", ict.ote62, "border-sky-400/35 text-sky-200/90", false) : ""}
             ${ict.hasDr && ict.ote705 > 0 ? mkIctChip("ICT_OTE705", "OTE 0.705", ict.ote705, "border-teal-400/40 text-teal-200/90", false) : ""}
             ${state.showOteFvg && ict.hasDr && ict.ote79 > 0 ? mkIctChip("ICT_OTE79", "OTE 0.79", ict.ote79, "border-indigo-400/35 text-indigo-200/85", false) : ""}
+            ${bom248BadgesHtml}
             ${oppBadge}
             ${farBadge}
             ${guideBtnHtml}
@@ -5482,8 +5633,10 @@
           poc24h: a.vwap3tf.poc24h, dist_poc_pct: Number(a.vwap3tf.distPocPct.toFixed(3)),
           entry_light: a.vwap3tf.entryLight?.code || "",
           entry_label: a.vwap3tf.entryLight?.label || ""
-        } : {}
+        } : {},
+        bom248_size_mult: Number(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.sizeMult) || a.bom248?.sizeMult || 1.0)
       } : {},
+      bom248_size_mult: a ? Number(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.sizeMult) || a.bom248?.sizeMult || 1.0) : 1.0,
       pc2_bot_verdict: (a && a.botRadar) ? {
         direction: a.botRadar.side || a.botRadar.direction || "",
         confidence: Number(a.botRadar.confidence_pct ?? a.botRadar.confidence ?? 0),
