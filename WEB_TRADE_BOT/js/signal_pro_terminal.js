@@ -656,6 +656,12 @@
     const rngPct = lastC15 && lastC15.close > 0 ? ((lastC15.high - lastC15.low) / lastC15.close) * 100 : 0;
     const barExtAtr = rngPct / atrSafe;
     out.barExtAtr = Math.round(barExtAtr * 100) / 100;
+    // [BOM #248E P1-1]: Đồng nhất 1-1 PC2 — tính max(rvol_closed, rvol_live) không giảm 0.92 trên nến đóng
+    const baseV = closed15.length >= 21 ? closed15.slice(-21, -1) : closed15.slice(0, -1);
+    const avgV = baseV.length > 0 ? (baseV.reduce((s, b) => s + Number(b.volume || 0), 0) / baseV.length) : 1;
+    const rvClosed = avgV > 1e-9 ? (Number(lastC15?.volume || 0) / avgV) : 1;
+    const rvLive = avgV > 1e-9 ? (Number(k15m[k15m.length - 1]?.volume || 0) / avgV) : 1;
+    out.rvol15 = Math.round(Math.max(Number(rvol15 || 1), rvClosed, rvLive) * 100) / 100;
     out.climaxRvol = out.rvol15 >= 2.80;
     out.barExtHit = barExtAtr > 1.80;
 
