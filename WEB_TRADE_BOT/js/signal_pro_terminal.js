@@ -161,10 +161,10 @@
       label: "CỔ PHIẾU / HÀNG HÓA MỸ 1x (TradFi)",
       shortBadge: "TRADFI 1x",
       badgeClass: "bg-cyan-500/15 text-cyan-300 border-cyan-500/35",
-      note: "Chuẩn quỹ TradFi 1x: SL 1.0%–1.8% (1.25×ATR), TP1 0.95% (Soft 50%), Hòa vốn +0.85%, trần 4x. MUA bắt buộc nằm TRÊN VWAP!",
-      slMin: 1.00, slMax: 1.80, slPct: 1.40, slAtrMult: 1.25, scalpPct: 0.55, bePct: 0.85, tp1Min: 0.95, tp1Max: 1.60, tp1Pct: 0.95, tpAtrMult: 1.20, autoMaxLev: 4, maxChasePct: 0.40, maxSpreadPct: 0.06,
-      LONG: { minAtrPct: 0.55, sweetAtrPct: 1.33, minRvol: 1.00, sweetRvol: 1.66, minAdx: 17, rsiMin: 45, rsiMax: 68, z15Min: 0.00, z15Max: 1.85, maxUpperWick: 33, minTakerPct: 56, hint: "Bắt buộc giá nằm TRÊN VWAP + biên độ sóng ≥ 0.55%." },
-      SHORT: { minAtrPct: 0.94, sweetAtrPct: 1.64, minRvol: 1.35, sweetRvol: 1.76, minAdx: 18, rsiMin: 32, rsiMax: 68, z15Min: -1.80, z15Max: 0.10, maxLowerWick: 32, minTakerPct: 56, hint: "Giá dưới VWAP, khối lượng ≥ 1.35x và sóng ≥ 0.94%." }
+      note: "Chuẩn quỹ TradFi 1x (BOM #250 K08): SL 0.90%–1.40% (1.10×ATR), TP1 1.15% (Soft 50%), Hòa vốn +0.85%, chặn nhiễu AC1 < 0, trần 4x!",
+      slMin: 0.90, slMax: 1.40, slPct: 1.15, slAtrMult: 1.10, scalpPct: 0.55, bePct: 0.85, tp1Min: 1.15, tp1Max: 1.80, tp1Pct: 1.15, tpAtrMult: 1.20, autoMaxLev: 4, maxChasePct: 0.40, maxSpreadPct: 0.06,
+      LONG: { minAtrPct: 0.55, sweetAtrPct: 1.33, minRvol: 1.00, sweetRvol: 1.66, minAdx: 17, rsiMin: 45, rsiMax: 68, z15Min: 0.00, z15Max: 1.85, maxUpperWick: 33, minTakerPct: 56, hint: "Bắt buộc giá nằm TRÊN VWAP + biên độ sóng ≥ 0.55% + AC1 ≥ 0." },
+      SHORT: { minAtrPct: 0.94, sweetAtrPct: 1.64, minRvol: 1.35, sweetRvol: 1.76, minAdx: 18, rsiMin: 32, rsiMax: 68, z15Min: -1.80, z15Max: 0.10, maxLowerWick: 32, minTakerPct: 56, hint: "Giá dưới VWAP, khối lượng ≥ 1.35x, sóng ≥ 0.94% + AC1 ≥ 0." }
     },
     TRADFI_ETF_3X: {
       key: "TRADFI_ETF_3X",
@@ -654,7 +654,7 @@
     return out;
   }
 
-  function evaluateBom248Closed(k15m, k5m, k1h, btcK15m, btcK1h, side, price, rvol15, atr15Pct, isTradfi, isBtc) {
+  function evaluateBom248Closed(k15m, k5m, k1h, btcK15m, btcK1h, side, price, rvol15, atr15Pct, isTradfi, isBtc, assetKey = "") {
     const out = {
       passed: true, code: "PASS", reason: "",
       rvol15: Number(rvol15 || 1), climaxRvol: false,
@@ -664,6 +664,8 @@
       drPos: 0.5, inIctOte: false,
       qualClosed8: 0, waveExhausted8b: false,
       engLqOk: false, ema200_1hOk: true,
+      c17Passed: true, c17BodyDir: 0, c17Move3b: 0, c17Cvd3: 0, c17Cmf20: 0,
+      tradfiAc1: 0, tradfiAc1Ok: true,
       sizeMult: 1.0,
     };
     if (!Array.isArray(k15m) || k15m.length < 18 || !Number.isFinite(price) || price <= 0) return out;
@@ -786,7 +788,59 @@
       }
     }
 
-    // ICT Dealing Range (24 closed 15m bars) & Sizing Boost [0.80x..1.25x] (BOM #248 + #249C)
+    // [BOM #250 — ALTCOIN C17 (body>=0.15 & move3>=0.35 HOẶC cvd3>0 & cmf20>0.05) + TRADFI_1X K08 (AC1>=0)]
+    const acKey250 = String(assetKey || "").toUpperCase();
+    const sgn250 = isLong ? 1.0 : -1.0;
+    if (acKey250 === "ALTCOIN" && n15 >= 22) {
+      let trSum = 0, trCnt = 0;
+      for (let k = Math.max(1, n15 - 14); k < n15; k++) {
+        const hk = Number(closed15[k].high || 0), lk = Number(closed15[k].low || 0), pc = Number(closed15[k - 1].close || 0);
+        trSum += Math.max(hk - lk, Math.abs(hk - pc), Math.abs(lk - pc));
+        trCnt++;
+      }
+      const atrV250 = Math.max(trCnt > 0 ? (trSum / trCnt) : 0, 1e-12);
+      const lastO = Number(lastC15.open || 0), lastH = Number(lastC15.high || 0), lastL = Number(lastC15.low || 0), lastC = Number(lastC15.close || 0);
+      const rng250 = Math.max(lastH - lastL, 1e-12);
+      const bodyDir = ((lastC - lastO) / rng250) * sgn250;
+      const move3b = ((lastC - Number(closed15[n15 - 4].close || lastC)) * sgn250) / atrV250;
+      let sMfv20 = 0, sV20 = 0, sMfv3 = 0, sV3 = 0;
+      for (let k = n15 - 20; k < n15; k++) {
+        const bk = closed15[k];
+        const hk = Number(bk.high || 0), lk = Number(bk.low || 0), ck = Number(bk.close || 0), vk = Math.max(Number(bk.volume || 0), 0);
+        const rk = Math.max(hk - lk, 1e-12);
+        const mfv = (((ck - lk) - (hk - ck)) / rk) * vk;
+        sMfv20 += mfv; sV20 += vk;
+        if (k >= n15 - 3) { sMfv3 += mfv; sV3 += vk; }
+      }
+      const cmf20 = (sMfv20 / (sV20 + 1e-12)) * sgn250;
+      const cvd3 = (sMfv3 / (sV3 + 1e-12)) * sgn250;
+      const b17Ok = bodyDir >= 0.15 && move3b >= 0.35;
+      const rescueOk = cvd3 > 0.0 && cmf20 > 0.05;
+      out.c17BodyDir = Math.round(bodyDir * 1000) / 1000;
+      out.c17Move3b = Math.round(move3b * 1000) / 1000;
+      out.c17Cvd3 = Math.round(cvd3 * 1000) / 1000;
+      out.c17Cmf20 = Math.round(cmf20 * 1000) / 1000;
+      out.c17Passed = Boolean(b17Ok || rescueOk);
+    } else if (acKey250 === "TRADFI_1X" && n15 >= 34) {
+      const c33 = closed15.slice(-33).map(b => Math.max(Number(b.close || 0), 1e-12));
+      const rets = [];
+      for (let k = 1; k < c33.length; k++) rets.push(Math.log(c33[k] / c33[k - 1]));
+      const m = rets.length - 1;
+      let mu0 = 0, mu1 = 0;
+      for (let k = 0; k < m; k++) { mu0 += rets[k]; mu1 += rets[k + 1]; }
+      mu0 /= m; mu1 /= m;
+      let cov = 0, v0 = 0, v1 = 0;
+      for (let k = 0; k < m; k++) {
+        const d0 = rets[k] - mu0, d1 = rets[k + 1] - mu1;
+        cov += d0 * d1; v0 += d0 * d0; v1 += d1 * d1;
+      }
+      const denom = Math.sqrt(v0 * v1);
+      const ac1 = denom > 1e-18 ? (cov / denom) : 0;
+      out.tradfiAc1 = Math.round((Number.isFinite(ac1) ? ac1 : 0) * 10000) / 10000;
+      out.tradfiAc1Ok = out.tradfiAc1 >= 0.0;
+    }
+
+    // ICT Dealing Range (24 closed 15m bars) & Sizing Boost [0.80x..1.25x] (BOM #248 + #249C + #250 bỏ 1.08x âm)
     const drWin = closed15.slice(-24);
     const drHi = Math.max(...drWin.map(x => Number(x.high || 0)));
     const drLo = Math.min(...drWin.map(x => Number(x.low || 0)));
@@ -798,7 +852,6 @@
       out.drPos = Math.round(drPos * 1000) / 1000;
       out.inIctOte = drPos <= 0.62;
       if (drPos <= 0.62) mult = 1.20;
-      else if (drPos <= 0.78) mult = 1.08;
     }
     if (out.proSmt) mult += 0.10;
     if (out.engLqOk) mult += 0.15;
@@ -826,6 +879,14 @@
       out.passed = false;
       out.code = "WARN_WAVE_EXHAUSTED_8B";
       out.reason = `Sóng 15p đã cạn lực (${out.qualClosed8}/8 nến đóng đạt ngưỡng — BOM #249A Zero-Timer)`;
+    } else if (!out.c17Passed) {
+      out.passed = false;
+      out.code = "WARN_ALT_C17_WEAK";
+      out.reason = `Altcoin Tầng 3 yếu/thiếu dòng tiền (body=${out.c17BodyDir.toFixed(2)}, move3=${out.c17Move3b.toFixed(2)}ATR, cvd3=${out.c17Cvd3.toFixed(2)}, cmf20=${out.c17Cmf20.toFixed(2)} — BOM #250 C17)`;
+    } else if (!out.tradfiAc1Ok) {
+      out.passed = false;
+      out.code = "WARN_TRADFI_AC1_CHOP";
+      out.reason = `TradFi 1x sóng nhiễu ping-pong (AC1=${out.tradfiAc1.toFixed(3)} < 0.00 — BOM #250 K08)`;
     }
     return out;
   }
@@ -1700,8 +1761,8 @@
     const oppFvg1hLong = hasOppFvg1hWall(k1hList, "LONG", price, tp1Ratio241);
     const oppFvg1hShort = hasOppFvg1hWall(k1hList, "SHORT", price, tp1Ratio241);
     const isBtcSym248 = cleanTarget === "BTCUSDT" || cleanTarget === "BTCUSDC" || cleanTarget === "BTC";
-    const bom248Long = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "LONG", price, rvol15, atr15, isTradfiAsset, isBtcSym248);
-    const bom248Short = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "SHORT", price, rvol15, atr15, isTradfiAsset, isBtcSym248);
+    const bom248Long = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "LONG", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey);
+    const bom248Short = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "SHORT", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey);
     let entryLight;
     if (isTwinWick || isAtrBomb) {
       entryLight = {
@@ -1766,7 +1827,7 @@
       } else if (!bom248Long.passed) {
         entryLight = {
           code: bom248Long.code,
-          label: `⚠️ ${bom248Long.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Long.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Long.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Long.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Long.qualClosed8}/8 NẾN)` : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
+          label: `⚠️ ${bom248Long.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Long.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Long.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Long.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Long.qualClosed8}/8 NẾN)` : bom248Long.code === "WARN_ALT_C17_WEAK" ? "🛡️ ALT C17 THIẾU DÒNG TIỀN" : bom248Long.code === "WARN_TRADFI_AC1_CHOP" ? `📉 TRADFI NHIỄU (AC1 ${bom248Long.tradfiAc1.toFixed(2)})` : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
           shortReason: bom248Long.reason,
           actionHint: `🛡️ BOM #248/#249 giữ Auto tránh bẫy đu đỉnh: ${bom248Long.reason}`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
@@ -1854,7 +1915,7 @@
       } else if (!bom248Short.passed) {
         entryLight = {
           code: bom248Short.code,
-          label: `⚠️ ${bom248Short.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Short.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Short.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Short.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Short.qualClosed8}/8 NẾN)` : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
+          label: `⚠️ ${bom248Short.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Short.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Short.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Short.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Short.qualClosed8}/8 NẾN)` : bom248Short.code === "WARN_ALT_C17_WEAK" ? "🛡️ ALT C17 THIẾU DÒNG TIỀN" : bom248Short.code === "WARN_TRADFI_AC1_CHOP" ? `📉 TRADFI NHIỄU (AC1 ${bom248Short.tradfiAc1.toFixed(2)})` : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
           shortReason: bom248Short.reason,
           actionHint: `🛡️ BOM #248/#249 giữ Auto tránh bẫy đu đáy: ${bom248Short.reason}`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
