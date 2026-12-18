@@ -5265,7 +5265,7 @@
           _b248Ui.engLqOk ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-emerald-400/55 bg-emerald-500/15 text-emerald-200 font-black" title="Mẫu quét thanh khoản ENG LQ + vùng POI (+0.15x size mềm, PF 1.38/2.79 — BOM #249C)">🎯 ENG LQ</span>` : "",
           _b248Ui.waveExhausted8b ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Sóng 15M cạn lực: ${Number(_b248Ui.qualClosed8||0)}/8 nến đóng đạt ngưỡng — Auto đã chặn (BOM #249A Zero-Timer)">🌊 Sóng cạn (${Number(_b248Ui.qualClosed8||0)}/8)</span>` : (Number(_b248Ui.qualClosed8 || 0) >= 1 ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-sky-400/45 bg-sky-500/10 text-sky-200 font-bold" title="Độ tươi sóng Zero-Timer: ${Number(_b248Ui.qualClosed8||0)}/8 nến 15M đóng (trần 3/8 — BOM #249A)">📊 Nhịp ${Number(_b248Ui.qualClosed8||0)}/8</span>` : ""),
           _b248Ui.inIctOte ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 text-cyan-200 font-black" title="Giá đang trong vùng ICT OTE/Discount (DR=${Number(_b248Ui.drPos||0).toFixed(2)} ≤ 0.62) — hệ số vốn ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x">💎 ICT OTE ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x</span>` : "",
-          _b248Ui.climaxRvol ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Bùng nổ RVol cuối sóng ≥ 2.80x — Auto tạm tránh đu đỉnh/đáy (BOM #248)">🔥 CLIMAX RVol≥2.8x</span>` : "",
+          _b248Ui.climaxRvol ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Bùng nổ RVol cuối sóng ≥ 2.20x — Auto tạm tránh đu đỉnh/đáy (BOM #252 S20)">🔥 CLIMAX RVol≥2.2x</span>` : "",
           _b248Ui.barExtHit ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Nến 15M đóng kéo dài ${Number(_b248Ui.barExtAtr||0).toFixed(2)}×ATR > 1.8×ATR — cấm đuổi nến dài (BOM #248)">⚡ Nến dài &gt;1.8×ATR</span>` : "",
         ].filter(Boolean).join("");
         ictRowHtml = `
@@ -5887,11 +5887,13 @@
           entry_label: a.vwap3tf.entryLight?.label || ""
         } : {},
         bom248_size_mult: Number(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.sizeMult) || a.bom248?.sizeMult || 1.0),
+        whale_flow_aligned: Boolean(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.whaleFlowAligned) || a.bom248?.whaleFlowAligned),
         qual_closed_8: Number(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.qualClosed8) || a.bom248?.qualClosed8 || 0),
         eng_lq_ok: Boolean(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.engLqOk) || a.bom248?.engLqOk),
         ema200_1h_ok: ((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.ema200_1hOk ?? a.bom248?.ema200_1hOk ?? true)
       } : {},
       bom248_size_mult: a ? Number(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.sizeMult) || a.bom248?.sizeMult || 1.0) : 1.0,
+      whale_flow_aligned: a ? Boolean(((actionSide === "SHORT" ? a.bom248Short : a.bom248Long)?.whaleFlowAligned) || a.bom248?.whaleFlowAligned) : false,
       pc2_bot_verdict: (a && a.botRadar) ? {
         direction: a.botRadar.side || a.botRadar.direction || "",
         confidence: Number(a.botRadar.confidence_pct ?? a.botRadar.confidence ?? 0),
