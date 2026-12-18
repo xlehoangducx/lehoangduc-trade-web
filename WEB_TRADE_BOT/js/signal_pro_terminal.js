@@ -171,7 +171,7 @@
       label: "ETF ĐÒN BẨY 2x–3x (Biến Động Siêu Mạnh)",
       shortBadge: "ETF 2x–3x",
       badgeClass: "bg-orange-500/15 text-orange-300 border-orange-500/35",
-      note: "Chuẩn quỹ ETF 2x–3x: SL 1.8%–3.5% (1.3×ATR), TP1 2.00% (Soft 50%), Hòa vốn +2.00%, trần cứng 2x!",
+      note: "Chuẩn quỹ ETF 2x–3x: SL 1.8%–3.5% (1.3×ATR), TP1 2.00% (AUTO 35/65↔50/50), Hòa vốn +2.00%, trần cứng 2x!",
       slMin: 1.80, slMax: 3.50, slPct: 2.75, slAtrMult: 1.30, scalpPct: 0.90, bePct: 2.00, tp1Min: 2.00, tp1Max: 4.50, tp1Pct: 2.00, tpAtrMult: 1.30, autoMaxLev: 2, maxChasePct: 0.55, maxSpreadPct: 0.10,
       LONG: { minAtrPct: 1.85, sweetAtrPct: 1.95, minRvol: 1.20, sweetRvol: 2.28, minAdx: 17, rsiMin: 40, rsiMax: 64, z15Min: -0.60, z15Max: 1.80, maxUpperWick: 30, minTakerPct: 57, hint: "Nến xanh thân sạch (râu trên ≤ 30%) + tiền vào mạnh." },
       SHORT: { minAtrPct: 2.10, sweetAtrPct: 2.30, minRvol: 1.10, sweetRvol: 1.45, minAdx: 18, rsiMin: 35, rsiMax: 58, z15Min: -1.80, z15Max: 0.30, maxLowerWick: 35, minTakerPct: 57, hint: "Nến đỏ thân sạch (râu dưới ≤ 35%), tránh bán khi có đỡ đáy." }
@@ -654,7 +654,7 @@
     return out;
   }
 
-  function evaluateBom248Closed(k15m, k5m, k1h, btcK15m, btcK1h, side, price, rvol15, atr15Pct, isTradfi, isBtc, assetKey = "") {
+  function evaluateBom248Closed(k15m, k5m, k1h, btcK15m, btcK1h, side, price, rvol15, atr15Pct, isTradfi, isBtc, assetKey = "", h4Trend = "NEUTRAL") {
     const out = {
       passed: true, code: "PASS", reason: "",
       rvol15: Number(rvol15 || 1), climaxRvol: false,
@@ -880,17 +880,27 @@
     if (Array.isArray(btcK15m) && btcK15m.length >= 6) {
       const bcClosed = btcK15m.slice(0, -1);
       if (bcClosed.length >= 5) {
-        const bNow = Number(bcClosed[bcClosed.length - 1]?.close || 0);
-        const bPrev = Number(bcClosed[bcClosed.length - 5]?.close || 0);
-        if (bPrev > 0) btc1hChg = ((bNow - bPrev) / bPrev) * 100;
+        const rawBT = Number(btcK15m[btcK15m.length - 1]?.time || btcK15m[btcK15m.length - 1]?.openTime || 0);
+        const rawST = Number(k15m[k15m.length - 1]?.time || k15m[k15m.length - 1]?.openTime || 0);
+        const bSec = rawBT > 1e11 ? rawBT / 1000 : rawBT;
+        const sSec = rawST > 1e11 ? rawST / 1000 : rawST;
+        const btcFresh = (bSec > 0 && sSec > 0) ? (Math.abs(bSec - sSec) <= 1800) : true;
+        if (btcFresh) {
+          const bNow = Number(bcClosed[bcClosed.length - 1]?.close || 0);
+          const bPrev = Number(bcClosed[bcClosed.length - 5]?.close || 0);
+          if (bPrev > 0) btc1hChg = ((bNow - bPrev) / bPrev) * 100;
+        }
       }
     }
     out.btc1hChg = Math.round(btc1hChg * 1000) / 1000;
 
+    // [BOM #251C FIX]: Đồng bộ 1-1 Python — ưu tiên xu hướng 4H (h4Trend) cho Whale Flow 35/65 & Sizing 1.25x/0.70x, chỉ fallback EMA200 1H khi 4H NEUTRAL!
+    const h4Up = String(h4Trend || "NEUTRAL").toUpperCase();
+    const h4Aligned = (h4Up === "BULL") ? isLong : ((h4Up === "BEAR") ? (!isLong) : out.ema200_1hOk);
     const cvd3Aligned = isLong ? (cvd3hRatio > 0.05) : (cvd3hRatio < -0.05);
-    out.whaleFlowAligned = Boolean(out.ema200_1hOk && cvd3Aligned);
-    if (out.ema200_1hOk && cvd3Aligned) mult = Math.max(mult, 1.25);
-    else if (!out.ema200_1hOk && !cvd3Aligned) mult = Math.min(mult, 0.70);
+    out.whaleFlowAligned = Boolean(h4Aligned && cvd3Aligned);
+    if (h4Aligned && cvd3Aligned) mult = Math.max(mult, 1.25);
+    else if (!h4Aligned && !cvd3Aligned) mult = Math.min(mult, 0.70);
     out.sizeMult = Math.round(Math.min(1.25, Math.max(0.70, mult)) * 100) / 100;
 
     const acKey251 = String(assetKey || (isTradfi ? "TRADFI_1X" : "ALTCOIN")).toUpperCase();
@@ -1810,8 +1820,8 @@
     const oppFvg1hLong = hasOppFvg1hWall(k1hList, "LONG", price, tp1Ratio241);
     const oppFvg1hShort = hasOppFvg1hWall(k1hList, "SHORT", price, tp1Ratio241);
     const isBtcSym248 = cleanTarget === "BTCUSDT" || cleanTarget === "BTCUSDC" || cleanTarget === "BTC";
-    const bom248Long = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "LONG", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey);
-    const bom248Short = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "SHORT", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey);
+    const bom248Long = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "LONG", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey, h4Trend);
+    const bom248Short = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "SHORT", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey, h4Trend);
     let entryLight;
     if (isTwinWick || isAtrBomb) {
       entryLight = {
