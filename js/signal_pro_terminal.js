@@ -161,8 +161,8 @@
       label: "CỔ PHIẾU / HÀNG HÓA MỸ 1x (TradFi)",
       shortBadge: "TRADFI 1x",
       badgeClass: "bg-cyan-500/15 text-cyan-300 border-cyan-500/35",
-      note: "Chuẩn quỹ TradFi 1x (BOM #250 K08): SL 0.90%–1.40% (1.10×ATR), TP1 1.15% (Soft 50%), Hòa vốn +0.85%, chặn nhiễu AC1 < 0, trần 4x!",
-      slMin: 0.90, slMax: 1.40, slPct: 1.15, slAtrMult: 1.10, scalpPct: 0.55, bePct: 0.85, tp1Min: 1.15, tp1Max: 1.80, tp1Pct: 1.15, tpAtrMult: 1.20, autoMaxLev: 4, maxChasePct: 0.40, maxSpreadPct: 0.06,
+      note: "Chuẩn quỹ TradFi 1x (BOM #251 SSOT): SL 1.00%–1.60% (1.20×ATR), TP1 0.95% (AUTO 35/65↔50/50), Hòa vốn +0.85%, chặn nhiễu AC1 < 0, trần 4x!",
+      slMin: 1.00, slMax: 1.60, slPct: 1.20, slAtrMult: 1.20, scalpPct: 0.55, bePct: 0.85, tp1Min: 0.95, tp1Max: 1.60, tp1Pct: 0.95, tpAtrMult: 1.20, autoMaxLev: 4, maxChasePct: 0.40, maxSpreadPct: 0.06,
       LONG: { minAtrPct: 0.55, sweetAtrPct: 1.33, minRvol: 1.00, sweetRvol: 1.66, minAdx: 17, rsiMin: 45, rsiMax: 68, z15Min: 0.00, z15Max: 1.85, maxUpperWick: 33, minTakerPct: 56, hint: "Bắt buộc giá nằm TRÊN VWAP + biên độ sóng ≥ 0.55% + AC1 ≥ 0." },
       SHORT: { minAtrPct: 0.94, sweetAtrPct: 1.64, minRvol: 1.35, sweetRvol: 1.76, minAdx: 18, rsiMin: 32, rsiMax: 68, z15Min: -1.80, z15Max: 0.10, maxLowerWick: 32, minTakerPct: 56, hint: "Giá dưới VWAP, khối lượng ≥ 1.35x, sóng ≥ 0.94% + AC1 ≥ 0." }
     },
@@ -666,6 +666,7 @@
       engLqOk: false, ema200_1hOk: true,
       c17Passed: true, c17BodyDir: 0, c17Move3b: 0, c17Cvd3: 0, c17Cmf20: 0,
       tradfiAc1: 0, tradfiAc1Ok: true,
+      btc1hChg: 0, cvd3hRatio: 0, whaleFlowAligned: false,
       sizeMult: 1.0,
     };
     if (!Array.isArray(k15m) || k15m.length < 18 || !Number.isFinite(price) || price <= 0) return out;
@@ -856,13 +857,47 @@
       out.inIctOte = drPosVal <= 0.62;
       if (drPosVal <= 0.62) mult = 1.20;
     }
-    const allowTopBoost = (!drAvail) || (drPosVal < 0.85);
-    if (allowTopBoost) {
-      if (out.proSmt) mult += 0.10;
-      if (out.engLqOk) mult += 0.15;
-    }
+    // [BOM #251 V7.3]: Gỡ bỏ khóa K05 (`drPosVal < 0.85` từng bóp nghẹt 50% sóng Breakout mạnh nhất!)
+    // + Tính BTC Tide 1H (4 nến 15M đóng) & CVD 3h (12 nến 15M đóng) khớp 1-1 Python signal_pro_logger.py!
+    if (out.proSmt) mult += 0.10;
+    if (out.engLqOk) mult += 0.15;
     if (!out.ema200_1hOk) mult -= 0.15;
-    out.sizeMult = Math.round(Math.min(1.25, Math.max(0.80, mult)) * 100) / 100;
+
+    let cvd3hRatio = 0;
+    if (n15 >= 12) {
+      let svPos = 0, svTot = 0;
+      for (let k = n15 - 12; k < n15; k++) {
+        const b = closed15[k];
+        const vk = Math.max(Number(b?.volume || 0), 0);
+        svTot += vk;
+        svPos += (Number(b?.close || 0) >= Number(b?.open || 0)) ? vk : -vk;
+      }
+      if (svTot > 1e-12) cvd3hRatio = svPos / svTot;
+    }
+    out.cvd3hRatio = Math.round(cvd3hRatio * 10000) / 10000;
+
+    let btc1hChg = 0;
+    if (Array.isArray(btcK15m) && btcK15m.length >= 6) {
+      const bcClosed = btcK15m.slice(0, -1);
+      if (bcClosed.length >= 5) {
+        const bNow = Number(bcClosed[bcClosed.length - 1]?.close || 0);
+        const bPrev = Number(bcClosed[bcClosed.length - 5]?.close || 0);
+        if (bPrev > 0) btc1hChg = ((bNow - bPrev) / bPrev) * 100;
+      }
+    }
+    out.btc1hChg = Math.round(btc1hChg * 1000) / 1000;
+
+    const cvd3Aligned = isLong ? (cvd3hRatio > 0.05) : (cvd3hRatio < -0.05);
+    out.whaleFlowAligned = Boolean(out.ema200_1hOk && cvd3Aligned);
+    if (out.ema200_1hOk && cvd3Aligned) mult = Math.max(mult, 1.25);
+    else if (!out.ema200_1hOk && !cvd3Aligned) mult = Math.min(mult, 0.70);
+    out.sizeMult = Math.round(Math.min(1.25, Math.max(0.70, mult)) * 100) / 100;
+
+    const acKey251 = String(assetKey || (isTradfi ? "TRADFI_1X" : "ALTCOIN")).toUpperCase();
+    const btcTideHit = (acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && (!isBtc) && (
+      (isLong && btc1hChg <= -0.45) || ((!isLong) && btc1hChg >= 0.45)
+    );
+    const altHighAtrHit = (acKey251 === "ALTCOIN") && (Number(atr15Pct || 0) > 2.50);
 
     if (out.climaxRvol) {
       out.passed = false;
@@ -893,6 +928,14 @@
       out.passed = false;
       out.code = "WARN_TRADFI_AC1_CHOP";
       out.reason = `TradFi 1x sóng nhiễu ping-pong (AC1=${out.tradfiAc1.toFixed(3)} < 0.00 — BOM #250 K08)`;
+    } else if (btcTideHit) {
+      out.passed = false;
+      out.code = "WARN_BTC_TIDE_1H";
+      out.reason = `Ngược sóng BTC 1H (${btc1hChg >= 0 ? "+" : ""}${btc1hChg.toFixed(2)}%) — cấm ${isLong ? "LONG" : "SHORT"} ngược dòng tiền BTC (BOM #251)`;
+    } else if (altHighAtrHit) {
+      out.passed = false;
+      out.code = "WARN_ALT_HIGH_ATR";
+      out.reason = `Altcoin biến động quá nóng ATR15=${Number(atr15Pct || 0).toFixed(2)}% > 2.50% — tránh quét râu 2 đầu (BOM #251)`;
     }
     return out;
   }
@@ -1833,7 +1876,7 @@
       } else if (!bom248Long.passed) {
         entryLight = {
           code: bom248Long.code,
-          label: `⚠️ ${bom248Long.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Long.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Long.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Long.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Long.qualClosed8}/8 NẾN)` : bom248Long.code === "WARN_ALT_C17_WEAK" ? "🛡️ ALT C17 THIẾU DÒNG TIỀN" : bom248Long.code === "WARN_TRADFI_AC1_CHOP" ? `📉 TRADFI NHIỄU (AC1 ${bom248Long.tradfiAc1.toFixed(2)})` : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
+          label: `⚠️ ${bom248Long.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Long.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Long.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Long.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Long.qualClosed8}/8 NẾN)` : bom248Long.code === "WARN_ALT_C17_WEAK" ? "🛡️ ALT C17 THIẾU DÒNG TIỀN" : bom248Long.code === "WARN_TRADFI_AC1_CHOP" ? `📉 TRADFI NHIỄU (AC1 ${bom248Long.tradfiAc1.toFixed(2)})` : bom248Long.code === "WARN_BTC_TIDE_1H" ? `🌊 NGƯỢC BTC 1H (${bom248Long.btc1hChg.toFixed(2)}%)` : bom248Long.code === "WARN_ALT_HIGH_ATR" ? "🔥 ALT ATR > 2.50%" : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
           shortReason: bom248Long.reason,
           actionHint: `🛡️ BOM #248/#249 giữ Auto tránh bẫy đu đỉnh: ${bom248Long.reason}`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
@@ -1921,7 +1964,7 @@
       } else if (!bom248Short.passed) {
         entryLight = {
           code: bom248Short.code,
-          label: `⚠️ ${bom248Short.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Short.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Short.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Short.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Short.qualClosed8}/8 NẾN)` : bom248Short.code === "WARN_ALT_C17_WEAK" ? "🛡️ ALT C17 THIẾU DÒNG TIỀN" : bom248Short.code === "WARN_TRADFI_AC1_CHOP" ? `📉 TRADFI NHIỄU (AC1 ${bom248Short.tradfiAc1.toFixed(2)})` : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
+          label: `⚠️ ${bom248Short.code === "WARN_CLIMAX_RVOL" ? "🔥 CLIMAX RVol≥2.8x" : bom248Short.code === "WARN_ADVERSE_SMT" ? "🔴 ADV-SMT vs BTC" : bom248Short.code === "WARN_BAR_EXT" ? "⚡ NẾN DÀI >1.8×ATR" : bom248Short.code === "WARN_WAVE_EXHAUSTED_8B" ? `🌊 SÓNG CẠN (${bom248Short.qualClosed8}/8 NẾN)` : bom248Short.code === "WARN_ALT_C17_WEAK" ? "🛡️ ALT C17 THIẾU DÒNG TIỀN" : bom248Short.code === "WARN_TRADFI_AC1_CHOP" ? `📉 TRADFI NHIỄU (AC1 ${bom248Short.tradfiAc1.toFixed(2)})` : bom248Short.code === "WARN_BTC_TIDE_1H" ? `🌊 NGƯỢC BTC 1H (+${bom248Short.btc1hChg.toFixed(2)}%)` : bom248Short.code === "WARN_ALT_HIGH_ATR" ? "🔥 ALT ATR > 2.50%" : "⏳ CHỜ 2 NẾN 5M VWAP"} — TẠM GIỮ AUTO`,
           shortReason: bom248Short.reason,
           actionHint: `🛡️ BOM #248/#249 giữ Auto tránh bẫy đu đáy: ${bom248Short.reason}`,
           cls: "bg-amber-400/25 text-amber-100 border-amber-400/75"
