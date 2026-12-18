@@ -840,21 +840,27 @@
       out.tradfiAc1Ok = out.tradfiAc1 >= 0.0;
     }
 
-    // ICT Dealing Range (24 closed 15m bars) & Sizing Boost [0.80x..1.25x] (BOM #248 + #249C + #250 bỏ 1.08x âm)
+    // ICT Dealing Range (24 closed 15m bars) & Sizing Boost [0.80x..1.25x] (BOM #248 + #249C + #250 + #250E K05)
     const drWin = closed15.slice(-24);
     const drHi = Math.max(...drWin.map(x => Number(x.high || 0)));
     const drLo = Math.min(...drWin.map(x => Number(x.low || 0)));
     const drRng = drHi - drLo;
     let mult = 1.0;
+    let drAvail = false;
+    let drPosVal = 0.5;
     if (Number.isFinite(drRng) && drRng > 1e-12) {
       const rawPos = isLong ? ((price - drLo) / drRng) : ((drHi - price) / drRng);
-      const drPos = Math.max(0, Math.min(1, rawPos));
-      out.drPos = Math.round(drPos * 1000) / 1000;
-      out.inIctOte = drPos <= 0.62;
-      if (drPos <= 0.62) mult = 1.20;
+      drPosVal = Math.max(0, Math.min(1, rawPos));
+      drAvail = true;
+      out.drPos = Math.round(drPosVal * 1000) / 1000;
+      out.inIctOte = drPosVal <= 0.62;
+      if (drPosVal <= 0.62) mult = 1.20;
     }
-    if (out.proSmt) mult += 0.10;
-    if (out.engLqOk) mult += 0.15;
+    const allowTopBoost = (!drAvail) || (drPosVal < 0.85);
+    if (allowTopBoost) {
+      if (out.proSmt) mult += 0.10;
+      if (out.engLqOk) mult += 0.15;
+    }
     if (!out.ema200_1hOk) mult -= 0.15;
     out.sizeMult = Math.round(Math.min(1.25, Math.max(0.80, mult)) * 100) / 100;
 
