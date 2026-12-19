@@ -151,7 +151,7 @@
       label: "COIN LỚN · BTC / ETH / SOL / BNB / XRP",
       shortBadge: "COIN LỚN",
       badgeClass: "bg-amber-500/15 text-amber-300 border-amber-500/35",
-      note: "Chuẩn quỹ Coin lớn: SL 1.0%–2.2% (1.25×ATR), TP1 1.05% (Soft 50%), Hòa vốn +0.85%, trần Auto 5x. BÁN chỉ thắng nhanh dưới VWAP & RSI ≤ 52.",
+      note: "Chuẩn quỹ Coin lớn: SL 1.0%–2.2% (1.25×ATR), TP1 1.05% (Auto 35/65↔50/50), Hòa vốn +0.85%, trần Auto 5x. BÁN chỉ thắng nhanh dưới VWAP & RSI ≤ 52.",
       slMin: 1.00, slMax: 2.20, slPct: 1.70, slAtrMult: 1.25, scalpPct: 0.50, bePct: 0.85, tp1Min: 1.05, tp1Max: 1.80, tp1Pct: 1.05, tpAtrMult: 1.20, autoMaxLev: 5, maxChasePct: 0.35, maxSpreadPct: 0.04,
       LONG: { minAtrPct: 0.75, sweetAtrPct: 1.12, minRvol: 1.15, sweetRvol: 1.46, minAdx: 24, rsiMin: 28, rsiMax: 62, z15Min: -1.65, z15Max: 0.45, maxUpperWick: 32, minTakerPct: 57, hint: "Hồi về gần VWAP rồi bật lên kèm xu hướng ADX rõ nét." },
       SHORT: { minAtrPct: 0.85, sweetAtrPct: 1.03, minRvol: 1.20, sweetRvol: 1.60, minAdx: 24, rsiMin: 22, rsiMax: 52, z15Min: -2.20, z15Max: -0.15, maxUpperWick: 35, maxLowerWick: 38, minTakerPct: 57, hint: "Thuận đà gãy DƯỚI VWAP, RSI ≤ 52, không bắt đỉnh cản tàu." }
