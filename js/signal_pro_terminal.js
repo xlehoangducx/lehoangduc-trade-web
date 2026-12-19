@@ -967,7 +967,7 @@
     } else if (h4ExplicitOpposite) {
       out.passed = false;
       out.code = "WARN_COUNTER_EMA200_4H";
-      out.reason = `Ngược xu hướng sóng lớn 4H (${h4Up}) — đứng ngoài chờ thuận 4H (BOM #252 S20)`;
+      out.reason = `Ngược xu hướng sóng lớn 4H Proxy (${h4Up}) — PC2 thẩm định EMA200 4H thật (BOM #252 S20)`;
     } else if (etf3xCounterCvdHit) {
       out.passed = false;
       out.code = "WARN_ETF3X_COUNTER_CVD";
