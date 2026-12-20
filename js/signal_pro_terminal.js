@@ -929,7 +929,9 @@
     if ((cvd3Avail && !cvd3Aligned) || (cvd6Avail && !cvd6Aligned)) mult = Math.min(mult, 0.50);
     else if (h4Aligned && cvd3Avail && cvd3Aligned && ((!cvd6Avail) || cvd6Aligned)) mult = Math.max(mult, 1.25);
     else if (!h4Aligned) mult = Math.min(mult, 0.75);
-    out.sizeMult = Math.round(Math.min(1.25, Math.max(0.50, mult)) * 100) / 100;
+    // [BOM #255 MASTER BOOST LOCK]: Đồng bộ 1-1 PC2 — khi cppiBoostEnabled đang TẮT (mặc định false), khóa trần sizeMult <= 1.00x!
+    const maxBoostCap255 = Boolean(typeof state !== "undefined" && state && state.cppiBoostEnabled === true) ? 1.25 : 1.00;
+    out.sizeMult = Math.round(Math.min(maxBoostCap255, Math.max(0.50, mult)) * 100) / 100;
 
     const acKey251 = String(assetKey || (isTradfi ? "TRADFI_1X" : "ALTCOIN")).toUpperCase();
     const btcTideHit = (acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && (!isBtc) && (
@@ -5290,7 +5292,7 @@
           _b248Ui.adverseSmt ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-rose-400/60 bg-rose-500/20 text-rose-200 font-black" title="Phân kỳ SMT đối kháng với BTC — Auto đã khóa tránh bẫy (BOM #248)">🔴 ADV-SMT</span>` : "",
           _b248Ui.engLqOk ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-emerald-400/55 bg-emerald-500/15 text-emerald-200 font-black" title="Mẫu quét thanh khoản ENG LQ + vùng POI (+0.15x size mềm, PF 1.38/2.79 — BOM #249C)">🎯 ENG LQ</span>` : "",
           _b248Ui.waveExhausted8b ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Sóng 15M cạn lực: ${Number(_b248Ui.qualClosed8||0)}/8 nến đóng đạt ngưỡng — Auto đã chặn (BOM #249A Zero-Timer)">🌊 Sóng cạn (${Number(_b248Ui.qualClosed8||0)}/8)</span>` : (Number(_b248Ui.qualClosed8 || 0) >= 1 ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-sky-400/45 bg-sky-500/10 text-sky-200 font-bold" title="Độ tươi sóng Zero-Timer: ${Number(_b248Ui.qualClosed8||0)}/8 nến 15M đóng (trần 3/8 — BOM #249A)">📊 Nhịp ${Number(_b248Ui.qualClosed8||0)}/8</span>` : ""),
-          _b248Ui.inIctOte ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 text-cyan-200 font-black" title="Giá đang trong vùng ICT OTE/Discount (DR=${Number(_b248Ui.drPos||0).toFixed(2)} ≤ 0.62) — hệ số vốn ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x">💎 ICT OTE ${Number(_b248Ui.sizeMult||1.2).toFixed(2)}x</span>` : "",
+          _b248Ui.inIctOte ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 text-cyan-200 font-black" title="Giá đang trong vùng ICT OTE/Discount (DR=${Number(_b248Ui.drPos||0).toFixed(2)} ≤ 0.62) — hệ số vốn ${Number(_b248Ui.sizeMult||1.0).toFixed(2)}x">💎 ICT OTE ${Number(_b248Ui.sizeMult||1.0).toFixed(2)}x</span>` : "",
           _b248Ui.climaxRvol ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Bùng nổ RVol cuối sóng ≥ 2.20x — Auto tạm tránh đu đỉnh/đáy (BOM #252 S20)">🔥 CLIMAX RVol≥2.2x</span>` : "",
           _b248Ui.barExtHit ? `<span class="text-[10px] px-1.5 py-0.5 rounded border border-amber-400/65 bg-amber-500/20 text-amber-200 font-black" title="Nến 15M đóng kéo dài ${Number(_b248Ui.barExtAtr||0).toFixed(2)}×ATR > 1.8×ATR — cấm đuổi nến dài (BOM #248)">⚡ Nến dài &gt;1.8×ATR</span>` : "",
         ].filter(Boolean).join("");
