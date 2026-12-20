@@ -666,7 +666,7 @@
       engLqOk: false, ema200_1hOk: true,
       c17Passed: true, c17BodyDir: 0, c17Move3b: 0, c17Cvd3: 0, c17Cmf20: 0,
       tradfiAc1: 0, tradfiAc1Ok: true,
-      btc1hChg: 0, btc15mChg: 0, cvd3hRatio: 0, whaleFlowAligned: false,
+      btc1hChg: 0, btc15mChg: 0, cvd3hRatio: 0, cvd6bRatio: 0, whaleFlowAligned: false,
       sizeMult: 1.0,
     };
     if (!Array.isArray(k15m) || k15m.length < 18 || !Number.isFinite(price) || price <= 0) return out;
@@ -877,6 +877,20 @@
     }
     out.cvd3hRatio = Math.round(cvd3hRatio * 10000) / 10000;
 
+    // [BOM #254 V7.4]: Tính CVD 6 nến 15M đóng (90p) khớp 1-1 Python signal_pro_logger.py!
+    let cvd6bRatio = 0;
+    if (n15 >= 6) {
+      let sv6Pos = 0, sv6Tot = 0;
+      for (let k = n15 - 6; k < n15; k++) {
+        const b = closed15[k];
+        const vk = Math.max(Number(b?.volume || 0), 0);
+        sv6Tot += vk;
+        sv6Pos += (Number(b?.close || 0) >= Number(b?.open || 0)) ? vk : -vk;
+      }
+      if (sv6Tot > 1e-12) cvd6bRatio = sv6Pos / sv6Tot;
+    }
+    out.cvd6bRatio = Math.round(cvd6bRatio * 10000) / 10000;
+
     let btc1hChg = 0;
     let btc15mChg = 0;
     let btcFresh252 = false;
@@ -903,15 +917,17 @@
     out.btc1hChg = Math.round(btc1hChg * 1000) / 1000;
     out.btc15mChg = Math.round(btc15mChg * 1000) / 1000;
 
-    // [BOM #251C + #252 S20 FIX]: Đồng bộ 1-1 Python — ưu tiên xu hướng 4H (h4Trend), hạ size sâu 0.50x khi CVD 3h ngược!
+    // [BOM #251C + #252 S20 + #254 FIX]: Đồng bộ 1-1 Python — yêu cầu thuận ĐỒNG THỜI EMA200 4H + CVD 3h + CVD 6 nến 90p mới được Boost 1.25x!
     const h4Up = String(h4Trend || "NEUTRAL").toUpperCase();
     const h4ExplicitOpposite = (h4Up === "BEAR" && isLong) || (h4Up === "BULL" && (!isLong));
     const h4Aligned = (h4Up === "BULL") ? isLong : ((h4Up === "BEAR") ? (!isLong) : out.ema200_1hOk);
     const cvd3Avail = n15 >= 12;
     const cvd3Aligned = isLong ? (cvd3hRatio > 0.05) : (cvd3hRatio < -0.05);
-    out.whaleFlowAligned = Boolean(h4Aligned && cvd3Avail && cvd3Aligned);
-    if (h4Aligned && cvd3Avail && cvd3Aligned) mult = Math.max(mult, 1.25);
-    else if (cvd3Avail && !cvd3Aligned) mult = Math.min(mult, 0.50);
+    const cvd6Avail = n15 >= 6;
+    const cvd6Aligned = isLong ? (cvd6bRatio > 0.0) : (cvd6bRatio < 0.0);
+    out.whaleFlowAligned = Boolean(h4Aligned && cvd3Avail && cvd3Aligned && ((!cvd6Avail) || cvd6Aligned));
+    if ((cvd3Avail && !cvd3Aligned) || (cvd6Avail && !cvd6Aligned)) mult = Math.min(mult, 0.50);
+    else if (h4Aligned && cvd3Avail && cvd3Aligned && ((!cvd6Avail) || cvd6Aligned)) mult = Math.max(mult, 1.25);
     else if (!h4Aligned) mult = Math.min(mult, 0.75);
     out.sizeMult = Math.round(Math.min(1.25, Math.max(0.50, mult)) * 100) / 100;
 
@@ -922,6 +938,8 @@
     const btcVbottomShortHit = (acKey251 === "ALTCOIN") && (!isLong) && (!isBtc) && btcFresh252 && (btc1hChg <= -0.50) && (btc15mChg >= -0.05);
     const altHighAtrHit = (acKey251 === "ALTCOIN") && (Number(atr15Pct || 0) > 2.50);
     const etf3xCounterCvdHit = (acKey251 === "TRADFI_ETF_3X") && cvd3Avail && (!cvd3Aligned);
+    const cryptoCvd6OppHit = (acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && cvd6Avail && (!cvd6Aligned);
+    const cryptoCvd3hOppHit = (acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && cvd3Avail && (!cvd3Aligned);
 
     if (out.climaxRvol) {
       out.passed = false;
@@ -972,6 +990,14 @@
       out.passed = false;
       out.code = "WARN_ETF3X_COUNTER_CVD";
       out.reason = `ETF 3x ngược dòng tiền CVD 3h (${out.cvd3hRatio >= 0 ? "+" : ""}${out.cvd3hRatio.toFixed(2)}) — tránh quét SL (BOM #252 S20)`;
+    } else if (cryptoCvd6OppHit) {
+      out.passed = false;
+      out.code = "WARN_CVD6_OPPOSITE";
+      out.reason = `Dòng tiền CVD 90p (6 nến 15M) đã đảo ngược chiều (${out.cvd6bRatio >= 0 ? "+" : ""}${out.cvd6bRatio.toFixed(2)}) — cấm vào lệnh ngược dòng tiền gần (BOM #254)`;
+    } else if (cryptoCvd3hOppHit) {
+      out.passed = false;
+      out.code = "WARN_CVD3H_OPPOSITE";
+      out.reason = `Dòng tiền CVD 3h (12 nến 15M) ngược chiều (${out.cvd3hRatio >= 0 ? "+" : ""}${out.cvd3hRatio.toFixed(2)}) — tránh hố lỗ PF 0.67 (BOM #254)`;
     }
     return out;
   }
