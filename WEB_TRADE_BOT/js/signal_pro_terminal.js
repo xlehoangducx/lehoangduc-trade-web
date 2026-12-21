@@ -2574,8 +2574,11 @@
         : `${nMin}/8`;
       const nStat = nat.last_status ? ` · ${nat.last_status}` : "";
       const jMap = { off: "TẮT", shadow: "Shadow 0$", s51_live: "S51 LIVE", s67_live: "S67 LIVE" };
+      const j5Map = { off: "TẮT", shadow: "Shadow", live: "LIVE" };
       const jModeRaw = String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase();
-      const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}` : "";
+      const j5ModeRaw = String(state.pc2TsJepa?.layer6_j5_mode || "").toLowerCase();
+      const j5Part = j5ModeRaw ? ` · J5: ${j5Map[j5ModeRaw] || j5ModeRaw}` : "";
+      const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}${j5Part}` : "";
       pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%${jPart})${nStat}`;
       pill.className = "text-[10.5px] font-black text-emerald-300";
       return;
