@@ -2381,7 +2381,8 @@ function listenToBotTelemetry(userId, isAdmin) {
           userUid: (typeof auth !== "undefined" && auth.currentUser ? auth.currentUser.uid : ""),
           userEmail: (typeof auth !== "undefined" && auth.currentUser ? (auth.currentUser.email || "") : ""),
           signalProAudit: data.signal_pro_audit || null,
-          manualJournal: data.manual_journal || null
+          manualJournal: data.manual_journal || null,
+          tsJepa: data.ts_jepa || null
         });
       }
 

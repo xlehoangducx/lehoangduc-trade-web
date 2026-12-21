@@ -2573,7 +2573,10 @@
         ? (nMin === 7 ? "7/8 (bỏ 8/8)" : `${nMin}–7/8 (bỏ 8/8)`)
         : `${nMin}/8`;
       const nStat = nat.last_status ? ` · ${nat.last_status}` : "";
-      pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%)${nStat}`;
+      const jMap = { off: "TẮT", shadow: "Shadow 0$", s51_live: "S51 LIVE", s67_live: "S67 LIVE" };
+      const jModeRaw = String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase();
+      const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}` : "";
+      pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%${jPart})${nStat}`;
       pill.className = "text-[10.5px] font-black text-emerald-300";
       return;
     }
@@ -6901,6 +6904,10 @@
       if (ctx.signalProAudit && typeof ctx.signalProAudit === "object") {
         state.pc2Audit = ctx.signalProAudit;
         if (state.activeTab) renderVerificationLog();
+      }
+      if (ctx.tsJepa && typeof ctx.tsJepa === "object") {
+        state.pc2TsJepa = ctx.tsJepa;
+        updateAutoStatusPill();
       }
       if (ctx.autoAdoptEnabled !== undefined) state.autoAdoptEnabled = Boolean(ctx.autoAdoptEnabled);
       if (ctx.manualTamTangEnabled !== undefined) state.manualTamTangEnabled = Boolean(ctx.manualTamTangEnabled);
