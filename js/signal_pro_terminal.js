@@ -2738,6 +2738,12 @@
           mfePct: Number(r.mfe_pct || 0),
           maePct: Number(r.mae_pct || 0),
           outcome: r.outcome || "TRACKING",
+          jepaReady: Boolean(r.jepa_ready),
+          jepaZone: String(r.jepa_zone || ""),
+          jepaCoh: Number(r.jepa_coh || 0),
+          jepaZSurp: Number(r.jepa_z_surp || 0),
+          jepaOod: Number(r.jepa_ood || 0),
+          jepaReason: String(r.jepa_reason || ""),
           isManual: false
         }))
       : [];
@@ -2900,6 +2906,17 @@
         TRACKING: { txt: "⏳ ĐANG CHẤM", cls: "bg-white/10 text-gray-200 border-white/15" }
       };
       const o = outMap[r.outcome] || outMap.TRACKING;
+      let jepaPillHtml = "";
+      if (r.jepaReady && r.jepaZone && r.jepaZone !== "BYPASS") {
+        const jTip = `TS-JEPA V3 (${r.jepaReason || r.jepaZone}) · Coh=${Number(r.jepaCoh || 0).toFixed(2)} · Surp=${Number(r.jepaZSurp || 0).toFixed(2)} · OOD=${Number(r.jepaOod || 0).toFixed(2)}`;
+        if (r.jepaZone === "GREEN") {
+          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/35" title="${jTip}">🟢 JEPA</span>`;
+        } else if (r.jepaZone === "YELLOW") {
+          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500/20 text-amber-300 border border-amber-400/35" title="${jTip}">🟡 JEPA 5M</span>`;
+        } else if (r.jepaZone === "RED") {
+          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500/20 text-rose-300 border border-rose-400/35" title="${jTip}">🔴 JEPA</span>`;
+        }
+      }
       return `
         <tr class="hover:bg-white/[0.02]">
           <td class="mono-font text-[11px] text-gray-300 whitespace-nowrap">${r.timeStr}</td>
@@ -2911,7 +2928,7 @@
           <td class="whitespace-nowrap">
             <span class="px-2 py-0.5 rounded text-[10px] font-black mono-font whitespace-nowrap ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">
               ${isLong ? "MUA" : "BÁN"} ${r.score}/${Number(r.scoreScale || r.score_scale || (r.score > 6 ? 8 : 6))} · ${r.powerPct}%${r.isManual ? " (Tay)" : ""}
-            </span>
+            </span>${jepaPillHtml}
           </td>
           <td class="mono-font text-gray-200">${fmtPrice(r.entryPrice)}</td>
           <td class="mono-font text-white font-bold">${fmtPrice(r.lastPrice)}</td>
@@ -2997,7 +3014,18 @@
         ? "sp-chip-alert-long text-emerald-200 border-emerald-400/70"
         : "sp-chip-alert-short text-rose-200 border-rose-400/70"
     }`;
-    const txt = `🔔 CÒN LỰC ${isLong ? "MUA" : "BÁN"} (${tStr} · ${chip.score}/8 ${chip.powerPct}%)`;
+    const jepaRec = (state.pc2Audit && Array.isArray(state.pc2Audit.recent))
+      ? state.pc2Audit.recent.find(r =>
+          r && r.jepa_ready && r.jepa_zone && r.jepa_zone !== "BYPASS"
+          && normalizePair(r.symbol) === state.symbol
+          && String(r.side || "").toUpperCase() === chip.side
+          && (now - Number(r.ts || 0) * 1000) <= 1200000
+        )
+      : null;
+    const jepaTag = jepaRec
+      ? (jepaRec.jepa_zone === "GREEN" ? " · 🟢 JEPA" : (jepaRec.jepa_zone === "YELLOW" ? " · 🟡 JEPA 5M" : (jepaRec.jepa_zone === "RED" ? " · 🔴 JEPA" : "")))
+      : "";
+    const txt = `🔔 CÒN LỰC ${isLong ? "MUA" : "BÁN"} (${tStr} · ${chip.score}/8 ${chip.powerPct}%)${jepaTag}`;
     if (el.className !== nextCls) el.className = nextCls;
     if (el.textContent !== txt) el.textContent = txt;
   }
