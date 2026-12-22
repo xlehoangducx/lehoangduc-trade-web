@@ -2746,6 +2746,8 @@
           outcome: r.outcome || "TRACKING",
           jepaReady: Boolean(r.jepa_ready),
           jepaZone: String(r.jepa_zone || ""),
+          jepaAl1h: Number(r.jepa_al_v2 || 0),
+          jepaAl2h: (r.jepa_al8_v2 !== undefined && r.jepa_al8_v2 !== null) ? Number(r.jepa_al8_v2) : null,
           jepaCoh: Number(r.jepa_coh || 0),
           jepaZSurp: Number(r.jepa_z_surp || 0),
           jepaOod: Number(r.jepa_ood || 0),
@@ -2914,12 +2916,15 @@
       const o = outMap[r.outcome] || outMap.TRACKING;
       let jepaPillHtml = "";
       if (r.jepaReady && r.jepaZone && r.jepaZone !== "BYPASS") {
-        const jTip = `TS-JEPA V3 (${r.jepaReason || r.jepaZone}) · Coh=${Number(r.jepaCoh || 0).toFixed(2)} · Surp=${Number(r.jepaZSurp || 0).toFixed(2)} · OOD=${Number(r.jepaOod || 0).toFixed(2)}`;
-        if (r.jepaZone === "GREEN") {
+        // [BOM #260B]: Chỉ còn 2 màu V3.1-A (GREEN / RED); tự chuẩn hóa mẫu YELLOW cũ về đúng màu
+        const jZone = (r.jepaZone === "YELLOW")
+          ? (Number(r.jepaAl1h || 0) < 0 ? "RED" : "GREEN")
+          : r.jepaZone;
+        const al2Txt = (r.jepaAl2h !== null && Number.isFinite(r.jepaAl2h)) ? ` · al2h=${r.jepaAl2h >= 0 ? "+" : ""}${r.jepaAl2h.toFixed(3)}` : "";
+        const jTip = `TS-JEPA V3.1-A (${r.jepaReason || jZone}) · al1h=${Number(r.jepaAl1h || 0) >= 0 ? "+" : ""}${Number(r.jepaAl1h || 0).toFixed(3)}${al2Txt} · OOD=${Number(r.jepaOod || 0).toFixed(2)}`;
+        if (jZone === "GREEN") {
           jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/35" title="${jTip}">🟢 JEPA</span>`;
-        } else if (r.jepaZone === "YELLOW") {
-          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500/20 text-amber-300 border border-amber-400/35" title="${jTip}">🟡 JEPA 5M</span>`;
-        } else if (r.jepaZone === "RED") {
+        } else if (jZone === "RED") {
           jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500/20 text-rose-300 border border-rose-400/35" title="${jTip}">🔴 JEPA</span>`;
         }
       }
@@ -3028,9 +3033,10 @@
           && (now - Number(r.ts || 0) * 1000) <= 1200000
         )
       : null;
-    const jepaTag = jepaRec
-      ? (jepaRec.jepa_zone === "GREEN" ? " · 🟢 JEPA" : (jepaRec.jepa_zone === "YELLOW" ? " · 🟡 JEPA 5M" : (jepaRec.jepa_zone === "RED" ? " · 🔴 JEPA" : "")))
+    const jepaNormZone = jepaRec
+      ? (jepaRec.jepa_zone === "YELLOW" ? (Number(jepaRec.jepa_al_v2 || 0) < 0 ? "RED" : "GREEN") : jepaRec.jepa_zone)
       : "";
+    const jepaTag = jepaNormZone === "GREEN" ? " · 🟢 JEPA" : (jepaNormZone === "RED" ? " · 🔴 JEPA" : "");
     const txt = `🔔 CÒN LỰC ${isLong ? "MUA" : "BÁN"} (${tStr} · ${chip.score}/8 ${chip.powerPct}%)${jepaTag}`;
     if (el.className !== nextCls) el.className = nextCls;
     if (el.textContent !== txt) el.textContent = txt;
