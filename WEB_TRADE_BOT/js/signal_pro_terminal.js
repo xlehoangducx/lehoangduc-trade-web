@@ -3366,7 +3366,7 @@
       score: meta.score,
       score_scale: 8,
       power_pct: meta.powerPct,
-      sl_pct: autoSlSafe,
+      sl_pct: 0, // [BOM #264C PARITY]: Để PC2 tự tính SL từ ATR 14 nến 15m ĐÃ ĐÓNG (đồng nhất 100% với PC2 Native Auto)
       tp_pct: meta.plan?.tp1Pct || meta.profile?.tp1Pct || 1.35,
       leverage: autoParams.effLev,
       margin_pct: autoParams.effMarginPct,
