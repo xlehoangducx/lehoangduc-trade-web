@@ -2576,9 +2576,13 @@
       const jMap = { off: "TẮT", shadow: "Shadow 0$", v31_live: "V3.1 LIVE", s51_live: "V3.1 LIVE", s67_live: "V3.1 LIVE" };
       const j5Map = { off: "TẮT", shadow: "Shadow", live: "LIVE" };
       const jModeRaw = String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase();
+      const m13ModeRaw = String(state.pc2TsJepa?.m13_blowoff_mode || "").toLowerCase();
       const j5ModeRaw = String(state.pc2TsJepa?.layer6_j5_mode || "").toLowerCase();
+      const m07ModeRaw = String(state.pc2TsJepa?.layer6b_m07_mode || "").toLowerCase();
+      const m13Part = m13ModeRaw ? ` · M13: ${j5Map[m13ModeRaw] || m13ModeRaw}` : "";
       const j5Part = j5ModeRaw ? ` · J5: ${j5Map[j5ModeRaw] || j5ModeRaw}` : "";
-      const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}${j5Part}` : "";
+      const m07Part = m07ModeRaw ? ` · M07: ${j5Map[m07ModeRaw] || m07ModeRaw}` : "";
+      const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}${m13Part}${j5Part}${m07Part}` : "";
       pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%${jPart})${nStat}`;
       pill.className = "text-[10.5px] font-black text-emerald-300";
       return;
