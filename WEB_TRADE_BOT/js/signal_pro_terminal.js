@@ -2573,7 +2573,7 @@
         ? (nMin === 7 ? "7/8 (bỏ 8/8)" : `${nMin}–7/8 (bỏ 8/8)`)
         : `${nMin}/8`;
       const nStat = nat.last_status ? ` · ${nat.last_status}` : "";
-      const jMap = { off: "TẮT", shadow: "Shadow 0$", s51_live: "S51 LIVE", s67_live: "S67 LIVE" };
+      const jMap = { off: "TẮT", shadow: "Shadow 0$", v31_live: "V3.1 LIVE", s51_live: "V3.1 LIVE", s67_live: "V3.1 LIVE" };
       const j5Map = { off: "TẮT", shadow: "Shadow", live: "LIVE" };
       const jModeRaw = String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase();
       const j5ModeRaw = String(state.pc2TsJepa?.layer6_j5_mode || "").toLowerCase();
