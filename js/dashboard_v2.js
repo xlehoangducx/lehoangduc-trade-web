@@ -2368,6 +2368,7 @@ function listenToBotTelemetry(userId, isAdmin) {
           openPositions: rawPositions,
           autoAdoptEnabled: Boolean(data.auto_adopt_manual_positions),
           manualTamTangEnabled: Boolean(data.manual_tam_tang_v41),
+          cppiBoostEnabled: Boolean(data.cppi_boost_enabled),
           signalProNativeAuto: data.signal_pro_native_auto || null,
           botRunning: data.is_running !== false,
           equity: Number(data.equity ?? data.balance ?? 0),

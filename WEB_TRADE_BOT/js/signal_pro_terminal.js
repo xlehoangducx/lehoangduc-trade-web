@@ -226,6 +226,7 @@
     pc2Audit: null,
     autoAdoptEnabled: false,
     manualTamTangEnabled: false,
+    cppiBoostEnabled: false,
     botRunning: false,
     verificationLog: [],
     lastAutoEnterTs: new Map(),
@@ -277,7 +278,7 @@
     isLoadingSymbol: false,
     loadedSymbol: "",
 
-    btc: { price: 0, chg1m: 0, chg3m: 0, chg5m: 0, chg15m: 0, klines1m: [], klines5m: [], klines15m: [] },
+    btc: { price: 0, chg1m: 0, chg3m: 0, chg5m: 0, chg15m: 0, klines1m: [], klines5m: [], klines15m: [], klines1h: [] },
     watchScores: new Map(),
     lastAlertTs: new Map(),
     activeAlertChips: new Map(),
@@ -1987,7 +1988,8 @@
           actionHint: `🚫 ĐANG KHÓA ĐỒNG BỘ (HUD + Đồng Hồ + Nút BÁN)! Phát hiện Bẫy Đỏ: ${blkTitle} — đứng ngoài bảo toàn vốn hoặc chờ hết bẫy!`,
           cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
         };
-      } else if (h1Trend === "BULL" || h4Trend === "BULL") {
+      } else if (h1Trend === "BULL" || (h4Trend === "BULL" && assetKey !== "ALTCOIN")) {
+        // [BOM #263 P0-2 FIX]: Đồng bộ 1-1 BOM #256 Smart H4 — ALTCOIN SHORT khi H1!=BULL được đi xuống bom248Short kiểm EMA200/Dual-CVD thay vì chặn sớm!
         const tfHit = (h1Trend === "BULL" && h4Trend === "BULL") ? "1H & 4H" : (h1Trend === "BULL" ? "1H" : "4H");
         entryLight = {
           code: "BLOCK",
@@ -2046,7 +2048,7 @@
         };
       }
     } else if (vwap3Pat === "+--" && belowPoc) {
-      if (h1Trend === "BULL" || h4Trend === "BULL") {
+      if (h1Trend === "BULL" || (h4Trend === "BULL" && assetKey !== "ALTCOIN")) {
         const tfHit = (h1Trend === "BULL" && h4Trend === "BULL") ? "1H & 4H" : (h1Trend === "BULL" ? "1H" : "4H");
         entryLight = {
           code: "BLOCK",
@@ -3814,16 +3816,18 @@
     Promise.all([
       fetchKlines("BTCUSDT", "1m", 150),
       fetchKlines("BTCUSDT", "5m", 120),
-      fetchKlines("BTCUSDT", "15m", 120)
-    ]).then(([k1, k5, k15]) => {
+      fetchKlines("BTCUSDT", "15m", 120),
+      fetchKlines("BTCUSDT", "1h", 120)
+    ]).then(([k1, k5, k15, k1h]) => {
       if (Array.isArray(k1) && k1.length) state.btc.klines1m = k1;
       if (Array.isArray(k5) && k5.length) state.btc.klines5m = k5;
       if (Array.isArray(k15) && k15.length) state.btc.klines15m = k15;
+      if (Array.isArray(k1h) && k1h.length) state.btc.klines1h = k1h;
       state.btc.lastMsgTs = Date.now();
       updateBtcStats();
     }).catch(() => {});
     try {
-      const ws = new WebSocket(`${WS_MARKET_BASE}btcusdt@kline_1m/btcusdt@kline_5m/btcusdt@kline_15m`);
+      const ws = new WebSocket(`${WS_MARKET_BASE}btcusdt@kline_1m/btcusdt@kline_5m/btcusdt@kline_15m/btcusdt@kline_1h`);
       state.btcWs = ws;
       ws.onmessage = (ev) => {
         try {
@@ -3832,9 +3836,11 @@
           const k = msg?.data?.k;
           if (!k) return;
           const candle = { time: toVnSec(k.t), open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) };
-          const targetArr = stream.endsWith("@kline_15m")
-            ? state.btc.klines15m
-            : (stream.endsWith("@kline_5m") ? state.btc.klines5m : state.btc.klines1m);
+          const targetArr = stream.endsWith("@kline_1h")
+            ? state.btc.klines1h
+            : (stream.endsWith("@kline_15m")
+              ? state.btc.klines15m
+              : (stream.endsWith("@kline_5m") ? state.btc.klines5m : state.btc.klines1m));
           upsertSortedCandle(targetArr, candle, 160);
           if (stream.endsWith("@kline_1m")) {
             state.btc.lastMsgTs = Date.now();
@@ -6934,6 +6940,7 @@
       }
       if (ctx.autoAdoptEnabled !== undefined) state.autoAdoptEnabled = Boolean(ctx.autoAdoptEnabled);
       if (ctx.manualTamTangEnabled !== undefined) state.manualTamTangEnabled = Boolean(ctx.manualTamTangEnabled);
+      if (ctx.cppiBoostEnabled !== undefined) state.cppiBoostEnabled = Boolean(ctx.cppiBoostEnabled);
       if (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object") {
         state.pc2NativeAuto = {
           enabled: Boolean(ctx.signalProNativeAuto.enabled),
