@@ -2578,13 +2578,11 @@
       const jMap = { off: "TẮT", shadow: "Shadow 0$", v31_live: "V3.1 LIVE", s51_live: "V3.1 LIVE", s67_live: "V3.1 LIVE" };
       const j5Map = { off: "TẮT", shadow: "Shadow", live: "LIVE" };
       const jModeRaw = String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase();
-      const m13ModeRaw = String(state.pc2TsJepa?.m13_blowoff_mode || "").toLowerCase();
       const j5ModeRaw = String(state.pc2TsJepa?.layer6_j5_mode || "").toLowerCase();
       const m07ModeRaw = String(state.pc2TsJepa?.layer6b_m07_mode || "").toLowerCase();
-      const m13Part = m13ModeRaw ? ` · M13: ${j5Map[m13ModeRaw] || m13ModeRaw}` : "";
       const j5Part = j5ModeRaw ? ` · J5: ${j5Map[j5ModeRaw] || j5ModeRaw}` : "";
       const m07Part = m07ModeRaw ? ` · M07: ${j5Map[m07ModeRaw] || m07ModeRaw}` : "";
-      const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}${m13Part}${j5Part}${m07Part}` : "";
+      const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}${j5Part}${m07Part}` : "";
       pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%${jPart})${nStat}`;
       pill.className = "text-[10.5px] font-black text-emerald-300";
       return;
@@ -2758,9 +2756,6 @@
           jepaZSurp: Number(r.jepa_z_surp || 0),
           jepaOod: Number(r.jepa_ood || 0),
           jepaReason: String(r.jepa_reason || ""),
-          m13Status: String(r.m13_status || ""),
-          m13ExtPct: Number(r.m13_ext_pct || 0),
-          m13Reason: String(r.m13_reason || ""),
           isManual: false
         }))
       : [];
@@ -2936,13 +2931,6 @@
         } else if (jZone === "RED") {
           jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500/20 text-rose-300 border border-rose-400/35" title="${jTip}">🔴 JEPA</span>`;
         }
-      }
-      if (r.m13Status === "BLOCK") {
-        const mTip = r.m13Reason || `M13 giãn EMA20 ${Number(r.m13ExtPct || 0).toFixed(2)}%`;
-        jepaPillHtml += `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500/15 text-rose-300 border border-rose-400/35" title="${mTip}">🚫 M13</span>`;
-      } else if (r.m13Status === "EXEMPT_JEPA") {
-        const mTip = r.m13Reason || `M13 miễn chặn nhờ Strong JEPA (${Number(r.m13ExtPct || 0).toFixed(2)}%)`;
-        jepaPillHtml += `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-cyan-500/15 text-cyan-300 border border-cyan-400/35" title="${mTip}">⚡ M13</span>`;
       }
       return `
         <tr class="hover:bg-white/[0.02]">
