@@ -5484,7 +5484,8 @@
       const hasDangerLong = hasBlockingTrapForSide(a.redTraps, "LONG");
       const hasDangerShort = hasBlockingTrapForSide(a.redTraps, "SHORT");
       const h1OrH4CounterLong = a.h1Trend === "BEAR" || a.h4Trend === "BEAR";
-      const h1OrH4CounterShort = a.h1Trend === "BULL" || a.h4Trend === "BULL";
+      // [BOM #266 P1-11 FIX]: Đồng bộ 1-1 với evalEntryLight (L1996) & PC2 BOM #263 Smart H4 — miễn ALTCOIN SHORT khi H4=BULL!
+      const h1OrH4CounterShort = a.h1Trend === "BULL" || (a.h4Trend === "BULL" && a.assetKey !== "ALTCOIN");
       const isFomoLong = elgCode === "WARN_FOMO" || d1Pct >= 0.85 || d5Pct >= 3.5 || (a.rsi15 >= 74 && a.vwapZ >= 2.0);
       const isFomoShort = elgCode === "WARN_FOMO" || d1Pct <= -0.85 || d5Pct <= -3.5 || (a.rsi15 <= 26 && a.vwapZ <= -2.0);
       const isWickOrH1NeutralWarn = elgCode === "WARN_WICK" || elgCode === "WARN_H1_NEUTRAL" || elgCode === "WARN_FVG_1H";
@@ -6268,7 +6269,7 @@
         : `• Phân lớp: ${qp.prof.label} · Ký quỹ: ${effMarginPct}% vốn × ${effLev}x`;
 
       const _elgQ = a.vwap3tf?.entryLight || {};
-      const _qBlocked = _elgQ.code === "BLOCK" || hasBlockingTrapForSide(a.redTraps, side) || (isLong ? (a.h1Trend === "BEAR" || a.h4Trend === "BEAR" || a.belowAll3Vwap) : (a.h1Trend === "BULL" || a.h4Trend === "BULL" || a.aboveAll3Vwap));
+      const _qBlocked = _elgQ.code === "BLOCK" || hasBlockingTrapForSide(a.redTraps, side) || (isLong ? (a.h1Trend === "BEAR" || a.h4Trend === "BEAR" || a.belowAll3Vwap) : (a.h1Trend === "BULL" || (a.h4Trend === "BULL" && a.assetKey !== "ALTCOIN") || a.aboveAll3Vwap));
       const _qWarn = !_qBlocked && _elgQ.code !== (isLong ? "LONG_READY" : "SHORT_READY");
       const _qGuardHdr = _qBlocked
         ? `🚨 CẢNH BÁO NGHIÊM TRỌNG — ĐÈN ĐANG KHÓA (${_elgQ.label || "Bẫy Đỏ / Ngược 1H-4H"})!\nXác suất thua rất cao theo dữ liệu tháng 10–12. Bạn có CHẮC CHẮN vẫn muốn vào?\n\n`
