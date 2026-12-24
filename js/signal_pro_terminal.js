@@ -607,7 +607,7 @@
     return nearest === null ? { hit: false, distPct: 0 } : { hit: true, distPct: Math.round(nearest * 100000) / 1000 };
   }
 
-  // [BOM #248C — SMT vs BTC + BAR EXT + CLOSED 5M VWAP + ICT OTE SIZING (0 REST, STRICT CLOSED-BAR PARITY 1-1 PC2)]:
+  // [BOM #248C + BOM #267D P1-10 FIX — SMT vs BTC + TIMESTAMP ALIGNMENT (0 REST, PARITY 1-1 PC2 BOM #267C)]:
   function detectSmtVsBtcClosed(kSym, kBtc, side, halfWin = 8) {
     const out = { available: false, bullSmt: false, bearSmt: false, adverseSmt: false, proSmt: false };
     if (!Array.isArray(kSym) || !Array.isArray(kBtc) || kSym.length < (2 * halfWin + 2) || kBtc.length < (2 * halfWin + 2)) {
@@ -615,10 +615,41 @@
     }
     const sc = kSym.slice(0, -1);
     const bc = kBtc.slice(0, -1);
-    const s1 = sc.slice(-2 * halfWin, -halfWin);
-    const s2 = sc.slice(-halfWin);
-    const b1 = bc.slice(-2 * halfWin, -halfWin);
-    const b2 = bc.slice(-halfWin);
+    const toSec = (bar) => {
+      const raw = Number(bar?.time || bar?.openTime || 0);
+      if (!Number.isFinite(raw) || raw <= 0) return 0;
+      return raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw);
+    };
+    let sAligned = sc;
+    let bAligned = bc;
+    const sLastTs = toSec(sc[sc.length - 1]);
+    const bLastTs = toSec(bc[bc.length - 1]);
+    if (sLastTs > 0 && bLastTs > 0) {
+      if (Math.abs(sLastTs - bLastTs) > 1800) return out;
+      const bMap = new Map();
+      for (const bar of bc) {
+        const ts = toSec(bar);
+        if (ts > 0) bMap.set(Math.floor(ts / 60), bar);
+      }
+      const sPairs = [];
+      const bPairs = [];
+      for (const bar of sc) {
+        const ts = toSec(bar);
+        if (ts <= 0) continue;
+        const match = bMap.get(Math.floor(ts / 60));
+        if (match) {
+          sPairs.push(bar);
+          bPairs.push(match);
+        }
+      }
+      if (sPairs.length < 2 * halfWin) return out;
+      sAligned = sPairs;
+      bAligned = bPairs;
+    }
+    const s1 = sAligned.slice(-2 * halfWin, -halfWin);
+    const s2 = sAligned.slice(-halfWin);
+    const b1 = bAligned.slice(-2 * halfWin, -halfWin);
+    const b2 = bAligned.slice(-halfWin);
     const sHi1 = Math.max(...s1.map(x => Number(x.high || 0)));
     const sHi2 = Math.max(...s2.map(x => Number(x.high || 0)));
     const sLo1 = Math.min(...s1.map(x => Number(x.low || 0)));
@@ -2216,11 +2247,11 @@
     if (!a) return null;
     state.lastAnalysis = a;
 
-    // [V4.0.2 PRO]: Không ghi log & không báo chuông khi dính Khiên Veto cứng / Bom Râu ATR / Sóng chết LOW_ATR_CHOP / Ngược BTC!
+    // [V4.0.2 PRO + BOM #267D P2 FIX]: Không ghi log & không báo chuông khi dính Khiên Veto cứng / 3-VWAP ngược / Bom Râu ATR / Sóng chết LOW_ATR_CHOP / Ngược BTC!
     if (!a.isTwinWick && !a.isAtrBomb) {
-      if (a.longScore >= 5 && a.bullPower >= 62 && a.longScore > a.shortScore && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !isCounterBtcFlashBlocked(a.symbol, "LONG")) {
+      if (a.longScore >= 5 && a.bullPower >= 62 && a.longScore > a.shortScore && !a.isLowAtrChopLong && !a.vetoStructLong && !a.vetoCvdLong && !a.belowAll3Vwap && !isCounterBtcFlashBlocked(a.symbol, "LONG")) {
         recordVerificationSignal(a.symbol, "LONG", { price: a.price, assetBadge: a.profile.shortBadge, score: a.longScore, powerPct: a.bullPower, plan: a.longPlan, profile: a.profile }, false);
-      } else if (a.shortScore >= 5 && a.bearPower >= 62 && a.shortScore > a.longScore && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !isCounterBtcFlashBlocked(a.symbol, "SHORT")) {
+      } else if (a.shortScore >= 5 && a.bearPower >= 62 && a.shortScore > a.longScore && !a.isLowAtrChopShort && !a.vetoStructShort && !a.vetoCvdShort && !a.aboveAll3Vwap && !isCounterBtcFlashBlocked(a.symbol, "SHORT")) {
         recordVerificationSignal(a.symbol, "SHORT", { price: a.price, assetBadge: a.profile.shortBadge, score: a.shortScore, powerPct: a.bearPower, plan: a.shortPlan, profile: a.profile }, false);
       }
 
@@ -2927,16 +2958,21 @@
       const o = outMap[r.outcome] || outMap.TRACKING;
       let jepaPillHtml = "";
       if (r.jepaReady && r.jepaZone && r.jepaZone !== "BYPASS") {
-        // [BOM #267B]: Phân tầng 3-Cấp Shadow (STRONG 1.0x / MILD 0.6x / RED 0x) + cờ phụ COH>=0.30 (chỉ theo dõi Shadow 0$)
-        const jZone = (r.jepaZone === "YELLOW")
-          ? (Number(r.jepaAl1h || 0) < 0 ? "RED" : "GREEN")
-          : r.jepaZone;
+        // [BOM #267B + BOM #267D P2 FIX]: Phân tầng 3-Cấp Shadow (STRONG 1.0x / MILD 0.6x / RED 0x) — legacy YELLOW đối chiếu cả 2 chân trời al1h & al2h + miễn OOD TRADFI_1X!
         const acUpper = String(r.jepaAssetClass || "").toUpperCase();
         const isTf = acUpper.includes("TRADFI");
+        const isTf1x = acUpper === "TRADFI_1X" || (isTf && !acUpper.includes("ETF"));
+        const al1v = Number(r.jepaAl1h || 0);
+        const hasAl2 = r.jepaAl2h !== null && r.jepaAl2h !== undefined && Number.isFinite(Number(r.jepaAl2h));
+        const al2v = hasAl2 ? Number(r.jepaAl2h) : al1v;
+        const jZone = (r.jepaZone === "YELLOW")
+          ? (isTf1x ? "GREEN" : ((al1v < 0 && al2v < 0) ? "RED" : "GREEN"))
+          : r.jepaZone;
         let jTier = String(r.jepaTier || "").toUpperCase();
         if (jTier !== "STRONG" && jTier !== "MILD" && jTier !== "RED") {
-          if (jZone === "RED") jTier = "RED";
-          else if (isTf || (Number(r.jepaAl1h || 0) >= 0.03 && (r.jepaAl2h === null || Number(r.jepaAl2h || 0) >= 0.03))) jTier = "STRONG";
+          if (isTf1x && jZone !== "RED") jTier = "STRONG";
+          else if (jZone === "RED") jTier = "RED";
+          else if (isTf || (al1v >= 0.03 && (!hasAl2 || al2v >= 0.03))) jTier = "STRONG";
           else jTier = "MILD";
         }
         const cohVal = Number(r.jepaCoh || 0);
