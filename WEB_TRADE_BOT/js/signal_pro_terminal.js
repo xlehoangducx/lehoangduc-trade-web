@@ -2079,7 +2079,7 @@
       const isLongSidePoc = (vwap3Pat === "+++" || vwap3Pat === "-++");
       const counterHtfPoc = isLongSidePoc
         ? (h1Trend === "BEAR" || h4Trend === "BEAR")
-        : (h1Trend === "BULL" || h4Trend === "BULL");
+        : (h1Trend === "BULL" || (h4Trend === "BULL" && assetKey !== "ALTCOIN"));
       if (counterHtfPoc) {
         const tfHit = isLongSidePoc
           ? ((h1Trend === "BEAR" && h4Trend === "BEAR") ? "1H & 4H" : (h1Trend === "BEAR" ? "1H" : "4H"))
@@ -3113,7 +3113,7 @@
     const isLong = cur.side === "LONG";
     const timeStr = new Date(cur.ts).toLocaleTimeString("vi-VN", { hour12: false });
     const cntTag = cur.count60m > 1 ? ` · Lần #${cur.count60m}/60p` : "";
-    const isFomoBell = !cur.isPriceAlert && !cur.isReversal && (cur.entryLightCode === "WARN_FOMO" || cur.entryLightCode === "WARN_WICK" || cur.entryLightCode === "WARN_H1_NEUTRAL" || cur.entryLightCode === "WARN_POC" || cur.entryLightCode === "WARN_FVG_1H");
+    const isFomoBell = !cur.isPriceAlert && !cur.isReversal && String(cur.entryLightCode || "").startsWith("WARN_");
     const isBlockedBell = !cur.isPriceAlert && !cur.isReversal && cur.entryLightCode === "BLOCK";
     const isUnlockedBell = !cur.isPriceAlert && !cur.isReversal && (cur.entryLightCode === (isLong ? "LONG_READY" : "SHORT_READY"));
     const fomoBadgeHtml = isBlockedBell
@@ -5051,7 +5051,7 @@
     const sideBlocked = analysisObj && (
       elgC === "BLOCK" ||
       hasBlockingTrapForSide(analysisObj.redTraps, side) ||
-      (isLong ? (analysisObj.h1Trend === "BEAR" || analysisObj.h4Trend === "BEAR" || analysisObj.belowAll3Vwap) : (analysisObj.h1Trend === "BULL" || analysisObj.h4Trend === "BULL" || analysisObj.aboveAll3Vwap))
+      (isLong ? (analysisObj.h1Trend === "BEAR" || analysisObj.h4Trend === "BEAR" || analysisObj.belowAll3Vwap) : (analysisObj.h1Trend === "BULL" || (analysisObj.h4Trend === "BULL" && analysisObj.assetKey !== "ALTCOIN") || analysisObj.aboveAll3Vwap))
     );
     const readyBorder = (score >= 6 && sideUnlocked)
       ? (isLong ? "border-emerald-400 shadow-lg shadow-emerald-500/20" : "border-rose-400 shadow-lg shadow-rose-500/20")
@@ -5528,6 +5528,8 @@
       const isFomoLong = elgCode === "WARN_FOMO" || d1Pct >= 0.85 || d5Pct >= 3.5 || (a.rsi15 >= 74 && a.vwapZ >= 2.0);
       const isFomoShort = elgCode === "WARN_FOMO" || d1Pct <= -0.85 || d5Pct <= -3.5 || (a.rsi15 <= 26 && a.vwapZ <= -2.0);
       const isWickOrH1NeutralWarn = elgCode === "WARN_WICK" || elgCode === "WARN_H1_NEUTRAL" || elgCode === "WARN_FVG_1H";
+      const isBom248Warn = Boolean(elgCode && elgCode.startsWith("WARN_") && !isWickOrH1NeutralWarn && elgCode !== "WARN_FOMO" && elgCode !== "WARN_POC");
+      const bom248ShortWhy = String(a.vwap3tf?.entryLight?.shortReason || elgCode || "Chặn OOS");
       const vBoxBase = "w-full text-[13.5px] sm:text-[14px] font-black text-center mt-1.5 px-2.5 py-1.5 rounded-lg border-2 leading-snug";
       if (a.isAtrBomb) {
         elVerdict.textContent = `💣 BOM RÂU ATR ${a.atr15.toFixed(1)}% — SL động kẹp biên ${a.effSlPct}% (${a.slAtrRatio.toFixed(2)}×ATR), đứng ngoài!`;
@@ -5560,6 +5562,11 @@
           elVerdict.className = `${vBoxBase} text-amber-100 bg-amber-500/20 border-amber-400/75 sp-warn-pulse-amber`;
           elPill.textContent = "🟡 CHỜ XÁC NHẬN";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-100 border border-amber-300/75 sp-beacon-amber";
+        } else if (isBom248Warn || elgCode !== "LONG_READY") {
+          elVerdict.textContent = `⚠️ ĐỦ LỰC MUA (${a.longScore}/8 · ${a.bullPower}%) NHƯNG BỘ LỌC OOS ĐANG CHẶN (${bom248ShortWhy}) — TẠM GIỮ AUTO!`;
+          elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
+          elPill.textContent = "⚠️ CHẶN OOS";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
         } else {
           elVerdict.textContent = `🟢 MỞ KHÓA MUA CHUẨN OOS (1H TĂNG · ${a.longScore}/8 · ${a.bullPower}%) — SẴN SÀNG LONG!`;
           elVerdict.className = `${vBoxBase} text-emerald-100 bg-emerald-500/20 border-emerald-400/80 sp-chip-alert-long`;
@@ -5592,6 +5599,11 @@
           elVerdict.className = `${vBoxBase} text-amber-100 bg-amber-500/20 border-amber-400/75 sp-warn-pulse-amber`;
           elPill.textContent = "🟡 CHỜ XÁC NHẬN";
           elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/25 text-amber-100 border border-amber-300/75 sp-beacon-amber";
+        } else if (isBom248Warn || elgCode !== "SHORT_READY") {
+          elVerdict.textContent = `⚠️ ĐỦ LỰC BÁN (${a.shortScore}/8 · ${a.bearPower}%) NHƯNG BỘ LỌC OOS ĐANG CHẶN (${bom248ShortWhy}) — TẠM GIỮ AUTO!`;
+          elVerdict.className = `${vBoxBase} text-amber-50 bg-amber-500/25 border-amber-400/85 sp-warn-pulse-amber`;
+          elPill.textContent = "⚠️ CHẶN OOS";
+          elPill.className = "text-[11.5px] font-black px-2.5 py-0.5 rounded-full bg-amber-400/30 text-amber-100 border border-amber-300/85 sp-beacon-amber";
         } else {
           elVerdict.textContent = `🔴 MỞ KHÓA BÁN CHUẨN OOS (1H GIẢM · ${a.shortScore}/8 · ${a.bearPower}%) — SẴN SÀNG SHORT!`;
           elVerdict.className = `${vBoxBase} text-rose-100 bg-rose-500/20 border-rose-400/80 sp-chip-alert-short`;
@@ -5646,8 +5658,8 @@
       const btnQS = document.getElementById("spBtnQuickShort");
       if (btnQL) {
         const longBlocked = elgCode === "BLOCK" || hasDangerLong || h1OrH4CounterLong || a.vetoStructLong || a.vetoCvdLong || a.belowAll3Vwap;
-        const longWarn = !longBlocked && (isFomoLong || isWickOrH1NeutralWarn || a.h1Trend !== "BULL") && a.longScore >= a.shortScore;
-        const longWarnTxt = isFomoLong ? "⚠️ MUA (XA VWAP)" : (elgCode === "WARN_WICK" ? "⚠️ MUA (RÂU XẢ)" : (elgCode === "WARN_FVG_1H" ? "⚠️ MUA (FVG 1H)" : "⚠️ MUA (1H NGANG)"));
+        const longWarn = !longBlocked && (isFomoLong || isWickOrH1NeutralWarn || isBom248Warn || a.h1Trend !== "BULL") && a.longScore >= a.shortScore;
+        const longWarnTxt = isFomoLong ? "⚠️ MUA (XA VWAP)" : (isBom248Warn ? "⚠️ MUA (CHẶN OOS)" : (elgCode === "WARN_WICK" ? "⚠️ MUA (RÂU XẢ)" : (elgCode === "WARN_FVG_1H" ? "⚠️ MUA (FVG 1H)" : "⚠️ MUA (1H NGANG)")));
         btnQL.innerHTML = longBlocked ? "<span>⛔ MUA (KHÓA)</span>" : (longWarn ? `<span>${longWarnTxt}</span>` : "<span>🟢 MUA NGAY</span>");
         btnQL.className = longBlocked
           ? "px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-100 border border-rose-400/80 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-danger"
@@ -5657,8 +5669,8 @@
       }
       if (btnQS) {
         const shortBlocked = elgCode === "BLOCK" || hasDangerShort || h1OrH4CounterShort || a.vetoStructShort || a.vetoCvdShort || a.aboveAll3Vwap;
-        const shortWarn = !shortBlocked && (isFomoShort || isWickOrH1NeutralWarn || a.h1Trend !== "BEAR") && a.shortScore > a.longScore;
-        const shortWarnTxt = isFomoShort ? "⚠️ BÁN (XA VWAP)" : (elgCode === "WARN_WICK" ? "⚠️ BÁN (RÂU ĐÁY)" : (elgCode === "WARN_FVG_1H" ? "⚠️ BÁN (FVG 1H)" : "⚠️ BÁN (1H NGANG)"));
+        const shortWarn = !shortBlocked && (isFomoShort || isWickOrH1NeutralWarn || isBom248Warn || a.h1Trend !== "BEAR") && a.shortScore > a.longScore;
+        const shortWarnTxt = isFomoShort ? "⚠️ BÁN (XA VWAP)" : (isBom248Warn ? "⚠️ BÁN (CHẶN OOS)" : (elgCode === "WARN_WICK" ? "⚠️ BÁN (RÂU ĐÁY)" : (elgCode === "WARN_FVG_1H" ? "⚠️ BÁN (FVG 1H)" : "⚠️ BÁN (1H NGANG)")));
         btnQS.innerHTML = shortBlocked ? "<span>⛔ BÁN (KHÓA)</span>" : (shortWarn ? `<span>${shortWarnTxt}</span>` : "<span>🔴 BÁN NGAY</span>");
         btnQS.className = shortBlocked
           ? "px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-100 border border-rose-400/80 text-[11px] font-black transition inline-flex items-center gap-1 active:scale-95 sp-beacon-danger"
@@ -5678,15 +5690,18 @@
         const ppct = Number(p.pnl_pct || 0);
         const inLossGlow = ppct < -0.2 ? " sp-warn-pulse-amber" : "";
         posBanner.className = `kenzo-card px-4 py-2.5 border-2 ${isPosLong ? "border-emerald-400/70 bg-emerald-500/12" : "border-rose-400/70 bg-rose-500/12"}${inLossGlow} flex flex-wrap items-center justify-between gap-2 text-[13px]`;
+        const safePosSide = escapeHtml(String(p.side || ""));
+        const safePosLev = escapeHtml(String(p.leverage || ""));
+        const safePosTrail = escapeHtml(String(p.trailing_status || "Bot PC2 đang kéo Tam Tầng SL bảo vệ"));
         posBanner.innerHTML = `
           <div class="flex flex-wrap items-center gap-2">
-            <span class="px-2.5 py-0.5 rounded font-black ${isPosLong ? "bg-emerald-500/25 text-emerald-200" : "bg-rose-500/25 text-rose-200"}">● VỊ THẾ ĐANG MỞ: ${p.side} ${p.leverage}x</span>
+            <span class="px-2.5 py-0.5 rounded font-black ${isPosLong ? "bg-emerald-500/25 text-emerald-200" : "bg-rose-500/25 text-rose-200"}">● VỊ THẾ ĐANG MỞ: ${safePosSide} ${safePosLev}x</span>
             <span class="text-white mono-font">Giá vào: <strong>${fmtPrice(p.entry_price)}</strong></span>
             <span class="mono-font font-black ${upnl >= 0 ? "text-emerald-300" : "text-rose-300"}">PnL: ${upnl >= 0 ? "+" : ""}${upnl.toFixed(4)} $ (${ppct >= 0 ? "+" : ""}${ppct.toFixed(2)}%)</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span class="px-2 py-0.5 rounded border border-amber-400/75 bg-amber-500/20 text-amber-100 font-black text-[11.5px]${ppct < 0 ? " sp-beacon-amber" : ""}">🚫 CẤM NỚI SL · CẤM NHỒI LỖ · CẤM SIẾT SL &lt;0.5×ATR</span>
-            <span class="text-[12px] text-amber-300 font-bold">🛡️ ${p.trailing_status || "Bot PC2 đang kéo Tam Tầng SL bảo vệ"}</span>
+            <span class="text-[12px] text-amber-300 font-bold">🛡️ ${safePosTrail}</span>
           </div>
         `;
       } else {
@@ -5715,9 +5730,9 @@
         const botWarn = b && /chặn|veto|cấm|ngược|thiếu/i.test(String(b.bottleneck_reason || b.radar_status || ""));
         blocks.push(`
           <div class="px-3.5 py-2 rounded-xl bg-cyan-500/[0.08] border ${botWarn ? "border-amber-400/55" : "border-cyan-400/40"} text-[12px] sm:text-[12.5px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span class="font-black text-cyan-300">🤖 BOT PC2 (${a.displaySymbol}):</span>
-            ${p ? `<span class="text-emerald-300 font-bold">Đang mở ${p.side} ${p.leverage}x @ ${fmtPrice(p.entry_price)} (${p.trailing_status || "Bảo vệ vốn"})</span> · ` : ""}
-            ${b ? `<span class="text-gray-100">Hướng <strong class="${String(b.side).toUpperCase() === "LONG" ? "text-emerald-400" : "text-rose-400"}">${b.side}</strong> (${Number(b.confidence_pct || 0).toFixed(1)}%) — <span class="text-amber-300 font-semibold">${b.bottleneck_reason || b.radar_status}</span></span>` : ""}
+            <span class="font-black text-cyan-300">🤖 BOT PC2 (${escapeHtml(a.displaySymbol)}):</span>
+            ${p ? `<span class="text-emerald-300 font-bold">Đang mở ${escapeHtml(p.side)} ${escapeHtml(p.leverage)}x @ ${fmtPrice(p.entry_price)} (${escapeHtml(p.trailing_status || "Bảo vệ vốn")})</span> · ` : ""}
+            ${b ? `<span class="text-gray-100">Hướng <strong class="${String(b.side).toUpperCase() === "LONG" ? "text-emerald-400" : "text-rose-400"}">${escapeHtml(b.side)}</strong> (${Number(b.confidence_pct || 0).toFixed(1)}%) — <span class="text-amber-300 font-semibold">${escapeHtml(b.bottleneck_reason || b.radar_status || "")}</span></span>` : ""}
           </div>
         `);
       }
@@ -6091,7 +6106,7 @@
       const tf = mj.top_faults || [];
       if (tf.length) {
         faultsBanner.innerHTML = `<div class="flex flex-wrap items-center gap-2"><span class="font-black text-rose-300">🔍 TOP LỖI KỶ LUẬT CẦN SỬA:</span>` +
-          tf.map(f => `<span class="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-400/35 text-rose-200 font-bold">${f.label} (${f.count} lần · ${fmtUsd(f.net_pnl)})</span>`).join("") +
+          tf.map(f => `<span class="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-400/35 text-rose-200 font-bold">${escapeHtml(f.label)} (${Number(f.count || 0)} lần · ${fmtUsd(f.net_pnl)})</span>`).join("") +
           `</div>`;
       } else {
         faultsBanner.innerHTML = `<span class="text-emerald-300 font-bold">✅ Chưa ghi nhận vi phạm kỷ luật mới trong Hộp Đen — hệ thống sẽ tự theo dõi mỗi lệnh anh mở (nới SL gồng lỗ sẽ bị trừ -15đ, kéo khóa lãi/hòa vốn = 0 phạt).</span>`;
@@ -6121,21 +6136,21 @@
       const pnl = Number(e.net_pnl_usd || 0);
       const pnlCls = e.status === "open" ? "text-amber-300" : (pnl > 0.005 ? "text-emerald-300" : (pnl < -0.005 ? "text-rose-300" : "text-gray-300"));
       const discCls = e.discipline_score >= 85 ? "text-emerald-300 bg-emerald-500/15 border-emerald-400/35" : (e.discipline_score >= 70 ? "text-amber-300 bg-amber-500/15 border-amber-400/35" : "text-rose-300 bg-rose-500/15 border-rose-400/35");
-      const bellTxt = bell.last_side ? `🔔 ${bell.last_side} ${bell.last_score || 0}/8 (${bell.count_60m || 1} lần/1h)` : "⚪ Không chuông";
-      const twoTxt = (two.long_score || two.short_score) ? `🟢${two.long_score || 0}/8(${two.long_power || 0}%) · 🔴${two.short_score || 0}/8(${two.short_power || 0}%)` : "—";
-      const c2hTxt = c2h.dominant_side ? `🧭 ${c2h.dominant_side} (${ctx.compass_alignment || ""})` : "🧭 —";
-      const tfHtml = (e.trader_faults || []).map(f => `<div class="text-rose-300">👤 <strong>-${f.penalty}đ:</strong> ${f.label}</div>`).join("") || `<div class="text-emerald-300">👤 Sạch lỗi kỷ luật ✓</div>`;
-      const toolHtml = (e.tool_faults || []).map(f => `<div class="text-cyan-300">🛠️ <strong>Tool:</strong> ${f.label}</div>`).join("");
-      const tlHtml = (e.timeline || []).slice(-4).map(t => `<div class="text-[10px] text-gray-400">[${t.time_str}] ${t.label}</div>`).join("");
+      const bellTxt = bell.last_side ? `🔔 ${escapeHtml(bell.last_side)} ${Number(bell.last_score || 0)}/8 (${Number(bell.count_60m || 1)} lần/1h)` : "⚪ Không chuông";
+      const twoTxt = (two.long_score || two.short_score) ? `🟢${Number(two.long_score || 0)}/8(${Number(two.long_power || 0)}%) · 🔴${Number(two.short_score || 0)}/8(${Number(two.short_power || 0)}%)` : "—";
+      const c2hTxt = c2h.dominant_side ? `🧭 ${escapeHtml(c2h.dominant_side)} (${escapeHtml(ctx.compass_alignment || "")})` : "🧭 —";
+      const tfHtml = (e.trader_faults || []).map(f => `<div class="text-rose-300">👤 <strong>-${Number(f.penalty || 0)}đ:</strong> ${escapeHtml(f.label)}</div>`).join("") || `<div class="text-emerald-300">👤 Sạch lỗi kỷ luật ✓</div>`;
+      const toolHtml = (e.tool_faults || []).map(f => `<div class="text-cyan-300">🛠️ <strong>Tool:</strong> ${escapeHtml(f.label)}</div>`).join("");
+      const tlHtml = (e.timeline || []).slice(-4).map(t => `<div class="text-[10px] text-gray-400">[${escapeHtml(t.time_str)}] ${escapeHtml(t.label)}</div>`).join("");
       return `
         <tr class="border-b border-white/5 align-top">
           <td class="mono-font whitespace-nowrap">
-            <div class="text-white font-bold">${e.opened_str || ""}</div>
-            <div class="text-[10px] text-cyan-300">${e.entry_source || ""}</div>
+            <div class="text-white font-bold">${escapeHtml(e.opened_str || "")}</div>
+            <div class="text-[10px] text-cyan-300">${escapeHtml(e.entry_source || "")}</div>
           </td>
           <td class="whitespace-nowrap">
-            <div class="font-black text-white">${e.symbol} <span class="${isLong ? "text-emerald-300" : "text-rose-300"}">${e.direction}</span></div>
-            <div class="text-[10px] text-gray-400">${e.asset_class} · ${Number(e.margin_usd || 0).toFixed(1)}$ × ${e.leverage}x</div>
+            <div class="font-black text-white">${escapeHtml(e.symbol)} <span class="${isLong ? "text-emerald-300" : "text-rose-300"}">${escapeHtml(e.direction)}</span></div>
+            <div class="text-[10px] text-gray-400">${escapeHtml(e.asset_class)} · ${Number(e.margin_usd || 0).toFixed(1)}$ × ${escapeHtml(e.leverage)}x</div>
           </td>
           <td class="text-[11px] space-y-0.5">
             <div>${bellTxt}</div>
@@ -7024,6 +7039,7 @@
           state.prevOpenPosKeys = new Set();
           state.hasSyncedPositionsOnce = false;
           state.pc2Audit = (ctx.signalProAudit && typeof ctx.signalProAudit === "object") ? ctx.signalProAudit : null;
+          state.pc2TsJepa = (ctx.tsJepa && typeof ctx.tsJepa === "object") ? ctx.tsJepa : null;
           state.manualJournal = (ctx.manualJournal && typeof ctx.manualJournal === "object") ? ctx.manualJournal : null;
           state.latestAlertBanner = null;
           state.lastAutoAckText = "🔒 Đã đổi tài khoản Gmail — tạm tắt Auto để bảo vệ API!";
