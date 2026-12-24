@@ -2925,20 +2925,26 @@
           ? (Number(r.jepaAl1h || 0) < 0 ? "RED" : "GREEN")
           : r.jepaZone;
         const al2Txt = (r.jepaAl2h !== null && Number.isFinite(r.jepaAl2h)) ? ` · al2h=${r.jepaAl2h >= 0 ? "+" : ""}${r.jepaAl2h.toFixed(3)}` : "";
-        const jTip = `TS-JEPA V3.1-A (${r.jepaReason || jZone}) · al1h=${Number(r.jepaAl1h || 0) >= 0 ? "+" : ""}${Number(r.jepaAl1h || 0).toFixed(3)}${al2Txt} · OOD=${Number(r.jepaOod || 0).toFixed(2)}`;
+        const jTipRaw = `TS-JEPA V3.1-A (${r.jepaReason || jZone}) · al1h=${Number(r.jepaAl1h || 0) >= 0 ? "+" : ""}${Number(r.jepaAl1h || 0).toFixed(3)}${al2Txt} · OOD=${Number(r.jepaOod || 0).toFixed(2)}`;
+        const jTip = escapeHtml(jTipRaw);
         if (jZone === "GREEN") {
           jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/35" title="${jTip}">🟢 JEPA</span>`;
         } else if (jZone === "RED") {
           jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500/20 text-rose-300 border border-rose-400/35" title="${jTip}">🔴 JEPA</span>`;
         }
       }
+      const safeSymAttr = String(r.symbol || "").replace(/[^A-Z0-9_/:.-]/gi, "");
+      const safeTimeStr = escapeHtml(r.timeStr || "");
+      const safeSource = escapeHtml(r.source || "");
+      const safeDisplaySym = escapeHtml(r.displaySymbol || "");
+      const safeAssetBadge = escapeHtml(r.assetBadge || "");
       return `
         <tr class="hover:bg-white/[0.02]">
-          <td class="mono-font text-[11px] text-gray-300 whitespace-nowrap">${r.timeStr}</td>
-          <td class="whitespace-nowrap"><span class="px-1.5 py-0.5 rounded text-[9px] font-black whitespace-nowrap ${r.source === "PC2 24/7" ? "bg-cyan-500/20 text-cyan-300" : "bg-purple-500/20 text-purple-300"}">${r.source}</span></td>
+          <td class="mono-font text-[11px] text-gray-300 whitespace-nowrap">${safeTimeStr}</td>
+          <td class="whitespace-nowrap"><span class="px-1.5 py-0.5 rounded text-[9px] font-black whitespace-nowrap ${r.source === "PC2 24/7" ? "bg-cyan-500/20 text-cyan-300" : "bg-purple-500/20 text-purple-300"}">${safeSource}</span></td>
           <td class="whitespace-nowrap">
-            <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${r.symbol}')" class="font-black text-white hover:text-amber-300 mono-font">${r.displaySymbol}</button>
-            <span class="ml-1 text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-gray-300">${r.assetBadge}</span>
+            <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${safeSymAttr}')" class="font-black text-white hover:text-amber-300 mono-font">${safeDisplaySym}</button>
+            <span class="ml-1 text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-gray-300">${safeAssetBadge}</span>
           </td>
           <td class="whitespace-nowrap">
             <span class="px-2 py-0.5 rounded text-[10px] font-black mono-font whitespace-nowrap ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">
