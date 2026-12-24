@@ -245,6 +245,7 @@
     klines5m: [],
     klines15m: [],
     klines1h: [],
+    klines4h: [],
     trades60s: [],
     cvdSeries1m: new Map(), // vnTimeSec -> deltaQuote (chỉ dùng riêng cho state.cvdSeries1mSymbol)
     cvdSeries1mSymbol: "",
@@ -607,8 +608,8 @@
     return nearest === null ? { hit: false, distPct: 0 } : { hit: true, distPct: Math.round(nearest * 100000) / 1000 };
   }
 
-  // [BOM #248C + BOM #267D P1-10 FIX — SMT vs BTC + TIMESTAMP ALIGNMENT (0 REST, PARITY 1-1 PC2 BOM #267C)]:
-  function detectSmtVsBtcClosed(kSym, kBtc, side, halfWin = 8) {
+  // [BOM #248C + BOM #267D P1-10 + BOM #267E C2 FIX — SMT vs BTC + TIMESTAMP ALIGNMENT (1800s 15m / 7200s 1h, PARITY 1-1 PC2)]:
+  function detectSmtVsBtcClosed(kSym, kBtc, side, halfWin = 8, maxLagSec = 1800) {
     const out = { available: false, bullSmt: false, bearSmt: false, adverseSmt: false, proSmt: false };
     if (!Array.isArray(kSym) || !Array.isArray(kBtc) || kSym.length < (2 * halfWin + 2) || kBtc.length < (2 * halfWin + 2)) {
       return out;
@@ -625,7 +626,7 @@
     const sLastTs = toSec(sc[sc.length - 1]);
     const bLastTs = toSec(bc[bc.length - 1]);
     if (sLastTs > 0 && bLastTs > 0) {
-      if (Math.abs(sLastTs - bLastTs) > 1800) return out;
+      if (Math.abs(sLastTs - bLastTs) > maxLagSec) return out;
       const bMap = new Map();
       for (const bar of bc) {
         const ts = toSec(bar);
@@ -686,7 +687,7 @@
     return out;
   }
 
-  function evaluateBom248Closed(k15m, k5m, k1h, btcK15m, btcK1h, side, price, rvol15, atr15Pct, isTradfi, isBtc, assetKey = "", h4Trend = "NEUTRAL") {
+  function evaluateBom248Closed(k15m, k5m, k1h, btcK15m, btcK1h, side, price, rvol15, atr15Pct, isTradfi, isBtc, assetKey = "", h4Trend = "NEUTRAL", k4h = null) {
     const out = {
       passed: true, code: "PASS", reason: "",
       rvol15: Number(rvol15 || 1), climaxRvol: false,
@@ -740,10 +741,10 @@
       }
     }
 
-    // Anti-Adverse-SMT & Pro-SMT vs BTC (exempt TradFi & BTC)
+    // Anti-Adverse-SMT & Pro-SMT vs BTC (exempt TradFi & BTC; 1H dùng maxLagSec=7200 khớp 1-1 PC2)
     if (!isTradfi && !isBtc) {
-      const s15 = detectSmtVsBtcClosed(k15m, btcK15m, side, 8);
-      const s1h = detectSmtVsBtcClosed(k1h, btcK1h, side, 8);
+      const s15 = detectSmtVsBtcClosed(k15m, btcK15m, side, 8, 1800);
+      const s1h = detectSmtVsBtcClosed(k1h, btcK1h, side, 8, 7200);
       out.adverseSmt15m = Boolean(s15.adverseSmt);
       out.adverseSmt1h = Boolean(s1h.adverseSmt);
       out.adverseSmt = out.adverseSmt15m || out.adverseSmt1h;
@@ -974,7 +975,19 @@
     const etf3xCounterCvdHit = (acKey251 === "TRADFI_ETF_3X") && cvd3Avail && (!cvd3Aligned);
     const cryptoCvd6OppHit = (acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && cvd6Avail && (!cvd6Aligned);
     const cryptoCvd3hOppHit = (acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && cvd3Avail && (!cvd3Aligned);
-    // [BOM #256 SMART H4]: Chỉ chặn ngược 4H trên TRADFI 1X + ETF 3X + CRYPTO LONG (giữ nguyên +31.1% alpha ALTCOIN SHORT phân phối sau bơm; PC2 vẫn thẩm định EMA200 4H + EMA20/50 4H thật & đối chiếu MTF_4H_STRONG_UPTREND_VETO).
+    // [BOM #256 SMART H4 + BOM #267E C4 FIX]: Tính EMA200 4H thật khi có k4h >= 205 nến (khớp 1-1 PC2 WARN_COUNTER_EMA200_4H)!
+    let ema200_4hOk = null;
+    if (Array.isArray(k4h) && k4h.length >= 205) {
+      const c4Closed = k4h.slice(0, -1).map(b => Number(b.close || 0)).filter(v => Number.isFinite(v) && v > 0);
+      if (c4Closed.length >= 200) {
+        const e200_4hArr = computeEmaSeriesJs(c4Closed, 200);
+        const lastC4 = c4Closed[c4Closed.length - 1];
+        const lastE200_4h = e200_4hArr[e200_4hArr.length - 1];
+        if (Number.isFinite(lastE200_4h) && lastE200_4h > 0) {
+          ema200_4hOk = isLong ? (lastC4 >= lastE200_4h) : (lastC4 <= lastE200_4h);
+        }
+      }
+    }
     const h4SmartTarget256 = (acKey251 === "TRADFI_1X" || acKey251 === "TRADFI_ETF_3X" || ((acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && isLong));
     const h4SmartOppHit256 = h4SmartTarget256 && h4ExplicitOpposite;
 
@@ -1019,6 +1032,10 @@
       out.passed = false;
       out.code = "WARN_ALT_HIGH_ATR";
       out.reason = `Altcoin biến động quá nóng ATR15=${Number(atr15Pct || 0).toFixed(2)}% > 2.50% — tránh quét râu 2 đầu (BOM #251)`;
+    } else if (ema200_4hOk === false) {
+      out.passed = false;
+      out.code = "WARN_COUNTER_EMA200_4H";
+      out.reason = `Ngược xu hướng EMA200 khung 4H thật — khớp 1-1 PC2 S20 (BOM #252/#267E)`;
     } else if (h4SmartOppHit256) {
       out.passed = false;
       out.code = "WARN_COUNTER_H4_EMA20_50";
@@ -1909,8 +1926,9 @@
     const oppFvg1hLong = hasOppFvg1hWall(k1hList, "LONG", price, tp1Ratio241);
     const oppFvg1hShort = hasOppFvg1hWall(k1hList, "SHORT", price, tp1Ratio241);
     const isBtcSym248 = cleanTarget === "BTCUSDT" || cleanTarget === "BTCUSDC" || cleanTarget === "BTC";
-    const bom248Long = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "LONG", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey, h4Trend);
-    const bom248Short = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "SHORT", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey, h4Trend);
+    const k4hList = Array.isArray(params.k4h) ? params.k4h : [];
+    const bom248Long = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "LONG", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey, h4Trend, k4hList);
+    const bom248Short = evaluateBom248Closed(k15m, k5mArr, k1hList, state.btc?.klines15m, state.btc?.klines1h, "SHORT", price, rvol15, atr15, isTradfiAsset, isBtcSym248, assetKey, h4Trend, k4hList);
     let entryLight;
     if (isTwinWick || isAtrBomb) {
       entryLight = {
@@ -2019,8 +2037,8 @@
           actionHint: `🚫 ĐANG KHÓA ĐỒNG BỘ (HUD + Đồng Hồ + Nút BÁN)! Phát hiện Bẫy Đỏ: ${blkTitle} — đứng ngoài bảo toàn vốn hoặc chờ hết bẫy!`,
           cls: "bg-rose-500/25 text-rose-100 border-rose-400/75"
         };
-      } else if (h1Trend === "BULL" || (h4Trend === "BULL" && assetKey !== "ALTCOIN")) {
-        // [BOM #263 P0-2 FIX]: Đồng bộ 1-1 BOM #256 Smart H4 — ALTCOIN SHORT khi H1!=BULL được đi xuống bom248Short kiểm EMA200/Dual-CVD thay vì chặn sớm!
+      } else if (h1Trend === "BULL" || (h4Trend === "BULL" && assetKey !== "ALTCOIN" && assetKey !== "MAJOR")) {
+        // [BOM #263 P0-2 + BOM #267E C4 FIX]: Đồng bộ 1-1 BOM #256 Smart H4 — ALTCOIN & MAJOR SHORT khi H1!=BULL được đi xuống bom248Short kiểm EMA200/Dual-CVD thay vì chặn sớm!
         const tfHit = (h1Trend === "BULL" && h4Trend === "BULL") ? "1H & 4H" : (h1Trend === "BULL" ? "1H" : "4H");
         entryLight = {
           code: "BLOCK",
@@ -2079,7 +2097,7 @@
         };
       }
     } else if (vwap3Pat === "+--" && belowPoc) {
-      if (h1Trend === "BULL" || (h4Trend === "BULL" && assetKey !== "ALTCOIN")) {
+      if (h1Trend === "BULL" || (h4Trend === "BULL" && assetKey !== "ALTCOIN" && assetKey !== "MAJOR")) {
         const tfHit = (h1Trend === "BULL" && h4Trend === "BULL") ? "1H & 4H" : (h1Trend === "BULL" ? "1H" : "4H");
         entryLight = {
           code: "BLOCK",
@@ -2236,6 +2254,7 @@
       k5m: state.klines5m,
       k15m: state.klines15m,
       k1h: state.klines1h,
+      k4h: state.klines4h,
       orderbook: state.orderbook,
       trades60s: state.trades60s,
       markPrice: state.markPrice,
@@ -2916,7 +2935,7 @@
         const hi = m.win_rate >= 70 && m.total >= 3;
         return `
           <div class="p-2.5 rounded-xl border ${hi ? "border-emerald-400/50 bg-emerald-500/[0.08]" : "border-white/10 bg-black/40"} text-center space-y-0.5">
-            <div class="text-[11px] font-black text-amber-300 mono-font">${m.label}</div>
+            <div class="text-[11px] font-black text-amber-300 mono-font">${escapeHtml(m.label)}</div>
             <div class="text-base font-black mono-font ${m.total > 0 ? (m.win_rate >= 65 ? "text-emerald-400" : (m.win_rate >= 50 ? "text-amber-300" : "text-rose-400")) : "text-gray-500"}">
               ${m.total > 0 ? `${m.win_rate}%` : "--"}
             </div>
@@ -3103,13 +3122,21 @@
           && (now - Number(r.ts || 0) * 1000) <= 1200000
         )
       : null;
+    // [BOM #267E C3 FIX]: Đồng bộ chuẩn 2 chân trời (al1h < 0 && al2h < 0) + miễn OOD TRADFI_1X cho badge trực tiếp (khớp 1-1 bảng kiểm định)!
+    const jAcUpper = jepaRec ? String(jepaRec.asset_class || "").toUpperCase() : "";
+    const jIsTf = jAcUpper.includes("TRADFI");
+    const jIsTf1x = jAcUpper === "TRADFI_1X" || (jIsTf && !jAcUpper.includes("ETF"));
+    const jAl1v = jepaRec ? Number(jepaRec.jepa_al_v2 || 0) : 0;
+    const jHasAl2 = Boolean(jepaRec && jepaRec.jepa_al8_v2 !== undefined && jepaRec.jepa_al8_v2 !== null && Number.isFinite(Number(jepaRec.jepa_al8_v2)));
+    const jAl2v = jHasAl2 ? Number(jepaRec.jepa_al8_v2) : jAl1v;
     const jepaNormZone = jepaRec
-      ? (jepaRec.jepa_zone === "YELLOW" ? (Number(jepaRec.jepa_al_v2 || 0) < 0 ? "RED" : "GREEN") : jepaRec.jepa_zone)
+      ? (jepaRec.jepa_zone === "YELLOW" ? (jIsTf1x ? "GREEN" : ((jAl1v < 0 && jAl2v < 0) ? "RED" : "GREEN")) : jepaRec.jepa_zone)
       : "";
     let jepaNormTier = jepaRec ? String(jepaRec.jepa_tier || "").toUpperCase() : "";
     if (jepaRec && jepaNormTier !== "STRONG" && jepaNormTier !== "MILD" && jepaNormTier !== "RED") {
-      if (jepaNormZone === "RED") jepaNormTier = "RED";
-      else if (String(jepaRec.asset_class || "").toUpperCase().includes("TRADFI") || (Number(jepaRec.jepa_al_v2 || 0) >= 0.03 && (jepaRec.jepa_al8_v2 === undefined || jepaRec.jepa_al8_v2 === null || Number(jepaRec.jepa_al8_v2 || 0) >= 0.03))) jepaNormTier = "STRONG";
+      if (jIsTf1x && jepaNormZone !== "RED") jepaNormTier = "STRONG";
+      else if (jepaNormZone === "RED") jepaNormTier = "RED";
+      else if (jIsTf || (jAl1v >= 0.03 && (!jHasAl2 || jAl2v >= 0.03))) jepaNormTier = "STRONG";
       else jepaNormTier = "MILD";
     }
     const jepaCohTag = (jepaRec && (jepaRec.jepa_coh_trap || Number(jepaRec.jepa_coh || 0) >= 0.30)) ? " ⚠️COH" : "";
@@ -4119,6 +4146,11 @@
       fetchKlines(sym1h, "1h", 220).then(k1hFresh => {
         if (seq1h === state.loadSeq && sym1h === state.symbol && Array.isArray(k1hFresh) && k1hFresh.length) {
           state.klines1h = k1hFresh;
+        }
+      }).catch(() => {});
+      fetchKlines(sym1h, "4h", 220).then(k4hFresh => {
+        if (seq1h === state.loadSeq && sym1h === state.symbol && Array.isArray(k4hFresh) && k4hFresh.length) {
+          state.klines4h = k4hFresh;
         }
       }).catch(() => {});
     }
@@ -5217,7 +5249,7 @@
         box.innerHTML = `
           <div class="col-span-1 lg:col-span-2 kenzo-card p-6 border-amber-400/30 text-center space-y-2">
             <div class="text-2xl">📡</div>
-            <div class="text-sm font-bold text-white">Cặp ${formatDisplayPair(state.symbol)} hiện không có luồng trực tiếp trên Binance Futures công khai</div>
+            <div class="text-sm font-bold text-white">Cặp ${escapeHtml(formatDisplayPair(state.symbol))} hiện không có luồng trực tiếp trên Binance Futures công khai</div>
             <div class="text-xs text-gray-400">Có thể đây là mã cổ phiếu đang ngoài giờ giao dịch. Anh chọn mã khác ở thanh trên nhé.</div>
           </div>
         `;
@@ -5559,8 +5591,8 @@
       const hasDangerLong = hasBlockingTrapForSide(a.redTraps, "LONG");
       const hasDangerShort = hasBlockingTrapForSide(a.redTraps, "SHORT");
       const h1OrH4CounterLong = a.h1Trend === "BEAR" || a.h4Trend === "BEAR";
-      // [BOM #266 P1-11 FIX]: Đồng bộ 1-1 với evalEntryLight (L1996) & PC2 BOM #263 Smart H4 — miễn ALTCOIN SHORT khi H4=BULL!
-      const h1OrH4CounterShort = a.h1Trend === "BULL" || (a.h4Trend === "BULL" && a.assetKey !== "ALTCOIN");
+      // [BOM #266 P1-11 + BOM #267E C4 FIX]: Đồng bộ 1-1 với evalEntryLight & PC2 BOM #256 Smart H4 — miễn ALTCOIN & MAJOR SHORT khi H4=BULL!
+      const h1OrH4CounterShort = a.h1Trend === "BULL" || (a.h4Trend === "BULL" && a.assetKey !== "ALTCOIN" && a.assetKey !== "MAJOR");
       const isFomoLong = elgCode === "WARN_FOMO" || d1Pct >= 0.85 || d5Pct >= 3.5 || (a.rsi15 >= 74 && a.vwapZ >= 2.0);
       const isFomoShort = elgCode === "WARN_FOMO" || d1Pct <= -0.85 || d5Pct <= -3.5 || (a.rsi15 <= 26 && a.vwapZ <= -2.0);
       const isWickOrH1NeutralWarn = elgCode === "WARN_WICK" || elgCode === "WARN_H1_NEUTRAL" || elgCode === "WARN_FVG_1H";
@@ -5777,7 +5809,7 @@
         const fn = state.compassFlipNotice;
         blocks.push(`
           <div class="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/70 text-[12px] sm:text-[12.5px] font-black text-amber-200 sp-warn-pulse-amber flex flex-wrap items-center justify-between gap-2">
-            <span>🔄 ĐỔI PHA 2 GIỜ (PC2): La Bàn vừa xoay từ ${fn.from} → <strong>${fn.to}</strong> (MUA ${fn.long_wr}% vs BÁN ${fn.short_wr}% · Chênh ${fn.gap_pct >= 0 ? "+" : ""}${fn.gap_pct}%)!</span>
+            <span>🔄 ĐỔI PHA 2 GIỜ (PC2): La Bàn vừa xoay từ ${escapeHtml(fn.from)} → <strong>${escapeHtml(fn.to)}</strong> (MUA ${escapeHtml(fn.long_wr)}% vs BÁN ${escapeHtml(fn.short_wr)}% · Chênh ${fn.gap_pct >= 0 ? "+" : ""}${escapeHtml(fn.gap_pct)}%)!</span>
           </div>
         `);
       }
@@ -5848,6 +5880,7 @@
     state.klines5m = [];
     state.klines15m = [];
     state.klines1h = [];
+    state.klines4h = [];
     state.unsupportedSymbol = false;
     state.trades60s = [];
     state.cvdSeries1m = new Map();
@@ -5881,11 +5914,12 @@
     closeMainWs();
 
     try {
-      const [k1, k5, k15, k1h, k1d] = await Promise.all([
+      const [k1, k5, k15, k1h, k4h, k1d] = await Promise.all([
         fetchKlines(clean, "1m", 150, sig),
         fetchKlines(clean, "5m", 120, sig),
         fetchKlines(clean, "15m", 120, sig),
         fetchKlines(clean, "1h", 220, sig),
+        fetchKlines(clean, "4h", 220, sig).catch(() => []),
         fetchKlines(clean, "1d", 3, sig).catch(() => [])
       ]);
       if (mySeq !== state.loadSeq) return;
@@ -5900,6 +5934,7 @@
       state.klines5m = k5;
       state.klines15m = k15;
       state.klines1h = k1h;
+      state.klines4h = Array.isArray(k4h) ? k4h : [];
       if (Array.isArray(k1d) && k1d.length >= 2) {
         const prevDay = k1d[k1d.length - 2];
         const todayBar = k1d[k1d.length - 1];
