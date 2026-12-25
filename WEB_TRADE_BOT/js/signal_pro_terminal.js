@@ -196,6 +196,7 @@
     lastHtmlCache: new Map(),
     watchK5mCache: new Map(),
     watchK1hCache: new Map(),
+    watchK4hCache: new Map(),
     watchFundingCache: new Map(),
     isScanningWatchlist: false,
     pendingOpenSymbol: "",
@@ -950,10 +951,30 @@
     out.btc1hChg = Math.round(btc1hChg * 1000) / 1000;
     out.btc15mChg = Math.round(btc15mChg * 1000) / 1000;
 
-    // [BOM #251C + #252 S20 + #254 FIX]: Đồng bộ 1-1 Python — yêu cầu thuận ĐỒNG THỜI EMA200 4H + CVD 3h + CVD 6 nến 90p mới được Boost 1.25x!
+    // [BOM #251C + #252 S20 + #254 + #267F P1-7 FIX]: Tính EMA200 4H & EMA20/50 4H THẬT khi có k4h >= 51 nến (khớp 1-1 PC2 n >= 50)!
+    let ema200_4hOk = null;
+    let h4Ema20_50Ok = null;
+    if (Array.isArray(k4h) && k4h.length >= 51) {
+      const c4Closed = k4h.slice(0, -1).map(b => Number(b.close || 0)).filter(v => Number.isFinite(v) && v > 0);
+      if (c4Closed.length >= 50) {
+        const lastC4 = c4Closed[c4Closed.length - 1];
+        const e200_4hArr = computeEmaSeriesJs(c4Closed, 200);
+        const lastE200_4h = e200_4hArr[e200_4hArr.length - 1];
+        if (Number.isFinite(lastE200_4h) && lastE200_4h > 0) {
+          ema200_4hOk = isLong ? (lastC4 >= lastE200_4h) : (lastC4 <= lastE200_4h);
+        }
+        const e20_4hArr = computeEmaSeriesJs(c4Closed, 20);
+        const e50_4hArr = computeEmaSeriesJs(c4Closed, 50);
+        const lastE20_4h = e20_4hArr[e20_4hArr.length - 1];
+        const lastE50_4h = e50_4hArr[e50_4hArr.length - 1];
+        if (Number.isFinite(lastE20_4h) && Number.isFinite(lastE50_4h) && lastE50_4h > 0) {
+          h4Ema20_50Ok = isLong ? (lastE20_4h >= lastE50_4h) : (lastE20_4h <= lastE50_4h);
+        }
+      }
+    }
     const h4Up = String(h4Trend || "NEUTRAL").toUpperCase();
     const h4ExplicitOpposite = (h4Up === "BEAR" && isLong) || (h4Up === "BULL" && (!isLong));
-    const h4Aligned = (h4Up === "BULL") ? isLong : ((h4Up === "BEAR") ? (!isLong) : out.ema200_1hOk);
+    const h4Aligned = (ema200_4hOk !== null) ? ema200_4hOk : ((h4Up === "BULL") ? isLong : ((h4Up === "BEAR") ? (!isLong) : out.ema200_1hOk));
     const cvd3Avail = n15 >= 12;
     const cvd3Aligned = isLong ? (cvd3hRatio > 0.05) : (cvd3hRatio < -0.05);
     const cvd6Avail = n15 >= 6;
@@ -975,21 +996,8 @@
     const etf3xCounterCvdHit = (acKey251 === "TRADFI_ETF_3X") && cvd3Avail && (!cvd3Aligned);
     const cryptoCvd6OppHit = (acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && cvd6Avail && (!cvd6Aligned);
     const cryptoCvd3hOppHit = (acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && cvd3Avail && (!cvd3Aligned);
-    // [BOM #256 SMART H4 + BOM #267E C4 FIX]: Tính EMA200 4H thật khi có k4h >= 205 nến (khớp 1-1 PC2 WARN_COUNTER_EMA200_4H)!
-    let ema200_4hOk = null;
-    if (Array.isArray(k4h) && k4h.length >= 205) {
-      const c4Closed = k4h.slice(0, -1).map(b => Number(b.close || 0)).filter(v => Number.isFinite(v) && v > 0);
-      if (c4Closed.length >= 200) {
-        const e200_4hArr = computeEmaSeriesJs(c4Closed, 200);
-        const lastC4 = c4Closed[c4Closed.length - 1];
-        const lastE200_4h = e200_4hArr[e200_4hArr.length - 1];
-        if (Number.isFinite(lastE200_4h) && lastE200_4h > 0) {
-          ema200_4hOk = isLong ? (lastC4 >= lastE200_4h) : (lastC4 <= lastE200_4h);
-        }
-      }
-    }
     const h4SmartTarget256 = (acKey251 === "TRADFI_1X" || acKey251 === "TRADFI_ETF_3X" || ((acKey251 === "ALTCOIN" || acKey251 === "MAJOR") && isLong));
-    const h4SmartOppHit256 = h4SmartTarget256 && h4ExplicitOpposite;
+    const h4SmartOppHit256 = h4SmartTarget256 && ((h4Ema20_50Ok === false) || (h4Ema20_50Ok === null && h4ExplicitOpposite));
 
     if (out.climaxRvol) {
       out.passed = false;
@@ -2128,7 +2136,7 @@
       const isLongSidePoc = (vwap3Pat === "+++" || vwap3Pat === "-++");
       const counterHtfPoc = isLongSidePoc
         ? (h1Trend === "BEAR" || h4Trend === "BEAR")
-        : (h1Trend === "BULL" || (h4Trend === "BULL" && assetKey !== "ALTCOIN"));
+        : (h1Trend === "BULL" || (h4Trend === "BULL" && assetKey !== "ALTCOIN" && assetKey !== "MAJOR"));
       if (counterHtfPoc) {
         const tfHit = isLongSidePoc
           ? ((h1Trend === "BEAR" && h4Trend === "BEAR") ? "1H & 4H" : (h1Trend === "BEAR" ? "1H" : "4H"))
@@ -2980,7 +2988,7 @@
         // [BOM #267B + BOM #267D P2 FIX]: Phân tầng 3-Cấp Shadow (STRONG 1.0x / MILD 0.6x / RED 0x) — legacy YELLOW đối chiếu cả 2 chân trời al1h & al2h + miễn OOD TRADFI_1X!
         const acUpper = String(r.jepaAssetClass || "").toUpperCase();
         const isTf = acUpper.includes("TRADFI");
-        const isTf1x = acUpper === "TRADFI_1X" || (isTf && !acUpper.includes("ETF"));
+        const isTf1x = acUpper === "TRADFI_1X" || (isTf && !acUpper.includes("ETF") && !acUpper.includes("3X"));
         const al1v = Number(r.jepaAl1h || 0);
         const hasAl2 = r.jepaAl2h !== null && r.jepaAl2h !== undefined && Number.isFinite(Number(r.jepaAl2h));
         const al2v = hasAl2 ? Number(r.jepaAl2h) : al1v;
@@ -3125,7 +3133,7 @@
     // [BOM #267E C3 FIX]: Đồng bộ chuẩn 2 chân trời (al1h < 0 && al2h < 0) + miễn OOD TRADFI_1X cho badge trực tiếp (khớp 1-1 bảng kiểm định)!
     const jAcUpper = jepaRec ? String(jepaRec.asset_class || "").toUpperCase() : "";
     const jIsTf = jAcUpper.includes("TRADFI");
-    const jIsTf1x = jAcUpper === "TRADFI_1X" || (jIsTf && !jAcUpper.includes("ETF"));
+    const jIsTf1x = jAcUpper === "TRADFI_1X" || (jIsTf && !jAcUpper.includes("ETF") && !jAcUpper.includes("3X"));
     const jAl1v = jepaRec ? Number(jepaRec.jepa_al_v2 || 0) : 0;
     const jHasAl2 = Boolean(jepaRec && jepaRec.jepa_al8_v2 !== undefined && jepaRec.jepa_al8_v2 !== null && Number.isFinite(Number(jepaRec.jepa_al8_v2)));
     const jAl2v = jHasAl2 ? Number(jepaRec.jepa_al8_v2) : jAl1v;
@@ -4028,6 +4036,19 @@
     return k1h || [];
   }
 
+  async function fetchCached4hKlines(pair) {
+    const now = Date.now();
+    const cached = state.watchK4hCache.get(pair);
+    if (cached && (now - cached.ts) < 900000 && Array.isArray(cached.data) && cached.data.length >= 51) {
+      return cached.data;
+    }
+    const k4h = await fetchKlines(pair, "4h", 220);
+    if (Array.isArray(k4h) && k4h.length) {
+      state.watchK4hCache.set(pair, { ts: now, data: k4h });
+    }
+    return k4h || [];
+  }
+
   async function fetchCachedFunding(pair) {
     const now = Date.now();
     const cached = state.watchFundingCache.get(pair);
@@ -4063,13 +4084,14 @@
       const batch = [allPairs[idx]];
       for (const pair of batch) {
       try {
-        // [V4.1.1 PRO P1-1 FIX]: Quét ngầm lấy ĐỦ 60 nến 1m (VWAP 48p + CVD 60p) + 60 nến 5m (cache 60s, VWAP 4h) + 15m + 1h + Funding + Depth20!
-        const [k15, k5, k1, obSnap, k1h, fundSnap] = await Promise.all([
+        // [V4.1.1 PRO + BOM #267F P1-7 FIX]: Quét ngầm lấy ĐỦ 1m + 5m + 15m + 1h + 4h (cache 15p) + Funding + Depth20 để WARN_COUNTER_EMA200_4H & Smart H4 khớp 1-1 PC2!
+        const [k15, k5, k1, obSnap, k1h, k4h, fundSnap] = await Promise.all([
           fetchKlines(pair, "15m", 120),
           fetchCached5mKlines(pair),
           fetchKlines(pair, "1m", 60),
           fetchOrderbookRaw(pair),
           fetchCached1hKlines(pair),
+          fetchCached4hKlines(pair),
           fetchCachedFunding(pair)
         ]);
         if (!k15.length || !k1.length) continue;
@@ -4079,6 +4101,7 @@
           k5m: k5,
           k15m: k15,
           k1h: k1h,
+          k4h: k4h,
           orderbook: obSnap,
           trades60s: [],
           markPrice: k1[k1.length - 1].close,
@@ -5119,7 +5142,7 @@
     const sideBlocked = analysisObj && (
       elgC === "BLOCK" ||
       hasBlockingTrapForSide(analysisObj.redTraps, side) ||
-      (isLong ? (analysisObj.h1Trend === "BEAR" || analysisObj.h4Trend === "BEAR" || analysisObj.belowAll3Vwap) : (analysisObj.h1Trend === "BULL" || (analysisObj.h4Trend === "BULL" && analysisObj.assetKey !== "ALTCOIN") || analysisObj.aboveAll3Vwap))
+      (isLong ? (analysisObj.h1Trend === "BEAR" || analysisObj.h4Trend === "BEAR" || analysisObj.belowAll3Vwap) : (analysisObj.h1Trend === "BULL" || (analysisObj.h4Trend === "BULL" && analysisObj.assetKey !== "ALTCOIN" && analysisObj.assetKey !== "MAJOR") || analysisObj.aboveAll3Vwap))
     );
     const readyBorder = (score >= 6 && sideUnlocked)
       ? (isLong ? "border-emerald-400 shadow-lg shadow-emerald-500/20" : "border-rose-400 shadow-lg shadow-rose-500/20")
@@ -6394,7 +6417,7 @@
         : `• Phân lớp: ${qp.prof.label} · Ký quỹ: ${effMarginPct}% vốn × ${effLev}x`;
 
       const _elgQ = a.vwap3tf?.entryLight || {};
-      const _qBlocked = _elgQ.code === "BLOCK" || hasBlockingTrapForSide(a.redTraps, side) || (isLong ? (a.h1Trend === "BEAR" || a.h4Trend === "BEAR" || a.belowAll3Vwap) : (a.h1Trend === "BULL" || (a.h4Trend === "BULL" && a.assetKey !== "ALTCOIN") || a.aboveAll3Vwap));
+      const _qBlocked = _elgQ.code === "BLOCK" || hasBlockingTrapForSide(a.redTraps, side) || (isLong ? (a.h1Trend === "BEAR" || a.h4Trend === "BEAR" || a.belowAll3Vwap) : (a.h1Trend === "BULL" || (a.h4Trend === "BULL" && a.assetKey !== "ALTCOIN" && a.assetKey !== "MAJOR") || a.aboveAll3Vwap));
       const _qWarn = !_qBlocked && _elgQ.code !== (isLong ? "LONG_READY" : "SHORT_READY");
       const _qGuardHdr = _qBlocked
         ? `🚨 CẢNH BÁO NGHIÊM TRỌNG — ĐÈN ĐANG KHÓA (${_elgQ.label || "Bẫy Đỏ / Ngược 1H-4H"})!\nXác suất thua rất cao theo dữ liệu tháng 10–12. Bạn có CHẮC CHẮN vẫn muốn vào?\n\n`
