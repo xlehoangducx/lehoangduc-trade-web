@@ -4036,17 +4036,31 @@
     return k1h || [];
   }
 
+  // [BOM #267F P1-7 + BOM #267G P2-4/P2-5 FIX]: Chấp nhận cache hit cho coin mới (<51 nến 4H), fail-open try/catch riêng & chặn phình Map <= 64!
   async function fetchCached4hKlines(pair) {
     const now = Date.now();
     const cached = state.watchK4hCache.get(pair);
-    if (cached && (now - cached.ts) < 900000 && Array.isArray(cached.data) && cached.data.length >= 51) {
+    if (cached && (now - cached.ts) < 900000 && Array.isArray(cached.data) && cached.data.length > 0) {
       return cached.data;
     }
-    const k4h = await fetchKlines(pair, "4h", 220);
-    if (Array.isArray(k4h) && k4h.length) {
-      state.watchK4hCache.set(pair, { ts: now, data: k4h });
+    try {
+      const k4h = await fetchKlines(pair, "4h", 220);
+      if (Array.isArray(k4h) && k4h.length) {
+        state.watchK4hCache.set(pair, { ts: now, data: k4h });
+        if (state.watchK4hCache.size > 64) {
+          for (const [kOld, vOld] of state.watchK4hCache.entries()) {
+            if (state.watchK4hCache.size <= 64) break;
+            if (!vOld || (now - vOld.ts) >= 900000 || state.watchK4hCache.size > 64) {
+              state.watchK4hCache.delete(kOld);
+            }
+          }
+        }
+        return k4h;
+      }
+      return cached?.data || [];
+    } catch (_) {
+      return cached?.data || [];
     }
-    return k4h || [];
   }
 
   async function fetchCachedFunding(pair) {
