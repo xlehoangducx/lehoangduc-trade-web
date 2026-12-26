@@ -2728,10 +2728,11 @@
     const nowMs = Date.now();
     for (const row of state.verificationLog) {
       if (row.symbol !== pair) continue;
-      if (row.outcome === "TP1" || row.outcome === "SL" || row.outcome === "EXPIRED") continue;
+      if (row.finalized || row.outcome === "TP1" || row.outcome === "SL" || row.outcome === "EXPIRED") continue;
       if (row.ts && (nowMs - Number(row.ts)) > 60 * 60 * 1000) {
         if (row.outcome === "TRACKING") {
           row.outcome = "EXPIRED";
+          row.finalized = true;
           dirty = true;
         }
         continue;
@@ -2743,10 +2744,27 @@
       row.pnlPct = movePct;
       if (movePct > row.mfePct) row.mfePct = movePct;
       if (movePct < row.maePct) row.maePct = movePct;
-      if (row.mfePct >= row.tp1Pct) row.outcome = "TP1";
-      else if (row.maePct <= -row.slPct && row.outcome !== "BE") row.outcome = "SL";
-      else if (row.mfePct >= row.bePct) row.outcome = "BE";
-      else if (row.mfePct >= row.scalpPct) row.outcome = "SCALP";
+      // [BOM #267H P2-WEB-4 FIX]: Đồng bộ 1-1 với core/signal_pro_logger.py (BOM #215 P0-3) — đã chạm BE thì khóa cứng BE khi giá giật về sàn BE (+0.22% / ETF3x +0.40%)!
+      if (row.outcome === "BE") {
+        const beLockPct = (String(row.assetBadge || "").toUpperCase().includes("ETF") || Number(row.bePct || 0) >= 1.8) ? 0.40 : 0.22;
+        if (movePct <= beLockPct) {
+          row.outcome = "BE";
+          row.finalized = true;
+        } else if (row.mfePct >= row.tp1Pct) {
+          row.outcome = "TP1";
+          row.finalized = true;
+        }
+      } else if (row.mfePct >= row.tp1Pct) {
+        row.outcome = "TP1";
+        row.finalized = true;
+      } else if (row.maePct <= -row.slPct) {
+        row.outcome = "SL";
+        row.finalized = true;
+      } else if (row.mfePct >= row.bePct) {
+        row.outcome = "BE";
+      } else if (row.mfePct >= row.scalpPct) {
+        row.outcome = "SCALP";
+      }
       dirty = true;
     }
     if (dirty) {
@@ -3496,9 +3514,11 @@
   }
 
   async function fetchRecentAggTrades(symbol, mySeq, signal) {
+    if (Date.now() < Number(state.fapiBackoffUntil || 0)) return;
     try {
       const res = await fetch(`${FAPI_BASE}/fapi/v1/aggTrades?symbol=${encodeURIComponent(symbol)}&limit=500`, signal ? { signal } : undefined);
-      if (!res.ok || mySeq !== state.loadSeq) return;
+      if (!res.ok) { markFapiRateLimit(res.status); return; }
+      if (mySeq !== state.loadSeq) return;
       const arr = await res.json();
       if (!Array.isArray(arr) || mySeq !== state.loadSeq) return;
       const nowMs = Date.now();
@@ -3517,9 +3537,11 @@
   }
 
   async function fetchOrderbookSnapshot(symbol, mySeq, signal) {
+    if (Date.now() < Number(state.fapiBackoffUntil || 0)) return;
     try {
       const res = await fetch(`${FAPI_BASE}/fapi/v1/depth?symbol=${encodeURIComponent(symbol)}&limit=20`, signal ? { signal } : undefined);
-      if (!res.ok || mySeq !== state.loadSeq) return;
+      if (!res.ok) { markFapiRateLimit(res.status); return; }
+      if (mySeq !== state.loadSeq) return;
       const d = await res.json();
       if (!d || mySeq !== state.loadSeq) return;
       const bids = (d.bids || []).map(x => [Number(x[0]), Number(x[1])]);
@@ -3906,24 +3928,32 @@
   }
 
   function ensureBtcLeaderStream(forceReconnect = false) {
+    const now = Date.now();
+    // [BOM #267H P1-WEB FIX]: Không giết socket đang CONNECTING (readyState === 0 < 10s), chống bão reconnect mỗi 1s & tuân thủ cầu dao 418/429!
     if (!forceReconnect && state.btcWs && state.btcWs.readyState <= 1) return;
+    if (forceReconnect && state.btcWs && state.btcWs.readyState === 0 && (now - Number(state.btcConnectStartTs || 0)) < 10000) return;
     if (state.btcWs) {
       try { state.btcWs.onclose = null; state.btcWs.onerror = null; state.btcWs.close(); } catch (_) {}
       state.btcWs = null;
     }
-    Promise.all([
-      fetchKlines("BTCUSDT", "1m", 150),
-      fetchKlines("BTCUSDT", "5m", 120),
-      fetchKlines("BTCUSDT", "15m", 120),
-      fetchKlines("BTCUSDT", "1h", 120)
-    ]).then(([k1, k5, k15, k1h]) => {
-      if (Array.isArray(k1) && k1.length) state.btc.klines1m = k1;
-      if (Array.isArray(k5) && k5.length) state.btc.klines5m = k5;
-      if (Array.isArray(k15) && k15.length) state.btc.klines15m = k15;
-      if (Array.isArray(k1h) && k1h.length) state.btc.klines1h = k1h;
-      state.btc.lastMsgTs = Date.now();
-      updateBtcStats();
-    }).catch(() => {});
+    state.lastBtcEnsureTs = now;
+    state.btcConnectStartTs = now;
+    if (now >= Number(state.fapiBackoffUntil || 0) && (now - Number(state.lastBtcRestSeedTs || 0)) >= 15000) {
+      state.lastBtcRestSeedTs = now;
+      Promise.all([
+        fetchKlines("BTCUSDT", "1m", 150),
+        fetchKlines("BTCUSDT", "5m", 120),
+        fetchKlines("BTCUSDT", "15m", 120),
+        fetchKlines("BTCUSDT", "1h", 120)
+      ]).then(([k1, k5, k15, k1h]) => {
+        if (Array.isArray(k1) && k1.length) state.btc.klines1m = k1;
+        if (Array.isArray(k5) && k5.length) state.btc.klines5m = k5;
+        if (Array.isArray(k15) && k15.length) state.btc.klines15m = k15;
+        if (Array.isArray(k1h) && k1h.length) state.btc.klines1h = k1h;
+        state.btc.lastMsgTs = Date.now();
+        updateBtcStats();
+      }).catch(() => {});
+    }
     try {
       const ws = new WebSocket(`${WS_MARKET_BASE}btcusdt@kline_1m/btcusdt@kline_5m/btcusdt@kline_15m/btcusdt@kline_1h`);
       state.btcWs = ws;
@@ -3992,9 +4022,15 @@
   }
 
   async function fetchOrderbookRaw(symbol) {
+    if (Date.now() < Number(state.fapiBackoffUntil || 0)) {
+      return { bids: [], asks: [], bestBid: 0, bestAsk: 0, wallEvent: null };
+    }
     try {
       const res = await fetch(`${FAPI_BASE}/fapi/v1/depth?symbol=${encodeURIComponent(symbol)}&limit=20`);
-      if (!res.ok) return { bids: [], asks: [], bestBid: 0, bestAsk: 0 };
+      if (!res.ok) {
+        markFapiRateLimit(res.status);
+        return { bids: [], asks: [], bestBid: 0, bestAsk: 0, wallEvent: null };
+      }
       const d = await res.json();
       const bids = (d?.bids || []).map(x => [Number(x[0]), Number(x[1])]);
       const asks = (d?.asks || []).map(x => [Number(x[0]), Number(x[1])]);
@@ -4010,30 +4046,57 @@
     }
   }
 
+  // [BOM #267H P2-WEB-3 FIX]: Đồng bộ cache hit length > 0 cho coin mới niêm yết, fail-open try/catch & chặn phình Map <= 64!
   async function fetchCached5mKlines(pair) {
     const now = Date.now();
     const cached = state.watchK5mCache.get(pair);
-    if (cached && (now - cached.ts) < 60000 && Array.isArray(cached.data) && cached.data.length >= 48) {
+    if (cached && (now - cached.ts) < 60000 && Array.isArray(cached.data) && cached.data.length > 0) {
       return cached.data;
     }
-    const k5m = await fetchKlines(pair, "5m", 60);
-    if (Array.isArray(k5m) && k5m.length) {
-      state.watchK5mCache.set(pair, { ts: now, data: k5m });
+    try {
+      const k5m = await fetchKlines(pair, "5m", 60);
+      if (Array.isArray(k5m) && k5m.length) {
+        state.watchK5mCache.set(pair, { ts: now, data: k5m });
+        if (state.watchK5mCache.size > 64) {
+          for (const [kOld, vOld] of state.watchK5mCache.entries()) {
+            if (state.watchK5mCache.size <= 64) break;
+            if (!vOld || (now - vOld.ts) >= 60000 || state.watchK5mCache.size > 64) {
+              state.watchK5mCache.delete(kOld);
+            }
+          }
+        }
+        return k5m;
+      }
+      return cached?.data || [];
+    } catch (_) {
+      return cached?.data || [];
     }
-    return k5m || [];
   }
 
   async function fetchCached1hKlines(pair) {
     const now = Date.now();
     const cached = state.watchK1hCache.get(pair);
-    if (cached && (now - cached.ts) < 300000 && Array.isArray(cached.data) && cached.data.length >= 25) {
+    if (cached && (now - cached.ts) < 300000 && Array.isArray(cached.data) && cached.data.length > 0) {
       return cached.data;
     }
-    const k1h = await fetchKlines(pair, "1h", 220);
-    if (Array.isArray(k1h) && k1h.length) {
-      state.watchK1hCache.set(pair, { ts: now, data: k1h });
+    try {
+      const k1h = await fetchKlines(pair, "1h", 220);
+      if (Array.isArray(k1h) && k1h.length) {
+        state.watchK1hCache.set(pair, { ts: now, data: k1h });
+        if (state.watchK1hCache.size > 64) {
+          for (const [kOld, vOld] of state.watchK1hCache.entries()) {
+            if (state.watchK1hCache.size <= 64) break;
+            if (!vOld || (now - vOld.ts) >= 300000 || state.watchK1hCache.size > 64) {
+              state.watchK1hCache.delete(kOld);
+            }
+          }
+        }
+        return k1h;
+      }
+      return cached?.data || [];
+    } catch (_) {
+      return cached?.data || [];
     }
-    return k1h || [];
   }
 
   // [BOM #267F P1-7 + BOM #267G P2-4/P2-5 FIX]: Chấp nhận cache hit cho coin mới (<51 nến 4H), fail-open try/catch riêng & chặn phình Map <= 64!
@@ -4069,9 +4132,15 @@
     if (cached && (now - cached.ts) < 60000) {
       return cached;
     }
+    if (now < Number(state.fapiBackoffUntil || 0)) {
+      return cached || { fundingRate: 0, nextFundingTime: 0 };
+    }
     try {
       const res = await fetch(`${FAPI_BASE}/fapi/v1/premiumIndex?symbol=${encodeURIComponent(pair)}`);
-      if (!res.ok) return cached || { fundingRate: 0, nextFundingTime: 0 };
+      if (!res.ok) {
+        markFapiRateLimit(res.status);
+        return cached || { fundingRate: 0, nextFundingTime: 0 };
+      }
       const d = await res.json();
       const item = {
         ts: now,
@@ -4170,11 +4239,17 @@
   async function resyncStaleCandlesIfNeeded(forceNow = false) {
     if (!state.activeTab || state.unsupportedSymbol) return;
     const now = Date.now();
-    // [V3.0.3 PRO WATCHDOG]: Luôn hồi sinh luồng BTC 1m nếu đóng băng > 15s hoặc rớt WS (chống treo khiên BTC Flash!)
+    const inFapiBackoff = now < Number(state.fapiBackoffUntil || 0);
+    // [V3.0.3 PRO + BOM #267H P1-WEB FIX]: Hồi sinh luồng BTC 1m nếu rớt WS hoặc treo > 15s,
+    // NHƯNG KHÔNG giết socket đang CONNECTING (readyState === 0 < 10s) và giãn nhịp tối thiểu 5s chống bão 418!
     const btcStaleMs = now - Number(state.btc.lastMsgTs || 0);
-    if (!state.btcWs || state.btcWs.readyState !== 1 || btcStaleMs > 15000) {
+    const btcConnecting = Boolean(state.btcWs && state.btcWs.readyState === 0);
+    const btcConnectHung = btcConnecting && (now - Number(state.btcConnectStartTs || 0)) >= 10000;
+    const btcNeedsReconnect = !state.btcWs || state.btcWs.readyState > 1 || btcConnectHung || (state.btcWs.readyState === 1 && btcStaleMs > 15000);
+    if (btcNeedsReconnect && (now - Number(state.lastBtcEnsureTs || 0)) >= 5000) {
       ensureBtcLeaderStream(true);
     }
+    if (inFapiBackoff) return;
     // [V4.1.1 PRO P1-5 FIX]: Làm mới định kỳ klines1h (60 nến) mỗi 10 phút để h1Trend & PDH/PDL luôn tươi khi treo tab lâu!
     if (state.loadedSymbol === state.symbol && (now - Number(state.lastK1hRefreshTs || 0)) > 600000) {
       state.lastK1hRefreshTs = now;

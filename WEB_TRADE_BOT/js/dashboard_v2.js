@@ -538,27 +538,28 @@ presetButtons.forEach(btn => {
 
 
 
+    // [BOM #267H P2-WEB-2 FIX]: Đồng bộ trần đòn bẩy 1..5x của PC2 cho toàn bộ preset vốn
     if (val <= 60) {
 
-      inputLeverage.value = 10;
+      inputLeverage.value = 5;
 
       inputMaxTrades.value = 2;
 
     } else if (val <= 100) {
 
-      inputLeverage.value = 10;
+      inputLeverage.value = 5;
 
       inputMaxTrades.value = 2;
 
     } else if (val <= 300) {
 
-      inputLeverage.value = 8;
+      inputLeverage.value = 5;
 
       inputMaxTrades.value = 3;
 
     } else if (val <= 500) {
 
-      inputLeverage.value = 6;
+      inputLeverage.value = 5;
 
       inputMaxTrades.value = 4;
 
@@ -599,7 +600,7 @@ function updateCloudLiveSimulator() {
   const levInput = document.getElementById("inputLeverage");
   const posInput = document.getElementById("inputMaxTrades");
 
-  const leverage = Math.max(1, Number(levInput ? levInput.value : 10) || 10);
+  const leverage = Math.min(5, Math.max(1, Number(levInput ? levInput.value : 5) || 5));
   const slots = Math.max(1, Number(posInput ? posInput.value : 2) || 2);
 
   // Vốn Live đọc 100% động từ Binance API Telemetry (không hardcode)
@@ -1040,7 +1041,7 @@ document.getElementById("btnEmergencyClose")?.addEventListener("click", (e) => {
 
 document.getElementById("btnSaveConfig")?.addEventListener("click", (e) => {
 
-  const lev = parseInt(inputLeverage.value) || 10;
+  const lev = Math.min(5, Math.max(1, parseInt(inputLeverage.value) || 5));
 
   const trades = parseInt(inputMaxTrades.value) || 2;
 
@@ -2941,31 +2942,24 @@ function listenToBotTelemetry(userId, isAdmin) {
 
 
 
-      // Chưa có dữ liệu telemetry
-
-
+      // Chưa có dữ liệu telemetry — [BOM #267H P2-WEB-1 FIX]: Guard null toàn bộ DOM node tránh TypeError ở tài khoản mới!
 
       if (badgeText) badgeText.textContent = "OFFLINE (CHỜ KẾT NỐI)";
 
+      const elBal0 = document.getElementById("statBalance");
+      if (elBal0) elBal0.textContent = "0.00";
 
+      const elPnl0 = document.getElementById("statDailyPnl");
+      if (elPnl0) elPnl0.textContent = "0.0000";
 
-      document.getElementById("statBalance").textContent = "0.00";
+      const elWr0 = document.getElementById("statWinRate");
+      if (elWr0) elWr0.textContent = "0.0%";
 
+      const elOpen0 = document.getElementById("statOpenPositions");
+      if (elOpen0) elOpen0.textContent = "0 / 2";
 
-
-      document.getElementById("statDailyPnl").textContent = "0.0000";
-
-
-
-      document.getElementById("statWinRate").textContent = "0.0%";
-
-
-
-      document.getElementById("statOpenPositions").textContent = "0 / 2";
-
-
-
-      document.getElementById("statBalanceSub").textContent = "Chưa kết nối bot cá nhân";
+      const elSub0 = document.getElementById("statBalanceSub");
+      if (elSub0) elSub0.textContent = "Chưa kết nối bot cá nhân";
 
 
 
