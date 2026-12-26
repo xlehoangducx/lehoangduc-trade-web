@@ -147,10 +147,13 @@ navTabs.forEach(tab => {
       }
     });
 
-    // [BOM #267I P1-6 FIX]: Dọn sạch interval REST klines 2.5s của Portfolio Navigator khi chuyển sang tab khác để tránh rò rỉ REST gây 418!
-    if (targetTab !== "tab-portfolio" && targetTab !== "tab-navigator" && window._portfolioLiveTickerInterval) {
-      clearInterval(window._portfolioLiveTickerInterval);
-      window._portfolioLiveTickerInterval = null;
+    // [BOM #267I P1-6 + BOM #267J P2 FIX]: Dọn sạch interval REST klines 2.5s & tăng seq để hủy cuộc gọi loadPortfolioChart đang await tránh rò rỉ!
+    if (targetTab !== "tab-portfolio" && targetTab !== "tab-navigator") {
+      window._portfolioChartLoadSeq = (window._portfolioChartLoadSeq || 0) + 1;
+      if (window._portfolioLiveTickerInterval) {
+        clearInterval(window._portfolioLiveTickerInterval);
+        window._portfolioLiveTickerInterval = null;
+      }
     }
 
     if (window.SignalProTerminal) {
@@ -3690,9 +3693,14 @@ let allPricesFetchedTs = 0;
 // Nạp toàn bộ giá thời gian thực từ Binance Futures (500+ cặp chỉ trong 1 request <100ms)
 async function refreshAllPrices() {
   const now = Date.now();
+  if (now < Number(window._tmFapiBackoffUntil || 0)) return;
   if (now - allPricesFetchedTs < 12000 && Object.keys(priceCache).length > 20) return;
   try {
     const res = await fetch("https://fapi.binance.com/fapi/v1/ticker/price");
+    if (res.status === 418 || res.status === 429) {
+      window._tmFapiBackoffUntil = Date.now() + 120000;
+      return;
+    }
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data)) {
@@ -4817,9 +4825,18 @@ async function loadPortfolioChart(symbol, interval) {
       return;
     }
 
-    // Nạp đầy đủ 1000 nến để hiển thị trọn vẹn nhiều ngày/tuần/tháng lịch sử
+    // Nạp đầy đủ 1000 nến để hiển thị trọn vẹn nhiều ngày/tuần/tháng lịch sử ([BOM #267J P2 FIX]: tuân thủ cầu dao 418/429 dùng chung!)
+    if (Date.now() < Number(window._tmFapiBackoffUntil || 0)) {
+      if (spinner) spinner.classList.add("hidden");
+      return;
+    }
     const url = `https://fapi.binance.com/fapi/v1/klines?symbol=${cleanSym}&interval=${interval}&limit=1000`;
     const res = await fetch(url);
+    if (res.status === 418 || res.status === 429) {
+      window._tmFapiBackoffUntil = Date.now() + 120000;
+      if (spinner) spinner.classList.add("hidden");
+      return;
+    }
     if (!res.ok) throw new Error(`Binance API error: ${res.status}`);
     const rawKlines = await res.json();
     if (myChartSeq !== window._portfolioChartLoadSeq) return;
@@ -5567,10 +5584,14 @@ async function renderUserHoldings() {
     const clean = h.symbol.replace('/', '').toUpperCase();
     let curPrice = h.entryPrice * 1.025;
     try {
-      const pRes = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${clean}USDT`);
-      if (pRes.ok) {
-        const pData = await pRes.json();
-        curPrice = parseFloat(pData.price) || curPrice;
+      if (Date.now() >= Number(window._tmFapiBackoffUntil || 0)) {
+        const pRes = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${clean}USDT`);
+        if (pRes.status === 418 || pRes.status === 429) {
+          window._tmFapiBackoffUntil = Date.now() + 120000;
+        } else if (pRes.ok) {
+          const pData = await pRes.json();
+          curPrice = parseFloat(pData.price) || curPrice;
+        }
       }
     } catch (e) {}
 

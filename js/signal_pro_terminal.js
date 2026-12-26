@@ -3525,7 +3525,7 @@
   }
 
   async function fetchRecentAggTrades(symbol, mySeq, signal) {
-    if (Date.now() < Number(state.fapiBackoffUntil || 0)) return;
+    if (Date.now() < getSharedFapiBackoffUntil()) return;
     try {
       const res = await fetch(`${FAPI_BASE}/fapi/v1/aggTrades?symbol=${encodeURIComponent(symbol)}&limit=500`, signal ? { signal } : undefined);
       if (!res.ok) { markFapiRateLimit(res.status); return; }
@@ -3548,7 +3548,7 @@
   }
 
   async function fetchOrderbookSnapshot(symbol, mySeq, signal) {
-    if (Date.now() < Number(state.fapiBackoffUntil || 0)) return;
+    if (Date.now() < getSharedFapiBackoffUntil()) return;
     try {
       const res = await fetch(`${FAPI_BASE}/fapi/v1/depth?symbol=${encodeURIComponent(symbol)}&limit=20`, signal ? { signal } : undefined);
       if (!res.ok) { markFapiRateLimit(res.status); return; }
@@ -3567,7 +3567,7 @@
   }
 
   async function fetchOpenInterestAndFunding(symbol, mySeq = state.loadSeq, signal = undefined) {
-    if (Date.now() < Number(state.fapiBackoffUntil || 0)) return;
+    if (Date.now() < getSharedFapiBackoffUntil()) return;
     try {
       const opts = signal ? { signal } : undefined;
       const [oiHistRes, premRes] = await Promise.all([
@@ -3660,6 +3660,19 @@
 
   // ====== 7. WEBSOCKET REAL-TIME 60FPS (CẬP NHẬT TỪNG TICK NGAY LẬP TỨC NHƯ APP BINANCE) ======
   function closeMainWs() {
+    // [BOM #267J P1-6 FIX]: Hủy sạch timer reconnect mồ côi của mainWs/publicWs để không bao giờ ngắt nhầm socket mới khỏe!
+    if (state.mainWsReconnectTimer) {
+      clearTimeout(state.mainWsReconnectTimer);
+      state.mainWsReconnectTimer = null;
+    }
+    if (state.publicWsReconnectTimer) {
+      clearTimeout(state.publicWsReconnectTimer);
+      state.publicWsReconnectTimer = null;
+    }
+    if (state.loadRetryTimer) {
+      clearTimeout(state.loadRetryTimer);
+      state.loadRetryTimer = null;
+    }
     if (state._fastRafId) {
       try {
         if (typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(state._fastRafId);
@@ -3890,12 +3903,16 @@
     };
 
     const openPublicWs = () => {
+      if (state.publicWsReconnectTimer) {
+        clearTimeout(state.publicWsReconnectTimer);
+        state.publicWsReconnectTimer = null;
+      }
       if (state.publicWs) {
         try { state.publicWs.onclose = null; state.publicWs.onerror = null; state.publicWs.close(); } catch (_) {}
         state.publicWs = null;
       }
       try {
-        // [BOM #267I P1-7 FIX]: Ghi mốc bắt tay CONNECTING + exponential backoff (2.5s -> 20s) tránh bão reconnect!
+        // [BOM #267I P1-7 + BOM #267J P1-6 FIX]: Ghi mốc bắt tay CONNECTING + lưu timer handle + exponential backoff (2.5s -> 20s)!
         state.publicWsConnectStartTs = Date.now();
         const pws = new WebSocket(WS_PUBLIC_BASE + publicStreams);
         state.publicWs = pws;
@@ -3911,7 +3928,9 @@
             const pDelay = Math.min(20000, Number(state.publicWsReconnectDelayMs || 2500));
             state.publicWsReconnectDelayMs = Math.min(20000, Math.round(pDelay * 1.6));
             const waitMs = Math.max(pDelay, Math.max(0, getSharedFapiBackoffUntil() - Date.now()));
-            setTimeout(() => {
+            if (state.publicWsReconnectTimer) clearTimeout(state.publicWsReconnectTimer);
+            state.publicWsReconnectTimer = setTimeout(() => {
+              state.publicWsReconnectTimer = null;
               if (state.activeTab && mySeq === state.loadSeq && state.symbol === normalizePair(symbol)) openPublicWs();
             }, Math.min(waitMs, 30000));
           }
@@ -3920,6 +3939,10 @@
     };
 
     try {
+      if (state.mainWsReconnectTimer) {
+        clearTimeout(state.mainWsReconnectTimer);
+        state.mainWsReconnectTimer = null;
+      }
       state.mainWsConnectStartTs = Date.now();
       state.lastMainWsEnsureTs = Date.now();
       const ws = new WebSocket(WS_MARKET_BASE + marketStreams);
@@ -3941,7 +3964,9 @@
           const mDelay = Math.min(20000, Number(state.mainWsReconnectDelayMs || 2500));
           state.mainWsReconnectDelayMs = Math.min(20000, Math.round(mDelay * 1.6));
           const waitMs = Math.max(mDelay, Math.max(0, getSharedFapiBackoffUntil() - Date.now()));
-          setTimeout(() => {
+          if (state.mainWsReconnectTimer) clearTimeout(state.mainWsReconnectTimer);
+          state.mainWsReconnectTimer = setTimeout(() => {
+            state.mainWsReconnectTimer = null;
             if (state.activeTab && mySeq === state.loadSeq && state.symbol === normalizePair(symbol)) connectMainWs(symbol, mySeq);
           }, Math.min(waitMs, 30000));
         }
@@ -3952,16 +3977,20 @@
 
   function ensureBtcLeaderStream(forceReconnect = false) {
     const now = Date.now();
-    // [BOM #267H P1-WEB FIX]: Không giết socket đang CONNECTING (readyState === 0 < 10s), chống bão reconnect mỗi 1s & tuân thủ cầu dao 418/429!
+    // [BOM #267H P1-WEB + BOM #267J P1-5 FIX]: Không giết socket đang CONNECTING (readyState === 0 < 10s), chống bão reconnect & tuân thủ cầu dao 418/429 dùng chung!
     if (!forceReconnect && state.btcWs && state.btcWs.readyState <= 1) return;
     if (forceReconnect && state.btcWs && state.btcWs.readyState === 0 && (now - Number(state.btcConnectStartTs || 0)) < 10000) return;
+    if (state.btcReconnectTimer) {
+      clearTimeout(state.btcReconnectTimer);
+      state.btcReconnectTimer = null;
+    }
     if (state.btcWs) {
       try { state.btcWs.onclose = null; state.btcWs.onerror = null; state.btcWs.close(); } catch (_) {}
       state.btcWs = null;
     }
     state.lastBtcEnsureTs = now;
     state.btcConnectStartTs = now;
-    if (now >= Number(state.fapiBackoffUntil || 0) && (now - Number(state.lastBtcRestSeedTs || 0)) >= 15000) {
+    if (now >= getSharedFapiBackoffUntil() && (now - Number(state.lastBtcRestSeedTs || 0)) >= 15000) {
       state.lastBtcRestSeedTs = now;
       Promise.all([
         fetchKlines("BTCUSDT", "1m", 150),
@@ -4045,7 +4074,7 @@
   }
 
   async function fetchOrderbookRaw(symbol) {
-    if (Date.now() < Number(state.fapiBackoffUntil || 0)) {
+    if (Date.now() < getSharedFapiBackoffUntil()) {
       return { bids: [], asks: [], bestBid: 0, bestAsk: 0, wallEvent: null };
     }
     try {
@@ -4155,7 +4184,7 @@
     if (cached && (now - cached.ts) < 60000) {
       return cached;
     }
-    if (now < Number(state.fapiBackoffUntil || 0)) {
+    if (now < getSharedFapiBackoffUntil()) {
       return cached || { fundingRate: 0, nextFundingTime: 0 };
     }
     try {
@@ -4189,7 +4218,7 @@
   // [V4.1.3 PRO + V4.1.19 PRO 418/429 GUARD]: Quét Watchlist xoay vòng giãn nhịp (1 mã/3s) & tự dừng 120s nếu Binance báo 418/429!
   async function scanWatchlistOnce() {
     if (!state.activeTab || !state.autoWatchEnabled || state.isScanningWatchlist) return;
-    if (Date.now() < Number(state.fapiBackoffUntil || 0)) return;
+    if (Date.now() < getSharedFapiBackoffUntil()) return;
     const allPairs = getAllScanPairs().filter(p => p && p !== state.symbol);
     if (!allPairs.length) return;
     state.isScanningWatchlist = true;
@@ -4271,17 +4300,17 @@
   async function resyncStaleCandlesIfNeeded(forceNow = false) {
     if (!state.activeTab || state.unsupportedSymbol) return;
     const now = Date.now();
-    const inFapiBackoff = now < Number(state.fapiBackoffUntil || 0);
-    // [V3.0.3 PRO + BOM #267H P1-WEB FIX]: Hồi sinh luồng BTC 1m nếu rớt WS hoặc treo > 15s,
-    // NHƯNG KHÔNG giết socket đang CONNECTING (readyState === 0 < 10s) và giãn nhịp tối thiểu 5s chống bão 418!
+    const inFapiBackoff = now < getSharedFapiBackoffUntil();
+    if (inFapiBackoff) return;
+    // [V3.0.3 PRO + BOM #267H/J P1-6 FIX]: Hồi sinh luồng BTC 1m nếu rớt WS hoặc treo > 15s,
+    // tôn trọng btcReconnectTimer exponential backoff & không giết socket đang CONNECTING!
     const btcStaleMs = now - Number(state.btc.lastMsgTs || 0);
     const btcConnecting = Boolean(state.btcWs && state.btcWs.readyState === 0);
     const btcConnectHung = btcConnecting && (now - Number(state.btcConnectStartTs || 0)) >= 10000;
     const btcNeedsReconnect = !state.btcWs || state.btcWs.readyState > 1 || btcConnectHung || (state.btcWs.readyState === 1 && btcStaleMs > 15000);
-    if (btcNeedsReconnect && (now - Number(state.lastBtcEnsureTs || 0)) >= 5000) {
+    if (btcNeedsReconnect && !state.btcReconnectTimer && (now - Number(state.lastBtcEnsureTs || 0)) >= 5000) {
       ensureBtcLeaderStream(true);
     }
-    if (inFapiBackoff) return;
     // [V4.1.1 PRO P1-5 FIX]: Làm mới định kỳ klines1h (60 nến) mỗi 10 phút để h1Trend & PDH/PDL luôn tươi khi treo tab lâu!
     if (state.loadedSymbol === state.symbol && (now - Number(state.lastK1hRefreshTs || 0)) > 600000) {
       state.lastK1hRefreshTs = now;
@@ -4331,7 +4360,7 @@
         fetchOrderbookSnapshot(sym, mySeq)
       ]);
       if (mySeq !== state.loadSeq) return;
-      // [BOM #267I P1-7 FIX]: Không cắt ngang mainWs/publicWs đang CONNECTING (readyState === 0 < 10s) và giãn nhịp reconnect >= 5s!
+      // [BOM #267I P1-7 + BOM #267J P1-6 FIX]: Không cắt ngang mainWs/publicWs đang CONNECTING (<10s) và tôn trọng reconnect timer backoff!
       const _nowWs267i = Date.now();
       const _mainConn = Boolean(state.mainWs && state.mainWs.readyState === 0);
       const _pubConn = Boolean(state.publicWs && state.publicWs.readyState === 0);
@@ -4339,7 +4368,8 @@
       const _pubHung = _pubConn && (_nowWs267i - Number(state.publicWsConnectStartTs || 0)) >= 10000;
       const _mainBad = !state.mainWs || state.mainWs.readyState > 1 || _mainHung || (state.mainWs.readyState === 1 && staleMs > 12000);
       const _pubBad = !state.publicWs || state.publicWs.readyState > 1 || _pubHung;
-      if ((_mainBad || _pubBad) && (_nowWs267i - Number(state.lastMainWsEnsureTs || 0)) >= 5000) {
+      const _wsTimerPending = Boolean(state.mainWsReconnectTimer || state.publicWsReconnectTimer);
+      if ((_mainBad || _pubBad) && !_wsTimerPending && (_nowWs267i - Number(state.lastMainWsEnsureTs || 0)) >= 5000) {
         connectMainWs(sym, mySeq);
       }
       // [V2.5 FIX]: Giữ nguyên đúng vùng biểu đồ người dùng đang kéo xem (preserveViewport=true), KHÔNG giật ngược!
@@ -6114,6 +6144,24 @@
     } catch (err) {
       if (mySeq !== state.loadSeq || (err && err.name === "AbortError")) return;
       state.isLoadingSymbol = false;
+      // [BOM #267J P1-4 FIX]: Nếu lỗi do cầu dao 418/429 (FAPI_BACKOFF_ACTIVE), TUYỆT ĐỐI KHÔNG gắn unsupportedSymbol=true!
+      // Tự hẹn tải lại sau khi hết đếm ngược backoff để không khóa chết mã hợp lệ (BTCUSDT/ETHUSDT...).
+      const _errMsg = String((err && err.message) || "");
+      const _backoffLeftMs = Math.max(0, getSharedFapiBackoffUntil() - Date.now());
+      if (_errMsg === "FAPI_BACKOFF_ACTIVE" || /HTTP (418|429)/.test(_errMsg) || _backoffLeftMs > 0) {
+        const _waitSec = Math.max(1, Math.ceil(_backoffLeftMs / 1000));
+        state.unsupportedSymbol = false;
+        state.streamStatus = `⏸️ Tạm giãn tải ${formatDisplayPair(clean)} (${_waitSec}s bảo vệ IP 418/429) — tự mở lại...`;
+        if (state.loadRetryTimer) clearTimeout(state.loadRetryTimer);
+        state.loadRetryTimer = setTimeout(() => {
+          state.loadRetryTimer = null;
+          if (state.activeTab && mySeq === state.loadSeq && state.symbol === clean) {
+            loadSymbol(clean);
+          }
+        }, Math.min(125000, Math.max(3000, _backoffLeftMs + 500)));
+        renderUI(false);
+        return;
+      }
       state.unsupportedSymbol = true;
       state.streamStatus = `⚠️ Không có luồng Binance cho ${formatDisplayPair(clean)}`;
       renderUI(false);
