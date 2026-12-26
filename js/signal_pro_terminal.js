@@ -2312,9 +2312,15 @@
     return null;
   }
 
+  function getSharedFapiBackoffUntil() {
+    return Math.max(Number(state.fapiBackoffUntil || 0), Number(window._tmFapiBackoffUntil || 0));
+  }
+
   function markFapiRateLimit(status) {
     if (status === 418 || status === 429) {
-      state.fapiBackoffUntil = Date.now() + 120000;
+      const until = Date.now() + 120000;
+      state.fapiBackoffUntil = Math.max(Number(state.fapiBackoffUntil || 0), until);
+      window._tmFapiBackoffUntil = Math.max(Number(window._tmFapiBackoffUntil || 0), until);
       state.lastAutoAckText = "⏸️ Tạm giãn quét Web 120s bảo vệ IP Binance PC2 (HTTP " + status + ")";
       updateAutoStatusPill();
     }
@@ -2730,11 +2736,12 @@
       if (row.symbol !== pair) continue;
       if (row.finalized || row.outcome === "TP1" || row.outcome === "SL" || row.outcome === "EXPIRED") continue;
       if (row.ts && (nowMs - Number(row.ts)) > 60 * 60 * 1000) {
+        // [BOM #267I P2-2 FIX]: Đồng bộ 1-1 với core/signal_pro_logger.py — quá 60 phút luôn khóa finalized=true cho cả TRACKING/SCALP/BE!
         if (row.outcome === "TRACKING") {
           row.outcome = "EXPIRED";
-          row.finalized = true;
-          dirty = true;
         }
+        row.finalized = true;
+        dirty = true;
         continue;
       }
       const movePct = row.side === "LONG"
@@ -3493,6 +3500,10 @@
 
   // ====== 6. TẢI DỮ LIỆU CÔNG KHAI TRÊN TRÌNH DUYỆT (0% TẢI PC2 · CÓ ABORT & SEQ GUARD CHỐNG GHI ĐÈ KHI ĐỔI MÃ NHANH) ======
   async function fetchKlines(symbol, interval, limit = 150, signal = undefined) {
+    // [BOM #267I P1-6 FIX]: Tuân thủ cầu dao 418/429 dùng chung trên toàn bộ cuộc gọi fetchKlines (chặn loadSymbol bắn 6 REST vào cửa sổ backoff)!
+    if (Date.now() < getSharedFapiBackoffUntil()) {
+      throw new Error("FAPI_BACKOFF_ACTIVE");
+    }
     const url = `${FAPI_BASE}/fapi/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${limit}`;
     const res = await fetch(url, signal ? { signal } : undefined);
     if (!res.ok) {
@@ -3884,29 +3895,38 @@
         state.publicWs = null;
       }
       try {
+        // [BOM #267I P1-7 FIX]: Ghi mốc bắt tay CONNECTING + exponential backoff (2.5s -> 20s) tránh bão reconnect!
+        state.publicWsConnectStartTs = Date.now();
         const pws = new WebSocket(WS_PUBLIC_BASE + publicStreams);
         state.publicWs = pws;
         pws.onopen = () => {
-          if (mySeq !== state.loadSeq) { try { pws.close(); } catch (_) {} }
+          if (mySeq !== state.loadSeq) { try { pws.close(); } catch (_) {} return; }
+          state.publicWsReconnectDelayMs = 2500;
         };
         pws.onmessage = (ev) => handleWsMessage(ev, pws);
         pws.onclose = () => {
           if (state.publicWs !== pws) return;
           state.publicWs = null;
           if (state.activeTab && !state.unsupportedSymbol && mySeq === state.loadSeq && state.symbol === normalizePair(symbol)) {
+            const pDelay = Math.min(20000, Number(state.publicWsReconnectDelayMs || 2500));
+            state.publicWsReconnectDelayMs = Math.min(20000, Math.round(pDelay * 1.6));
+            const waitMs = Math.max(pDelay, Math.max(0, getSharedFapiBackoffUntil() - Date.now()));
             setTimeout(() => {
               if (state.activeTab && mySeq === state.loadSeq && state.symbol === normalizePair(symbol)) openPublicWs();
-            }, 2200);
+            }, Math.min(waitMs, 30000));
           }
         };
       } catch (_) {}
     };
 
     try {
+      state.mainWsConnectStartTs = Date.now();
+      state.lastMainWsEnsureTs = Date.now();
       const ws = new WebSocket(WS_MARKET_BASE + marketStreams);
       state.mainWs = ws;
       ws.onopen = () => {
         if (mySeq !== state.loadSeq) { try { ws.close(); } catch (_) {} return; }
+        state.mainWsReconnectDelayMs = 2500;
         state.streamStatus = "🟢 Trực tiếp Binance 60fps";
       };
       ws.onmessage = (ev) => handleWsMessage(ev, ws);
@@ -3918,9 +3938,12 @@
         state.mainWs = null;
         if (state.activeTab && !state.unsupportedSymbol && mySeq === state.loadSeq) {
           state.streamStatus = "🟡 Đang tự nối lại luồng trực tiếp...";
+          const mDelay = Math.min(20000, Number(state.mainWsReconnectDelayMs || 2500));
+          state.mainWsReconnectDelayMs = Math.min(20000, Math.round(mDelay * 1.6));
+          const waitMs = Math.max(mDelay, Math.max(0, getSharedFapiBackoffUntil() - Date.now()));
           setTimeout(() => {
             if (state.activeTab && mySeq === state.loadSeq && state.symbol === normalizePair(symbol)) connectMainWs(symbol, mySeq);
-          }, 2200);
+          }, Math.min(waitMs, 30000));
         }
       };
     } catch (_) {}
@@ -4148,6 +4171,15 @@
         nextFundingTime: Number(d?.nextFundingTime || 0)
       };
       state.watchFundingCache.set(pair, item);
+      // [BOM #267I P2-2 FIX]: Chặn phình watchFundingCache <= 64 đồng bộ với watchK5m/1h/4hCache!
+      if (state.watchFundingCache.size > 64) {
+        for (const [kOld, vOld] of state.watchFundingCache.entries()) {
+          if (state.watchFundingCache.size <= 64) break;
+          if (!vOld || (now - vOld.ts) >= 60000 || state.watchFundingCache.size > 64) {
+            state.watchFundingCache.delete(kOld);
+          }
+        }
+      }
       return item;
     } catch (_) {
       return cached || { fundingRate: 0, nextFundingTime: 0 };
@@ -4299,8 +4331,15 @@
         fetchOrderbookSnapshot(sym, mySeq)
       ]);
       if (mySeq !== state.loadSeq) return;
-      // Nếu WS (/market hoặc /public) đã chết hoặc quá lâu không có tin -> mở kết nối mới ngay
-      if (!state.mainWs || state.mainWs.readyState !== 1 || !state.publicWs || state.publicWs.readyState !== 1 || staleMs > 12000) {
+      // [BOM #267I P1-7 FIX]: Không cắt ngang mainWs/publicWs đang CONNECTING (readyState === 0 < 10s) và giãn nhịp reconnect >= 5s!
+      const _nowWs267i = Date.now();
+      const _mainConn = Boolean(state.mainWs && state.mainWs.readyState === 0);
+      const _pubConn = Boolean(state.publicWs && state.publicWs.readyState === 0);
+      const _mainHung = _mainConn && (_nowWs267i - Number(state.mainWsConnectStartTs || 0)) >= 10000;
+      const _pubHung = _pubConn && (_nowWs267i - Number(state.publicWsConnectStartTs || 0)) >= 10000;
+      const _mainBad = !state.mainWs || state.mainWs.readyState > 1 || _mainHung || (state.mainWs.readyState === 1 && staleMs > 12000);
+      const _pubBad = !state.publicWs || state.publicWs.readyState > 1 || _pubHung;
+      if ((_mainBad || _pubBad) && (_nowWs267i - Number(state.lastMainWsEnsureTs || 0)) >= 5000) {
         connectMainWs(sym, mySeq);
       }
       // [V2.5 FIX]: Giữ nguyên đúng vùng biểu đồ người dùng đang kéo xem (preserveViewport=true), KHÔNG giật ngược!

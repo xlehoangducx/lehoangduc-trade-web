@@ -147,6 +147,12 @@ navTabs.forEach(tab => {
       }
     });
 
+    // [BOM #267I P1-6 FIX]: Dọn sạch interval REST klines 2.5s của Portfolio Navigator khi chuyển sang tab khác để tránh rò rỉ REST gây 418!
+    if (targetTab !== "tab-portfolio" && targetTab !== "tab-navigator" && window._portfolioLiveTickerInterval) {
+      clearInterval(window._portfolioLiveTickerInterval);
+      window._portfolioLiveTickerInterval = null;
+    }
+
     if (window.SignalProTerminal) {
       if (targetTab === "tab-signal-pro") {
         window.SignalProTerminal.activate();
@@ -282,11 +288,12 @@ function updateCapitalCalculator(val) {
 
 
 
+  // [BOM #267I P2-1 FIX]: Đồng bộ hiển thị trần đòn bẩy 1..5x chuẩn PC2 trên máy tính vốn
   if (val <= 60) {
 
 
 
-    calcLeverage.textContent = "8x – 10x";
+    calcLeverage.textContent = "3x – 5x";
 
 
 
@@ -294,7 +301,7 @@ function updateCapitalCalculator(val) {
 
 
 
-    calcLiqDistance.textContent = "-10.0%";
+    calcLiqDistance.textContent = "-18.0%";
 
 
 
@@ -306,7 +313,7 @@ function updateCapitalCalculator(val) {
 
 
 
-    calcLeverage.textContent = "7x – 10x";
+    calcLeverage.textContent = "3x – 5x";
 
 
 
@@ -314,7 +321,7 @@ function updateCapitalCalculator(val) {
 
 
 
-    calcLiqDistance.textContent = "-11.5%";
+    calcLiqDistance.textContent = "-18.0%";
 
 
 
@@ -326,7 +333,7 @@ function updateCapitalCalculator(val) {
 
 
 
-    calcLeverage.textContent = "7x – 8x";
+    calcLeverage.textContent = "4x – 5x";
 
 
 
@@ -334,7 +341,7 @@ function updateCapitalCalculator(val) {
 
 
 
-    calcLiqDistance.textContent = "-13.0%";
+    calcLiqDistance.textContent = "-18.0%";
 
 
 
@@ -346,7 +353,7 @@ function updateCapitalCalculator(val) {
 
 
 
-    calcLeverage.textContent = "5x – 7x";
+    calcLeverage.textContent = "4x – 5x";
 
 
 
@@ -354,7 +361,7 @@ function updateCapitalCalculator(val) {
 
 
 
-    calcLiqDistance.textContent = "-16.0%";
+    calcLiqDistance.textContent = "-18.0%";
 
 
 
@@ -366,7 +373,7 @@ function updateCapitalCalculator(val) {
 
 
 
-    calcLeverage.textContent = "5x – 6x";
+    calcLeverage.textContent = "4x – 5x";
 
 
 
@@ -2811,6 +2818,8 @@ function listenToBotTelemetry(userId, isAdmin) {
           if (window._binanceTickerInterval) clearInterval(window._binanceTickerInterval);
 
           window._binanceTickerInterval = setInterval(() => {
+            // [BOM #267I P1-6 FIX]: Tạm dừng poll REST khi tab ẩn hoặc đang kích hoạt cầu dao 418/429 dùng chung!
+            if (document.hidden || Date.now() < Number(window._tmFapiBackoffUntil || 0)) return;
 
             let totalLiveUpnl = 0;
 
@@ -2828,7 +2837,12 @@ function listenToBotTelemetry(userId, isAdmin) {
 
                 const res = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${sym}`);
 
-                if (!res.ok) return;
+                if (!res.ok) {
+                  if (res.status === 418 || res.status === 429) {
+                    window._tmFapiBackoffUntil = Date.now() + 120000;
+                  }
+                  return;
+                }
 
                 const ticker = await res.json();
 
@@ -4109,7 +4123,7 @@ async function renderPortfolioLeaderboard(rawCandidates, capital, category = 'al
       intent: "🛡️ TÍCH LŨY TRÊN HỖ TRỢ VĨ MÔ 4H (JEV Trend Shield)",
       intentColor: "text-amber-400 bg-amber-500/10 border-amber-500/30",
       defaultPrice: 64800.0,
-      leverage: "7x (Major Crypto)",
+      leverage: "5x (Major Crypto)",
       allocPct: 0.35,
       mtf: "Giữ vững EMA50 4H • Thanh khoản vĩ mô ổn định, không chịu rủi ro sập sàn",
       slPct: 0.012,
@@ -4129,7 +4143,7 @@ async function renderPortfolioLeaderboard(rawCandidates, capital, category = 'al
       intent: "🚀 DÒNG TIỀN PHỤC HỒI HỆ SINH THÁI LAYER 2",
       intentColor: "text-indigo-400 bg-indigo-500/10 border-indigo-500/30",
       defaultPrice: 1818.0,
-      leverage: "6x (Major Crypto)",
+      leverage: "5x (Major Crypto)",
       allocPct: 0.20,
       mtf: "Tương quan chặt chẽ với BTC • Dòng tiền staking & phí gas lành mạnh",
       slPct: 0.015,
@@ -4236,7 +4250,7 @@ async function renderPortfolioLeaderboard(rawCandidates, capital, category = 'al
       const isCommodity = sym.includes("XAU") || sym.includes("XAG") || sym.includes("CL") || sym.includes("PAXG");
       const isMajor = sym.includes("BTC") || sym.includes("ETH") || sym.includes("SOL");
       const itemCat = isCommodity ? "commodity" : (isTradfi ? "tradfi" : (isMajor ? "major" : "altcoin"));
-      const lev = isCommodity ? "2x" : (isTradfi ? "3x (TradFi)" : (isMajor ? "7x" : "5x"));
+      const lev = isCommodity ? "2x" : (isTradfi ? "3x (TradFi)" : (isMajor ? "5x" : "5x"));
 
       const gate = String(c.bottleneck_gate || '').toUpperCase();
       const readiness = Number(c.readiness_pct || 0);
@@ -5443,10 +5457,16 @@ async function loadPortfolioChart(symbol, interval) {
     if (myChartSeq !== window._portfolioChartLoadSeq) return;
     window._portfolioLiveTickerInterval = setInterval(async () => {
       if (myChartSeq !== window._portfolioChartLoadSeq) return;
+      // [BOM #267I P1-6 FIX]: Tạm dừng khi ẩn tab hoặc cầu dao 418/429 đang mở; kích hoạt cầu dao 120s nếu Binance trả 418/429!
+      if (document.hidden || Date.now() < Number(window._tmFapiBackoffUntil || 0)) return;
       try {
         const tickUrl = `https://fapi.binance.com/fapi/v1/klines?symbol=${cleanSym}&interval=${interval}&limit=2`;
         const tickRes = await fetch(tickUrl);
         if (myChartSeq !== window._portfolioChartLoadSeq) return;
+        if (tickRes.status === 418 || tickRes.status === 429) {
+          window._tmFapiBackoffUntil = Date.now() + 120000;
+          return;
+        }
         if (tickRes.ok && portfolioCandleSeries) {
           const tKlines = await tickRes.json();
           if (tKlines && tKlines.length > 0) {
