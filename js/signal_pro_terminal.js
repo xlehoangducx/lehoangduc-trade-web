@@ -425,7 +425,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function upsertSortedCandle(arr, candle, maxLen = 180) {
@@ -2641,9 +2642,11 @@
       const nStat = nat.last_status ? ` · ${nat.last_status}` : "";
       const jMap = { off: "TẮT", shadow: "Shadow 0$", v31_live: "V3.1 LIVE", s51_live: "V3.1 LIVE", s67_live: "V3.1 LIVE" };
       const j5Map = { off: "TẮT", shadow: "Shadow", live: "LIVE" };
-      const jModeRaw = String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase();
-      const j5ModeRaw = String(state.pc2TsJepa?.layer6_j5_mode || "").toLowerCase();
-      const m07ModeRaw = String(state.pc2TsJepa?.layer6b_m07_mode || "").toLowerCase();
+      // [BOM #267Q P1-9 FIX]: Tôn trọng công tắc tổng ts_jepa.enabled === false (khớp 1-1 Dashboard Local)
+      const jEnabled = state.pc2TsJepa?.enabled !== false;
+      const jModeRaw = state.pc2TsJepa ? (jEnabled ? String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase() : "off") : "";
+      const j5ModeRaw = state.pc2TsJepa ? (jEnabled ? String(state.pc2TsJepa?.layer6_j5_mode || "").toLowerCase() : "off") : "";
+      const m07ModeRaw = state.pc2TsJepa ? (jEnabled ? String(state.pc2TsJepa?.layer6b_m07_mode || "").toLowerCase() : "off") : "";
       const j5Part = j5ModeRaw ? ` · J5: ${j5Map[j5ModeRaw] || j5ModeRaw}` : "";
       const m07Part = m07ModeRaw ? ` · M07: ${j5Map[m07ModeRaw] || m07ModeRaw}` : "";
       const p3 = state.pc2TsJepa?.post_bom248_3tier || state.pc2Audit?.jepa_3tier_shadow || null;
@@ -2665,7 +2668,7 @@
       pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN OOS + TAM TẦNG V4.1] (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
       pill.className = "text-[10.5px] font-black text-amber-300";
     } else {
-      pill.textContent = `V4.1.20 PRO (Native PC2 24/7 + OOS + Tam Tầng V4.1): Đang TẮT Auto (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}%)`;
+      pill.textContent = `V4.2 PRO (Native PC2 24/7 + OOS + Tam Tầng V4.1): Đang TẮT Auto (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}%)`;
       pill.className = "text-[10.5px] font-bold text-gray-400";
     }
   }
@@ -2930,9 +2933,9 @@
           ${pillHtml}
         </div>
         <div class="mono-font text-[11px] flex flex-wrap items-center gap-3">
-          <span>🟢 LONG: <strong class="text-emerald-300">${c.long_wr}%</strong> <span class="text-gray-400">(${c.long_n} mẫu)</span></span>
-          <span>🔴 SHORT: <strong class="text-rose-300">${c.short_wr}%</strong> <span class="text-gray-400">(${c.short_n} mẫu)</span></span>
-          <span class="text-cyan-300">Tổng: <strong>${c.total}</strong> mẫu (${c.decided} đã phân định)</span>
+          <span>🟢 LONG: <strong class="text-emerald-300">${Number(c.long_wr || 0)}%</strong> <span class="text-gray-400">(${Number(c.long_n || 0)} mẫu)</span></span>
+          <span>🔴 SHORT: <strong class="text-rose-300">${Number(c.short_wr || 0)}%</strong> <span class="text-gray-400">(${Number(c.short_n || 0)} mẫu)</span></span>
+          <span class="text-cyan-300">Tổng: <strong>${Number(c.total || 0)}</strong> mẫu (${Number(c.decided || 0)} đã phân định)</span>
         </div>
       `;
     }
@@ -2965,14 +2968,14 @@
       }
 
       matrixEl.innerHTML = matrix.map(m => {
-        const hi = m.win_rate >= 70 && m.total >= 3;
+        const hi = Number(m.win_rate || 0) >= 70 && Number(m.total || 0) >= 3;
         return `
           <div class="p-2.5 rounded-xl border ${hi ? "border-emerald-400/50 bg-emerald-500/[0.08]" : "border-white/10 bg-black/40"} text-center space-y-0.5">
             <div class="text-[11px] font-black text-amber-300 mono-font">${escapeHtml(m.label)}</div>
-            <div class="text-base font-black mono-font ${m.total > 0 ? (m.win_rate >= 65 ? "text-emerald-400" : (m.win_rate >= 50 ? "text-amber-300" : "text-rose-400")) : "text-gray-500"}">
-              ${m.total > 0 ? `${m.win_rate}%` : "--"}
+            <div class="text-base font-black mono-font ${Number(m.total || 0) > 0 ? (Number(m.win_rate || 0) >= 65 ? "text-emerald-400" : (Number(m.win_rate || 0) >= 50 ? "text-amber-300" : "text-rose-400")) : "text-gray-500"}">
+              ${Number(m.total || 0) > 0 ? `${Number(m.win_rate || 0)}%` : "--"}
             </div>
-            <div class="text-[10px] text-gray-300 mono-font">Mẫu: <strong>${m.total}</strong> · Thắng: <strong class="text-emerald-400">${m.scalp_plus}</strong> · SL: <strong class="text-rose-400">${m.sl}</strong></div>
+            <div class="text-[10px] text-gray-300 mono-font">Mẫu: <strong>${Number(m.total || 0)}</strong> · Thắng: <strong class="text-emerald-400">${Number(m.scalp_plus || 0)}</strong> · SL: <strong class="text-rose-400">${Number(m.sl || 0)}</strong></div>
             <div class="text-[9px] text-cyan-300 mono-font">Đỉnh lãi TB: +${Number(m.avg_mfe || 0).toFixed(2)}%</div>
           </div>
         `;
@@ -3175,7 +3178,8 @@
     }
     const info = _classifyJepaRecordTier(jepaRec);
     if (!info) return;
-    const modeRaw = String(state.pc2TsJepa?.signal_pro_mode || "shadow").toLowerCase();
+    const jEnabledBadge = state.pc2TsJepa?.enabled !== false;
+    const modeRaw = jEnabledBadge ? String(state.pc2TsJepa?.signal_pro_mode || "shadow").toLowerCase() : "off";
     const modeLbl = (modeRaw === "v31_live" || modeRaw === "s51_live" || modeRaw === "s67_live") ? "LIVE" : (modeRaw === "off" ? "TẮT" : "Shadow 0$");
     const recSide = String(jepaRec.side || "").toUpperCase();
     const sideVi = recSide === "LONG" ? "MUA" : (recSide === "SHORT" ? "BÁN" : "");
@@ -3200,7 +3204,8 @@
     const bar = document.getElementById("spJepa3TierSummaryBar");
     if (!bar) return;
     const p3 = state.pc2TsJepa?.post_bom248_3tier || state.pc2Audit?.jepa_3tier_shadow || null;
-    const modeRaw = String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase();
+    const jEnabledBar = state.pc2TsJepa?.enabled !== false;
+    const modeRaw = state.pc2TsJepa ? (jEnabledBar ? String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase() : "off") : "";
     if (!p3 && !modeRaw) {
       bar.classList.add("hidden");
       return;
@@ -3208,12 +3213,16 @@
     const modeMap = { off: "TẮT", shadow: "👁️ SHADOW 0$", v31_live: "🛡️ LIVE", s51_live: "🛡️ LIVE", s67_live: "🛡️ LIVE" };
     const modeBadgeCls = (modeRaw === "v31_live" || modeRaw === "s51_live" || modeRaw === "s67_live")
       ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
-      : "bg-indigo-500/20 text-indigo-200 border-indigo-400/40";
+      : (modeRaw === "off"
+        ? "bg-white/10 text-gray-400 border-white/20"
+        : "bg-indigo-500/20 text-indigo-200 border-indigo-400/40");
     const tiers = (p3 && p3.post_bom248 && p3.post_bom248.tiers) ? p3.post_bom248.tiers : {};
     const fmtTier = (tObj, label, cls) => {
       const n = Number(tObj?.n || 0);
       const dec = Number(tObj?.decided || 0);
-      const wr = dec > 0 ? ` · WR ${Math.round(Number(tObj?.wr_pct || 0))}% (${Number(tObj?.wins || 0)}/${dec})` : "";
+      // [BOM #267Q P0-1 FIX]: Backend trả tp1 + be (và mới thêm wins); ưu tiên wins ?? (tp1 + be) để không bao giờ hiện sai (0/N)!
+      const wins = Number(tObj?.wins ?? (Number(tObj?.tp1 || 0) + Number(tObj?.be || 0)));
+      const wr = dec > 0 ? ` · WR ${Math.round(Number(tObj?.wr_pct || 0))}% (${wins}/${dec})` : "";
       return `<span class="px-2 py-0.5 rounded-md border font-black mono-font text-[10.5px] ${cls}">${label}: ${n} sóng${wr}</span>`;
     };
     const tgt = Number(p3?.target_samples || 15);
@@ -7226,6 +7235,12 @@
       state.activeTab = true;
       bindControlsOnce();
       startBackgroundLoops();
+      // [BOM #267Q P1-8 FIX]: Vẽ lại ngay các bảng & thanh TS-JEPA từ dữ liệu Firestore đã tải ngầm khi quay lại tab (0s trễ thay vì chờ nhịp 45s!)
+      updateAutoStatusPill();
+      renderVerificationLog();
+      renderJepa3TierBadge();
+      renderManualJournal();
+      renderWatchlistBar();
       const pending = state.pendingOpenSymbol;
       state.pendingOpenSymbol = "";
       const target = symbolOpt
@@ -7422,6 +7437,7 @@
         updateAutoStatusPill();
         if (state.activeTab) {
           renderVerificationLog();
+          renderJepa3TierBadge();
           renderWatchlistBar();
         }
       }
