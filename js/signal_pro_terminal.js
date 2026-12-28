@@ -3399,16 +3399,19 @@
     }
     const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === clean);
     if (alreadyOpen) return;
-    // [V4.1.17 PRO FIX]: Pre-check đồng bộ 1-1 với PC2 (Trần vị thế + Vòi rủi ro 2/2 + Trần TradFi 1/1 + BOM #185 Altcoin)
-    // để KHÔNG bắn lệnh thừa khi PC2 đang đầy slot chưa kéo BE!
+    // [V4.1.17 + BOM #267M P2-2 PRO FIX]: Pre-check đồng bộ 1-1 với PC2 (BOM #267I Altcoin cap 1/2 theo cfgMaxOpen, TradFi cap, maxAtRisk, English+VN isPosRiskFree)!
     const isPosRiskFree = (p) => {
+      if (p?._sl_needs_qty_resize) return false;
+      const protSt = String(p?.protection_status || "").toLowerCase();
+      if (protSt && protSt !== "exchange_stop" && protSt !== "exchange_stop_verified") return false;
       const pSide = String(p?.side || p?.direction || "").toUpperCase();
       const normPSide = (pSide === "BUY" || pSide === "LONG") ? "LONG" : ((pSide === "SELL" || pSide === "SHORT") ? "SHORT" : pSide);
       const pEntry = Number(p?.entry_price || 0);
       const pSl = Number(p?.stop_loss || 0);
       const tsTxt = String(p?.trailing_status || "");
-      return (pEntry > 0 && pSl > 0 && ((normPSide === "LONG" && pSl >= pEntry * 1.0014) || (normPSide === "SHORT" && pSl <= pEntry * 0.9986)))
-        || /Hòa Vốn|khóa lãi|Khóa Lãi|chốt TP1|Sau BE/i.test(tsTxt);
+      const slLocksBe = (pEntry > 0 && pSl > 0 && ((normPSide === "LONG" && pSl >= pEntry * 1.0005) || (normPSide === "SHORT" && pSl <= pEntry * 0.9995)));
+      if (slLocksBe) return true;
+      return /(?:^(?:active|profit_locked|breakeven_locked|mfe_ratchet|ewick_choke)$)|Hòa Vốn|khóa lãi|Khóa Lãi|chốt TP1|Sau BE/i.test(tsTxt) && slLocksBe;
     };
     const openPosList = Array.isArray(state.openPositions) ? state.openPositions : [];
     const cfgMaxOpen = Math.max(1, Number(state.pc2MaxOpenTrades || 3));
@@ -3425,7 +3428,7 @@
     }
     const localRisky = openPosList.filter(p => !isPosRiskFree(p));
     const effAtRisk = (state.pc2AtRiskCount >= 0) ? Math.max(state.pc2AtRiskCount, 0) : localRisky.length;
-    const maxAtRisk = Math.max(1, Math.min(2, cfgMaxOpen));
+    const maxAtRisk = Math.max(1, Number(state.pc2MaxAtRisk || Math.min(2, cfgMaxOpen)));
     if (effAtRisk >= maxAtRisk) {
       const riskyNames = localRisky.map(p => extractBase(normalizePair(p.symbol))).slice(0, 3).join("+") || `${effAtRisk} lệnh`;
       const nextMsg = `🛡️ Vòi rủi ro đầy ${effAtRisk}/${maxAtRisk} (${riskyNames} chưa BE) — chờ 1 lệnh kéo BE mới mở ${extractBase(clean)}`;
@@ -3436,15 +3439,16 @@
       return;
     }
     const autoAc = classifyAsset(clean);
-    // [BOM #249H FIX]: classifyAsset() trả về chuỗi ("TRADFI_1X" / "TRADFI_ETF_3X" / "MAJOR" / "ALTCOIN"), KHÔNG phải object .key!
+    // [BOM #249H + BOM #267M P2-2 FIX]: Đồng bộ trần TradFi động (mặc định 1) thay vì hardcode .find()
     if (autoAc === "TRADFI_1X" || autoAc === "TRADFI_ETF_3X") {
-      const existingTrf = openPosList.find(p => {
+      const maxTrfCap = Math.max(1, Number(state.pc2TradfiMaxOpen || 1));
+      const existingTrfList = openPosList.filter(p => {
         const kAc = classifyAsset(normalizePair(p.symbol));
         return kAc === "TRADFI_1X" || kAc === "TRADFI_ETF_3X";
       });
-      if (existingTrf) {
-        const trfBase = extractBase(normalizePair(existingTrf.symbol));
-        const nextMsg = `🛡️ Đủ trần 1/1 TradFi (đang mở ${trfBase}) — chưa mở thêm ${extractBase(clean)}`;
+      if (existingTrfList.length >= maxTrfCap) {
+        const trfBase = extractBase(normalizePair(existingTrfList[0].symbol));
+        const nextMsg = `🛡️ Đủ trần ${existingTrfList.length}/${maxTrfCap} TradFi (đang mở ${trfBase}) — chưa mở thêm ${extractBase(clean)}`;
         if (state.lastAutoAckText !== nextMsg) {
           state.lastAutoAckText = nextMsg;
           updateAutoStatusPill();
@@ -3452,9 +3456,10 @@
         return;
       }
     }
-    // [V4.1.15 PRO FIX + BOM #249H FIX — BOM #185 ALT CORR CAP PRE-CHECK]: Không bắn lặp sang PC2 khi đang giữ sẵn 1 Altcoin rủi ro cùng chiều chưa hòa vốn!
+    // [V4.1.15 + BOM #249H + BOM #267M P2-2 FIX — BOM #185/#267I ALT CORR CAP PRE-CHECK]: 1 Altcoin cùng chiều khi cfgMaxOpen <= 4, 2 khi >= 5!
     if (autoAc === "ALTCOIN") {
-      const blockingAlt = openPosList.find(p => {
+      const altCorrCap = (cfgMaxOpen <= 4) ? 1 : 2;
+      const blockingAlts = openPosList.filter(p => {
         const pSym = normalizePair(p.symbol);
         const pSide = String(p.side || p.direction || "").toUpperCase();
         const normPSide = (pSide === "BUY" || pSide === "LONG") ? "LONG" : ((pSide === "SELL" || pSide === "SHORT") ? "SHORT" : pSide);
@@ -3462,9 +3467,9 @@
         if (classifyAsset(pSym) !== "ALTCOIN") return false;
         return !isPosRiskFree(p);
       });
-      if (blockingAlt) {
-        const blkBase = extractBase(normalizePair(blockingAlt.symbol));
-        const nextMsg = `🛡️ Giữ trần 1 Altcoin ${side} (BOM #185): Đang mở ${blkBase} chưa hòa vốn — chưa vào thêm ${extractBase(clean)}`;
+      if (blockingAlts.length >= altCorrCap) {
+        const blkBase = extractBase(normalizePair(blockingAlts[0].symbol));
+        const nextMsg = `🛡️ Giữ trần ${altCorrCap} Altcoin ${side} (BOM #185): Đang mở ${blkBase} chưa hòa vốn — chưa vào thêm ${extractBase(clean)}`;
         if (state.lastAutoAckText !== nextMsg) {
           state.lastAutoAckText = nextMsg;
           updateAutoStatusPill();
