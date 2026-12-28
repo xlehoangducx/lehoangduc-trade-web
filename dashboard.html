@@ -2102,6 +2102,7 @@
                 <span id="spPriceChgBadge" class="px-2 py-0.5 rounded-lg text-[12px] font-black mono-font bg-white/10 text-gray-300">0.00%</span>
                 <span id="spAssetClassBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-amber-500/15 text-amber-300 border-amber-500/35">Đang phân loại...</span>
                 <span id="spH1TrendBadge" class="px-2.5 py-0.5 rounded-full text-[11.5px] font-black border bg-white/5 text-gray-300 border-white/15" title="Xu hướng khung lớn 1H (EMA20/EMA50 + VWAP 1H) chống vào ngược sóng chính">1H: --</span>
+                <span id="spJepa3TierBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-black border" title="Phân tầng TS-JEPA V3.1-A 3-Tầng (tách riêng khỏi chuông CÒN LỰC): Mạnh 1.0x · Nhẹ 0.6x · Đỏ 0x"></span>
                 <span id="spLiveSignalPulseBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11.5px] font-black border" title="Tín hiệu của cặp anh đang xem vẫn đang giữ lực mạnh (đã xác nhận xem — giữ hiệu ứng nháy nhẹ để yên tâm gồng)"></span>
                 <a id="spTopBinanceBtn" href="https://www.binance.com/vi/futures/BTCUSDT" target="_blank" rel="noopener noreferrer"
                   title="Mở ngay cặp này trên sàn Binance Futures"
@@ -2349,6 +2350,10 @@
             🧭 Đang tính La Bàn Phe Thắng 2 Giờ gần nhất từ PC2...
           </div>
 
+          <!-- [BOM #267P]: DẢI TÓM TẮT ĐỘC LẬP TS-JEPA 3-TẦNG (POST-BOM248 AUTO OOS) -->
+          <div id="spJepa3TierSummaryBar" class="hidden px-3 py-2 rounded-xl bg-indigo-950/35 border border-indigo-400/25 text-[11px] text-gray-200 flex flex-wrap items-center justify-between gap-2">
+          </div>
+
           <!-- Bảng Ma Trận Xác Suất Từng Ngưỡng Từ PC2 24/7 -->
           <div id="spProbMatrixGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
             <!-- Rendered by signal_pro_terminal.js -->
@@ -2520,8 +2525,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20261228_bom267m"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20261228_bom267m"></script>
+  <script src="js/signal_pro_terminal.js?v=20261228_bom267p"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20261228_bom267p"></script>
   <script>
     lucide.createIcons();
   </script>

@@ -2992,6 +2992,8 @@
       badge.textContent = `Cửa sổ ${winLabelMap[winKey] || winKey} · PC2: ${pc2Count} mẫu · Web: ${webRecent.length}${wr}`;
     }
 
+    renderJepa3TierSummaryBar();
+
     if (!filtered.length) {
       tbody.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-gray-500 text-xs">Hệ thống đang tự ghi các tín hiệu ≥ 5/8 Trụ &amp; ≥ 62% Lực trên PC2 24/7 và trình duyệt.</td></tr>`;
       return;
@@ -3035,11 +3037,11 @@
         const jTipRaw = `TS-JEPA V3.1-A · 3-Tầng Shadow [${tierMultTxt}] (${r.jepaReason || jZone}) · al1h=${Number(r.jepaAl1h || 0) >= 0 ? "+" : ""}${Number(r.jepaAl1h || 0).toFixed(3)}${al2Txt}${cohTipTxt} · OOD=${Number(r.jepaOod || 0).toFixed(2)}`;
         const jTip = escapeHtml(jTipRaw);
         if (jTier === "STRONG") {
-          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/35" title="${jTip}">🟢 JEPA+</span>`;
+          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/35" title="${jTip}">🟢 JEPA MẠNH</span>`;
         } else if (jTier === "MILD") {
-          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500/20 text-amber-300 border border-amber-400/35" title="${jTip}">🟡 JEPA~</span>`;
+          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500/20 text-amber-300 border border-amber-400/35" title="${jTip}">🟡 JEPA NHẸ</span>`;
         } else if (jTier === "RED") {
-          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500/20 text-rose-300 border border-rose-400/35" title="${jTip}">🔴 JEPA</span>`;
+          jepaPillHtml = `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500/20 text-rose-300 border border-rose-400/35" title="${jTip}">🔴 JEPA ĐỎ</span>`;
         }
         if (isCohTrap) {
           jepaPillHtml += `<span class="ml-1 px-1 py-0.5 rounded text-[8.5px] font-black bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/35" title="${jTip}">⚠️COH</span>`;
@@ -3127,7 +3129,115 @@
     renderWatchlistBar();
   }
 
+  function _classifyJepaRecordTier(rec) {
+    if (!rec || !rec.jepa_ready || !rec.jepa_zone || rec.jepa_zone === "BYPASS") return null;
+    const jAcUpper = String(rec.asset_class || "").toUpperCase();
+    const isTf = jAcUpper.includes("TRADFI");
+    const isTf1x = jAcUpper === "TRADFI_1X" || (isTf && !jAcUpper.includes("ETF") && !jAcUpper.includes("3X"));
+    const al1v = Number(rec.jepa_al_v2 || 0);
+    const hasAl2 = Boolean(rec.jepa_al8_v2 !== undefined && rec.jepa_al8_v2 !== null && Number.isFinite(Number(rec.jepa_al8_v2)));
+    const al2v = hasAl2 ? Number(rec.jepa_al8_v2) : al1v;
+    const normZone = (rec.jepa_zone === "YELLOW")
+      ? (isTf1x ? "GREEN" : ((al1v < 0 && al2v < 0) ? "RED" : "GREEN"))
+      : rec.jepa_zone;
+    let tier = String(rec.jepa_tier || "").toUpperCase();
+    if (tier !== "STRONG" && tier !== "MILD" && tier !== "RED") {
+      if (isTf1x && normZone !== "RED") tier = "STRONG";
+      else if (normZone === "RED") tier = "RED";
+      else if (isTf || (al1v >= 0.03 && (!hasAl2 || al2v >= 0.03))) tier = "STRONG";
+      else tier = "MILD";
+    }
+    const cohVal = Number(rec.jepa_coh || 0);
+    const cohTrap = Boolean(rec.jepa_coh_trap || (Number.isFinite(cohVal) && cohVal >= 0.30));
+    return { tier, normZone, al1v, al2v, hasAl2, cohVal, cohTrap, ood: Number(rec.jepa_ood || 0), reason: String(rec.jepa_reason || normZone) };
+  }
+
+  // [BOM #267P]: Huy hiệu TS-JEPA 3-Tầng ĐỘC LẬP ngay cạnh xu hướng 1H (tách hoàn toàn khỏi 🔔 CÒN LỰC MUA/BÁN)
+  function renderJepa3TierBadge() {
+    const el = document.getElementById("spJepa3TierBadge");
+    if (!el) return;
+    const now = Date.now();
+    const chip = state.activeAlertChips && state.activeAlertChips.get(state.symbol);
+    const prefSide = (chip && (now - chip.ts) <= 300000) ? String(chip.side || "").toUpperCase() : "";
+    const recentList = (state.pc2Audit && Array.isArray(state.pc2Audit.recent)) ? state.pc2Audit.recent : [];
+    const candidates = recentList.filter(r =>
+      r && r.jepa_ready && r.jepa_zone && r.jepa_zone !== "BYPASS"
+      && normalizePair(r.symbol) === state.symbol
+      && (now - Number(r.ts || 0) * 1000) <= 3600000
+    );
+    const jepaRec = (prefSide && candidates.find(r => String(r.side || "").toUpperCase() === prefSide)) || candidates[0] || null;
+    if (!jepaRec) {
+      if (!el.classList.contains("hidden")) {
+        el.className = "hidden px-2.5 py-0.5 rounded-full text-[11px] font-black border";
+        el.textContent = "";
+      }
+      return;
+    }
+    const info = _classifyJepaRecordTier(jepaRec);
+    if (!info) return;
+    const modeRaw = String(state.pc2TsJepa?.signal_pro_mode || "shadow").toLowerCase();
+    const modeLbl = (modeRaw === "v31_live" || modeRaw === "s51_live" || modeRaw === "s67_live") ? "LIVE" : (modeRaw === "off" ? "TẮT" : "Shadow 0$");
+    const recSide = String(jepaRec.side || "").toUpperCase();
+    const sideVi = recSide === "LONG" ? "MUA" : (recSide === "SHORT" ? "BÁN" : "");
+    const ageMin = Math.max(0, Math.round((now - Number(jepaRec.ts || 0) * 1000) / 60000));
+    const ageTxt = ageMin <= 0 ? "vừa xong" : `${ageMin}p trước`;
+    const al2Txt = info.hasAl2 ? ` · al2h=${info.al2v >= 0 ? "+" : ""}${info.al2v.toFixed(3)}` : "";
+    const tierCfg = info.tier === "STRONG"
+      ? { lbl: "🟢 JEPA MẠNH (1.0x)", cls: "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-emerald-500/15 text-emerald-300 border-emerald-400/45" }
+      : (info.tier === "MILD"
+        ? { lbl: "🟡 JEPA NHẸ (0.6x)", cls: "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-amber-500/15 text-amber-300 border-amber-400/45" }
+        : { lbl: "🔴 JEPA ĐỎ (0x)", cls: "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-rose-500/20 text-rose-300 border-rose-400/50" });
+    const cohTxt = info.cohTrap ? " · ⚠️COH" : "";
+    const txt = `🧠 ${tierCfg.lbl}${sideVi ? ` · ${sideVi}` : ""}${cohTxt} · ${modeLbl}`;
+    const tip = `TS-JEPA V3.1-A 3-Tầng [${modeLbl}] (${ageTxt} · ${sideVi}) — ${info.reason} | al1h=${info.al1v >= 0 ? "+" : ""}${info.al1v.toFixed(3)}${al2Txt} · coh=${info.cohVal.toFixed(2)} · OOD=${info.ood.toFixed(2)}`;
+    if (el.className !== tierCfg.cls) el.className = tierCfg.cls;
+    if (el.textContent !== txt) el.textContent = txt;
+    if (el.title !== tip) el.title = tip;
+  }
+
+  // [BOM #267P]: Dải tóm tắt toàn cảnh TS-JEPA 3-Tầng (Post-BOM248 Auto OOS) trong khu Kiểm Định
+  function renderJepa3TierSummaryBar() {
+    const bar = document.getElementById("spJepa3TierSummaryBar");
+    if (!bar) return;
+    const p3 = state.pc2TsJepa?.post_bom248_3tier || state.pc2Audit?.jepa_3tier_shadow || null;
+    const modeRaw = String(state.pc2TsJepa?.signal_pro_mode || "").toLowerCase();
+    if (!p3 && !modeRaw) {
+      bar.classList.add("hidden");
+      return;
+    }
+    const modeMap = { off: "TẮT", shadow: "👁️ SHADOW 0$", v31_live: "🛡️ LIVE", s51_live: "🛡️ LIVE", s67_live: "🛡️ LIVE" };
+    const modeBadgeCls = (modeRaw === "v31_live" || modeRaw === "s51_live" || modeRaw === "s67_live")
+      ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+      : "bg-indigo-500/20 text-indigo-200 border-indigo-400/40";
+    const tiers = (p3 && p3.post_bom248 && p3.post_bom248.tiers) ? p3.post_bom248.tiers : {};
+    const fmtTier = (tObj, label, cls) => {
+      const n = Number(tObj?.n || 0);
+      const dec = Number(tObj?.decided || 0);
+      const wr = dec > 0 ? ` · WR ${Math.round(Number(tObj?.wr_pct || 0))}% (${Number(tObj?.wins || 0)}/${dec})` : "";
+      return `<span class="px-2 py-0.5 rounded-md border font-black mono-font text-[10.5px] ${cls}">${label}: ${n} sóng${wr}</span>`;
+    };
+    const tgt = Number(p3?.target_samples || 15);
+    const rdDec = Number(p3?.post_bom248_red_decided || 0);
+    const cohDec = Number(p3?.post_bom248_coh_decided || 0);
+    const readyTxt = p3?.ready_for_live
+      ? `<span class="text-emerald-300 font-black">✅ ĐỦ MẪU DUYỆT LIVE</span>`
+      : `<span class="text-gray-400">Chờ đủ ${tgt} mẫu Đỏ quyết định (${rdDec}/${tgt})</span>`;
+    bar.classList.remove("hidden");
+    bar.innerHTML = `
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="font-black text-indigo-200">🧠 TS-JEPA 3-TẦNG (Auto OOS):</span>
+        <span class="px-1.5 py-0.5 rounded border text-[10px] font-black ${modeBadgeCls}">${escapeHtml(modeMap[modeRaw] || "👁️ SHADOW 0$")}</span>
+        ${fmtTier(tiers.STRONG, "🟢 MẠNH (1.0x)", "bg-emerald-500/15 text-emerald-300 border-emerald-400/35")}
+        ${fmtTier(tiers.MILD, "🟡 NHẸ (0.6x)", "bg-amber-500/15 text-amber-300 border-amber-400/35")}
+        ${fmtTier(tiers.RED, "🔴 ĐỎ (0x)", "bg-rose-500/15 text-rose-300 border-rose-400/35")}
+        ${cohDec > 0 ? `<span class="px-1.5 py-0.5 rounded-md border text-[10px] font-black bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-400/35">⚠️ COH: ${cohDec}/${tgt}</span>` : ""}
+      </div>
+      <div class="text-[10.5px] mono-font">${readyTxt}</div>
+    `;
+  }
+
   function renderLiveSignalPulseBadge() {
+    renderJepa3TierBadge();
     const el = document.getElementById("spLiveSignalPulseBadge");
     if (!el) return;
     const now = Date.now();
@@ -3147,36 +3257,7 @@
         ? "sp-chip-alert-long text-emerald-200 border-emerald-400/70"
         : "sp-chip-alert-short text-rose-200 border-rose-400/70"
     }`;
-    const jepaRec = (state.pc2Audit && Array.isArray(state.pc2Audit.recent))
-      ? state.pc2Audit.recent.find(r =>
-          r && r.jepa_ready && r.jepa_zone && r.jepa_zone !== "BYPASS"
-          && normalizePair(r.symbol) === state.symbol
-          && String(r.side || "").toUpperCase() === chip.side
-          && (now - Number(r.ts || 0) * 1000) <= 1200000
-        )
-      : null;
-    // [BOM #267E C3 FIX]: Đồng bộ chuẩn 2 chân trời (al1h < 0 && al2h < 0) + miễn OOD TRADFI_1X cho badge trực tiếp (khớp 1-1 bảng kiểm định)!
-    const jAcUpper = jepaRec ? String(jepaRec.asset_class || "").toUpperCase() : "";
-    const jIsTf = jAcUpper.includes("TRADFI");
-    const jIsTf1x = jAcUpper === "TRADFI_1X" || (jIsTf && !jAcUpper.includes("ETF") && !jAcUpper.includes("3X"));
-    const jAl1v = jepaRec ? Number(jepaRec.jepa_al_v2 || 0) : 0;
-    const jHasAl2 = Boolean(jepaRec && jepaRec.jepa_al8_v2 !== undefined && jepaRec.jepa_al8_v2 !== null && Number.isFinite(Number(jepaRec.jepa_al8_v2)));
-    const jAl2v = jHasAl2 ? Number(jepaRec.jepa_al8_v2) : jAl1v;
-    const jepaNormZone = jepaRec
-      ? (jepaRec.jepa_zone === "YELLOW" ? (jIsTf1x ? "GREEN" : ((jAl1v < 0 && jAl2v < 0) ? "RED" : "GREEN")) : jepaRec.jepa_zone)
-      : "";
-    let jepaNormTier = jepaRec ? String(jepaRec.jepa_tier || "").toUpperCase() : "";
-    if (jepaRec && jepaNormTier !== "STRONG" && jepaNormTier !== "MILD" && jepaNormTier !== "RED") {
-      if (jIsTf1x && jepaNormZone !== "RED") jepaNormTier = "STRONG";
-      else if (jepaNormZone === "RED") jepaNormTier = "RED";
-      else if (jIsTf || (jAl1v >= 0.03 && (!jHasAl2 || jAl2v >= 0.03))) jepaNormTier = "STRONG";
-      else jepaNormTier = "MILD";
-    }
-    const jepaCohTag = (jepaRec && (jepaRec.jepa_coh_trap || Number(jepaRec.jepa_coh || 0) >= 0.30)) ? " ⚠️COH" : "";
-    const jepaTag = jepaNormTier === "STRONG"
-      ? ` · 🟢 JEPA+${jepaCohTag}`
-      : (jepaNormTier === "MILD" ? ` · 🟡 JEPA~${jepaCohTag}` : (jepaNormTier === "RED" ? ` · 🔴 JEPA${jepaCohTag}` : ""));
-    const txt = `🔔 CÒN LỰC ${isLong ? "MUA" : "BÁN"} (${tStr} · ${chip.score}/8 ${chip.powerPct}%)${jepaTag}`;
+    const txt = `🔔 CÒN LỰC ${isLong ? "MUA" : "BÁN"} (${tStr} · ${chip.score}/8 ${chip.powerPct}%)`;
     if (el.className !== nextCls) el.className = nextCls;
     if (el.textContent !== txt) el.textContent = txt;
   }
@@ -7250,11 +7331,18 @@
       }
       if (ctx.signalProAudit && typeof ctx.signalProAudit === "object") {
         state.pc2Audit = ctx.signalProAudit;
-        if (state.activeTab) renderVerificationLog();
+        if (state.activeTab) {
+          renderVerificationLog();
+          renderJepa3TierBadge();
+        }
       }
       if (ctx.tsJepa && typeof ctx.tsJepa === "object") {
         state.pc2TsJepa = ctx.tsJepa;
         updateAutoStatusPill();
+        if (state.activeTab) {
+          renderJepa3TierBadge();
+          renderJepa3TierSummaryBar();
+        }
       }
       if (ctx.autoAdoptEnabled !== undefined) state.autoAdoptEnabled = Boolean(ctx.autoAdoptEnabled);
       if (ctx.manualTamTangEnabled !== undefined) state.manualTamTangEnabled = Boolean(ctx.manualTamTangEnabled);
