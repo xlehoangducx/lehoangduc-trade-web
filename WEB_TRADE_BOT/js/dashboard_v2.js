@@ -1281,7 +1281,7 @@ function listenToAdminFleet() {
 
 
 
-          feeBadge = `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mono-font text-[11px] font-bold" title="${u.feePaidAt ? 'Nộp: ' + u.feePaidAt : 'Đã xác nhận'}">✓ ĐÃ NỘP</span>`;
+          feeBadge = `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mono-font text-[11px] font-bold" title="${u.feePaidAt ? 'Nộp: ' + _escHtml267r(u.feePaidAt) : 'Đã xác nhận'}">✓ ĐÃ NỘP</span>`;
 
 
 
@@ -1389,11 +1389,11 @@ function listenToAdminFleet() {
 
 
 
-        const memberEscaped = (u.displayName || u.email || 'Thành viên').replace(/'/g, "\\'");
+        // [BOM #267S P0-2 FIX]: Dùng data-* attributes + delegated click listener thay vì nối chuỗi trong onclick="..." (chống Stored XSS qua displayName)
+        const safeMemberNameAttr = _escHtml267r(u.displayName || u.email || 'Thành viên');
+        const safeMemberIdAttr = _escHtml267r(docSnap.id);
 
-
-
-        const delBtn = `<button onclick="deleteMember('${docSnap.id}', '${memberEscaped}')" class="text-xs px-2.5 py-1 rounded-xl bg-red-600/10 text-red-400 hover:bg-red-600/20 border border-red-500/20 font-bold transition whitespace-nowrap" title="Xóa tài khoản này">🗑️ Xóa</button>`;
+        const delBtn = `<button type="button" class="btn-del-member-267s text-xs px-2.5 py-1 rounded-xl bg-red-600/10 text-red-400 hover:bg-red-600/20 border border-red-500/20 font-bold transition whitespace-nowrap" data-member-id="${safeMemberIdAttr}" data-member-name="${safeMemberNameAttr}" title="Xóa tài khoản này">🗑️ Xóa</button>`;
 
 
 
@@ -1554,6 +1554,17 @@ function listenToAdminFleet() {
 
 
     tableBody.innerHTML = html;
+
+    // [BOM #267S P0-2 FIX]: Gắn event listener an toàn cho nút Xóa thành viên (không nội suy JS trong onclick)
+    tableBody.querySelectorAll(".btn-del-member-267s").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const uid = btn.getAttribute("data-member-id") || "";
+        const mName = btn.getAttribute("data-member-name") || "Thành viên";
+        if (uid && typeof window.deleteMember === "function") {
+          window.deleteMember(uid, mName);
+        }
+      });
+    });
 
 
 
@@ -1908,7 +1919,15 @@ function listenToBotTelemetry(userId, isAdmin) {
     }
   } catch (_) {}
 
-  // [BOM #267R P1-9 FIX]: Hủy listener telemetry cũ trước khi gắn listener mới
+  // [BOM #267R P1-9 + #267S P1-1/P1-2 FIX]: Hủy listener telemetry cũ & dừng live ticker cũ trước khi gắn listener mới
+  const _stopLiveTickerAndBumpGen267s = () => {
+    window._binanceTickerGen = (Number(window._binanceTickerGen) || 0) + 1;
+    if (window._binanceTickerInterval) {
+      clearInterval(window._binanceTickerInterval);
+      window._binanceTickerInterval = null;
+    }
+  };
+  _stopLiveTickerAndBumpGen267s();
   if (typeof window._unsubBotTelemetry === "function") {
     try { window._unsubBotTelemetry(); } catch (_) {}
   }
@@ -2464,13 +2483,7 @@ function listenToBotTelemetry(userId, isAdmin) {
 
 
 
-          if (window._binanceTickerInterval) {
-
-            clearInterval(window._binanceTickerInterval);
-
-            window._binanceTickerInterval = null;
-
-          }
+          _stopLiveTickerAndBumpGen267s();
 
 
 
@@ -2703,7 +2716,7 @@ function listenToBotTelemetry(userId, isAdmin) {
                     <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${cleanSym}')" title="Phân tích chuyên sâu 2 phe Long/Short cho ${safeSymDisp}" class="px-2.5 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 rounded-xl text-xs font-bold transition flex items-center gap-1 active:scale-95">
                       🔍 Phân Tích
                     </button>
-                    <button onclick="sendBotCommand('close_position', { symbol: '${safeSymDisp}', direction: '${safeSideDisp}' }, this)" class="px-3.5 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 active:scale-95">
+                    <button type="button" data-symbol="${safeSymDisp}" data-side="${safeSideDisp}" class="btn-close-pos-267s px-3.5 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 active:scale-95">
                       <i data-lucide="x" class="w-3.5 h-3.5"></i>
                       Đóng
                     </button>
@@ -2743,7 +2756,7 @@ function listenToBotTelemetry(userId, isAdmin) {
                     <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${cleanSym}')" class="px-2 py-1 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 rounded-lg text-[11px] font-bold transition active:scale-95">
                       🔍 Soi
                     </button>
-                    <button onclick="sendBotCommand('close_position', { symbol: '${safeSymDisp}', direction: '${safeSideDisp}' }, this)" class="px-2.5 py-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-bold transition flex items-center gap-1 active:scale-95">
+                    <button type="button" data-symbol="${safeSymDisp}" data-side="${safeSideDisp}" class="btn-close-pos-267s px-2.5 py-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-bold transition flex items-center gap-1 active:scale-95">
                       <i data-lucide="x" class="w-3.5 h-3.5"></i>
                       Đóng
                     </button>
@@ -2809,7 +2822,7 @@ function listenToBotTelemetry(userId, isAdmin) {
 
                   <span class="px-2 py-0.5 rounded-md bg-amber-400/10 text-[10px] text-amber-300 font-bold border border-amber-400/20">
 
-                    ${p.trailingStatus}
+                    ${safeTrailDisp}
 
                   </span>
 
@@ -2827,78 +2840,104 @@ function listenToBotTelemetry(userId, isAdmin) {
 
           if (positionsMobileList) positionsMobileList.innerHTML = mobileHtml;
 
+          // [BOM #267S P0-1 FIX]: Gắn listener đóng vị thế qua data-symbol/data-side thay vì onclick inline
+          [positionsTbody, positionsMobileList].forEach((rootEl) => {
+            if (!rootEl) return;
+            rootEl.querySelectorAll(".btn-close-pos-267s").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const sym = btn.getAttribute("data-symbol") || "";
+                const dir = btn.getAttribute("data-side") || "";
+                if (sym) sendBotCommand("close_position", { symbol: sym, direction: dir }, btn);
+              });
+            });
+          });
+
           if (window.lucide) lucide.createIcons();
 
 
 
           // Real-time live Binance price updater directly in browser every 2.5s
-
-          if (window._binanceTickerInterval) clearInterval(window._binanceTickerInterval);
+          // [BOM #267S P1-1 + P2-2 FIX]: Chống chồng tick (inFlight) + generation token (_myTickerGen267s) tránh ghi đè DOM khi vị thế vừa đóng!
+          _stopLiveTickerAndBumpGen267s();
+          const _myTickerGen267s = window._binanceTickerGen;
+          let _tickerInFlight267s = false;
 
           window._binanceTickerInterval = setInterval(async () => {
             // [BOM #267I P1-6 FIX]: Tạm dừng poll REST khi tab ẩn hoặc đang kích hoạt cầu dao 418/429 dùng chung!
+            if (_tickerInFlight267s || _myTickerGen267s !== window._binanceTickerGen) return;
             if (document.hidden || Date.now() < Number(window._tmFapiBackoffUntil || 0)) return;
-
-            // [BOM #267R P1-9 FIX]: Dùng Promise.allSettled + chuẩn hóa ký hiệu (bỏ :USDT/:USDC) + tính Equity theo delta từ snapshot gốc (không đơ khi 1 mã lỗi hoặc balance==0)!
-            const baseSnapUpnl = positions.reduce((acc, p) => acc + Number(p.upnl || 0), 0);
-            const results = await Promise.allSettled(positions.map(async (pos) => {
-              const sym = String(pos.symbol || '').split(':')[0].replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-              if (!sym) return Number(pos.upnl || 0);
-              const res = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${sym}`);
-              if (!res.ok) {
-                if (res.status === 418 || res.status === 429) {
-                  window._tmFapiBackoffUntil = Date.now() + 120000;
+            _tickerInFlight267s = true;
+            try {
+              // [BOM #267R P1-9 FIX]: Dùng Promise.allSettled + chuẩn hóa ký hiệu (bỏ :USDT/:USDC) + tính Equity theo delta từ snapshot gốc (không đơ khi 1 mã lỗi hoặc balance==0)!
+              const baseSnapUpnl = positions.reduce((acc, p) => acc + Number(p.upnl || 0), 0);
+              const results = await Promise.allSettled(positions.map(async (pos) => {
+                const sym = String(pos.symbol || '').split(':')[0].replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+                if (!sym) return Number(pos.upnl || 0);
+                const res = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${sym}`);
+                if (_myTickerGen267s !== window._binanceTickerGen) return Number(pos.upnl || 0);
+                if (!res.ok) {
+                  if (res.status === 418 || res.status === 429) {
+                    window._tmFapiBackoffUntil = Date.now() + 120000;
+                  }
+                  return Number(pos.upnl || 0);
                 }
-                return Number(pos.upnl || 0);
-              }
-              const ticker = await res.json();
-              const curPrice = parseFloat(ticker.price);
-              if (!(curPrice > 0)) return Number(pos.upnl || 0);
+                const ticker = await res.json();
+                if (_myTickerGen267s !== window._binanceTickerGen) return Number(pos.upnl || 0);
+                const curPrice = parseFloat(ticker.price);
+                if (!(curPrice > 0)) return Number(pos.upnl || 0);
 
-              const markEl = document.getElementById(`mark-${sym}`);
-              const mobMarkEl = document.getElementById(`mob-mark-${sym}`);
-              if (markEl) markEl.textContent = curPrice.toFixed(4);
-              if (mobMarkEl) mobMarkEl.textContent = curPrice.toFixed(4);
+                const markEl = document.getElementById(`mark-${sym}`);
+                const mobMarkEl = document.getElementById(`mob-mark-${sym}`);
+                if (markEl) markEl.textContent = curPrice.toFixed(4);
+                if (mobMarkEl) mobMarkEl.textContent = curPrice.toFixed(4);
 
-              let liveUpnl = pos.isLong ? (curPrice - pos.entryPrice) * pos.amount : (pos.entryPrice - curPrice) * pos.amount;
-              if (pos.amount <= 0 && pos.margin > 0) {
-                const diffPct = pos.isLong ? (curPrice - pos.entryPrice) / pos.entryPrice : (pos.entryPrice - curPrice) / pos.entryPrice;
-                liveUpnl = diffPct * pos.margin * pos.leverage;
-              }
-              const livePct = pos.margin > 0 ? (liveUpnl / pos.margin) * 100 : 0;
-              const sign = liveUpnl >= 0 ? '+' : '';
-              const pctSign = livePct >= 0 ? '+' : '';
-              const pnlText = `${sign}${liveUpnl.toFixed(4)}$ (${pctSign}${livePct.toFixed(2)}%)`;
+                let liveUpnl = pos.isLong ? (curPrice - pos.entryPrice) * pos.amount : (pos.entryPrice - curPrice) * pos.amount;
+                if (pos.amount <= 0 && pos.margin > 0 && pos.entryPrice > 0) {
+                  const diffPct = pos.isLong ? (curPrice - pos.entryPrice) / pos.entryPrice : (pos.entryPrice - curPrice) / pos.entryPrice;
+                  liveUpnl = diffPct * pos.margin * pos.leverage;
+                }
+                if (!Number.isFinite(liveUpnl)) return Number(pos.upnl || 0);
+                const livePct = pos.margin > 0 ? (liveUpnl / pos.margin) * 100 : 0;
+                const sign = liveUpnl >= 0 ? '+' : '';
+                const pctSign = livePct >= 0 ? '+' : '';
+                const pnlText = `${sign}${liveUpnl.toFixed(4)}$ (${pctSign}${livePct.toFixed(2)}%)`;
 
-              const pnlEl = document.getElementById(`pnl-${sym}`);
-              const mobPnlEl = document.getElementById(`mob-pnl-${sym}`);
-              if (pnlEl) {
-                pnlEl.textContent = pnlText;
-                pnlEl.className = `px-2.5 py-1 rounded-full mono-font font-bold text-xs inline-flex items-center gap-1 ${liveUpnl >= 0 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'}`;
-              }
-              if (mobPnlEl) {
-                mobPnlEl.textContent = pnlText;
-                mobPnlEl.className = `mono-font font-black text-xs ${liveUpnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
-              }
-              return liveUpnl;
-            }));
+                const pnlEl = document.getElementById(`pnl-${sym}`);
+                const mobPnlEl = document.getElementById(`mob-pnl-${sym}`);
+                if (pnlEl) {
+                  pnlEl.textContent = pnlText;
+                  pnlEl.className = `px-2.5 py-1 rounded-full mono-font font-bold text-xs inline-flex items-center gap-1 ${liveUpnl >= 0 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'}`;
+                }
+                if (mobPnlEl) {
+                  mobPnlEl.textContent = pnlText;
+                  mobPnlEl.className = `mono-font font-black text-xs ${liveUpnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+                }
+                return liveUpnl;
+              }));
 
-            let totalLiveUpnl = 0;
-            results.forEach((r, idx) => {
-              totalLiveUpnl += (r.status === 'fulfilled' && Number.isFinite(r.value)) ? r.value : Number(positions[idx]?.upnl || 0);
-            });
-            const statUnrealized = document.getElementById("statUnrealizedPnl");
-            if (statUnrealized) {
-              const uSign = totalLiveUpnl >= 0 ? '+' : '';
-              statUnrealized.textContent = `${uSign}${totalLiveUpnl.toFixed(4)}`;
-              statUnrealized.className = `text-lg sm:text-xl font-black mono-font ${totalLiveUpnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+              if (_myTickerGen267s !== window._binanceTickerGen) return;
+              let totalLiveUpnl = 0;
+              results.forEach((r, idx) => {
+                totalLiveUpnl += (r.status === 'fulfilled' && Number.isFinite(r.value)) ? r.value : Number(positions[idx]?.upnl || 0);
+              });
+              const statUnrealized = document.getElementById("statUnrealizedPnl");
+              if (statUnrealized) {
+                const uSign = totalLiveUpnl >= 0 ? '+' : '';
+                statUnrealized.textContent = `${uSign}${totalLiveUpnl.toFixed(4)}`;
+                statUnrealized.className = `text-lg sm:text-xl font-black mono-font ${totalLiveUpnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+              }
+              const statUnrealizedPctEl = document.getElementById("statUnrealizedPct");
+              if (statUnrealizedPctEl && usedMargin > 0) {
+                statUnrealizedPctEl.textContent = `${((totalLiveUpnl / usedMargin) * 100).toFixed(2)}% ROI`;
+              }
+              const statEq = document.getElementById("statEquity");
+              if (statEq && Number.isFinite(Number(window._lastTelemetryEquity)) && Number(window._lastTelemetryEquity) > 0) {
+                const liveEq = Number(window._lastTelemetryEquity) + (totalLiveUpnl - baseSnapUpnl);
+                statEq.textContent = liveEq.toFixed(2);
+              }
+            } finally {
+              _tickerInFlight267s = false;
             }
-            const statEq = document.getElementById("statEquity");
-            if (statEq && Number.isFinite(Number(window._lastTelemetryEquity)) && Number(window._lastTelemetryEquity) > 0) {
-              const liveEq = Number(window._lastTelemetryEquity) + (totalLiveUpnl - baseSnapUpnl);
-              statEq.textContent = liveEq.toFixed(2);
-            }
-
           }, 2500);
 
         }
@@ -2911,7 +2950,8 @@ function listenToBotTelemetry(userId, isAdmin) {
 
 
 
-      // Chưa có dữ liệu telemetry — [BOM #267H P2-WEB-1 FIX]: Guard null toàn bộ DOM node tránh TypeError ở tài khoản mới!
+      // Chưa có dữ liệu telemetry — [BOM #267H P2-WEB-1 FIX] [BOM #267S P1-2 FIX]: Dừng ticker cũ + Guard null toàn bộ DOM node tránh leak dữ liệu giữa tài khoản!
+      _stopLiveTickerAndBumpGen267s();
 
       if (badgeText) badgeText.textContent = "OFFLINE (CHỜ KẾT NỐI)";
 
@@ -3052,6 +3092,25 @@ onAuthStateChanged(auth, async (user) => {
 
   if (!isApproved && !isAdmin) {
 
+    // [BOM #267S P1-2 FIX]: Dọn sạch toàn bộ listener & live ticker của tài khoản trước khi chuyển sang màn hình chờ duyệt!
+    window._binanceTickerGen = (Number(window._binanceTickerGen) || 0) + 1;
+    if (window._binanceTickerInterval) {
+      clearInterval(window._binanceTickerInterval);
+      window._binanceTickerInterval = null;
+    }
+    if (typeof window._unsubAdminFleet === "function") {
+      try { window._unsubAdminFleet(); } catch (_) {}
+      window._unsubAdminFleet = null;
+    }
+    if (typeof window._unsubBotTelemetry === "function") {
+      try { window._unsubBotTelemetry(); } catch (_) {}
+      window._unsubBotTelemetry = null;
+    }
+    if (typeof unsubBotCommands === "function") {
+      try { unsubBotCommands(); } catch (_) {}
+      unsubBotCommands = null;
+    }
+
     dismissLoading(true);
 
     if (dashboardApp) dashboardApp.classList.add("hidden");
@@ -3122,7 +3181,7 @@ onAuthStateChanged(auth, async (user) => {
 
 
 
-  // Admin Fleet Tab Unhide
+  // Admin Fleet Tab Unhide / Cleanup on downgrade ([BOM #267S P1-2 FIX])
 
   if (isAdmin) {
 
@@ -3131,6 +3190,15 @@ onAuthStateChanged(auth, async (user) => {
     listenToAdminFleet();
 
 
+
+  } else {
+
+    document.getElementById("adminNavTab")?.classList.add("hidden");
+
+    if (typeof window._unsubAdminFleet === "function") {
+      try { window._unsubAdminFleet(); } catch (_) {}
+      window._unsubAdminFleet = null;
+    }
 
   }
 
@@ -4352,8 +4420,17 @@ async function renderPortfolioLeaderboard(rawCandidates, capital, category = 'al
     } else if (isTop2 && category === 'all') {
       rankBadge = `<span class="px-2.5 py-0.5 rounded-full bg-gray-200 text-black font-extrabold text-[11px] uppercase tracking-wider">🥈 Hạng 2 • Lựa Chọn 2 (${item.side})</span>`;
     } else {
-      rankBadge = `<span class="px-2.5 py-0.5 rounded-full bg-white/10 text-emerald-300 border border-white/10 font-bold text-[11px]">${item.tag || `#${idx+1}`}</span>`;
+      rankBadge = `<span class="px-2.5 py-0.5 rounded-full bg-white/10 text-emerald-300 border border-white/10 font-bold text-[11px]">${_escHtml267r(item.tag || `#${idx+1}`)}</span>`;
     }
+
+    const safePortSym = _escHtml267r(item.symbol || '');
+    const safePortSide = _escHtml267r(item.side || '');
+    const safePortCleanSym = _escHtml267r(item.cleanSym || '');
+    const safePortIntent = _escHtml267r(item.intent || '');
+    const safePortMtf = _escHtml267r(item.mtf || '');
+    const safePortHit = _escHtml267r(item.hitCount || 'Quét chu kỳ 15s');
+    const safePortAgreed = _escHtml267r(item.strategiesAgreed || '3/3 AI Đồng Thuận');
+    const safePortLev = _escHtml267r(item.leverage || '');
 
     html += `
       <div class="kenzo-card p-5 border-white/10 hover:border-emerald-500/40 transition space-y-4 relative overflow-hidden group">
@@ -4364,12 +4441,12 @@ async function renderPortfolioLeaderboard(rawCandidates, capital, category = 'al
               <span class="text-xs font-mono font-bold text-gray-400">Điểm: <span class="text-amber-400 font-extrabold">${item.score.toFixed(1)}/100</span></span>
             </div>
             <h4 class="text-xl font-black text-white font-mono tracking-tight flex items-center gap-2">
-              <span>${item.symbol}</span>
-              <span class="text-xs font-mono font-bold ${item.side === 'SHORT' ? 'text-rose-400' : 'text-emerald-400'}">(${item.side})</span>
+              <span>${safePortSym}</span>
+              <span class="text-xs font-mono font-bold ${item.side === 'SHORT' ? 'text-rose-400' : 'text-emerald-400'}">(${safePortSide})</span>
               <span class="text-xs text-gray-400 font-normal">($${formatSmartPrice(liveP)})</span>
             </h4>
           </div>
-          <button type="button" class="btn-inspect-chart px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 text-xs font-bold transition flex items-center gap-1.5 shrink-0" data-sym="${item.cleanSym}">
+          <button type="button" class="btn-inspect-chart px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 text-xs font-bold transition flex items-center gap-1.5 shrink-0" data-sym="${safePortCleanSym}">
             <i data-lucide="line-chart" class="w-3.5 h-3.5"></i>
             <span>Soi Biểu Đồ</span>
           </button>
@@ -4377,20 +4454,20 @@ async function renderPortfolioLeaderboard(rawCandidates, capital, category = 'al
 
         <!-- Ý đồ cá mập -->
         <div class="p-2.5 rounded-lg border text-xs font-bold ${item.intentColor} flex items-center gap-2">
-          <span>${item.intent}</span>
+          <span>${safePortIntent}</span>
         </div>
 
-        <p class="text-xs text-gray-400 line-clamp-2 leading-relaxed font-sans">${item.mtf}</p>
+        <p class="text-xs text-gray-400 line-clamp-2 leading-relaxed font-sans">${safePortMtf}</p>
 
         <!-- Hộp Thống Kê Phân Tích & Số Lần Quét Ra-đa -->
         <div class="grid grid-cols-2 gap-2 text-[11px] bg-white/[0.03] p-2.5 rounded-lg border border-white/5 font-mono">
           <div>
             <span class="text-gray-400 block">Tần suất quét tầm ngắm:</span>
-            <strong class="text-cyan-300">🎯 ${item.hitCount || 'Quét chu kỳ 15s'}</strong>
+            <strong class="text-cyan-300">🎯 ${safePortHit}</strong>
           </div>
           <div>
             <span class="text-gray-400 block">Hội đồng AI thẩm định:</span>
-            <strong class="text-emerald-300">🧠 ${item.strategiesAgreed || '3/3 AI Đồng Thuận'}</strong>
+            <strong class="text-emerald-300">🧠 ${safePortAgreed}</strong>
           </div>
         </div>
 
@@ -4411,7 +4488,7 @@ async function renderPortfolioLeaderboard(rawCandidates, capital, category = 'al
             <div class="grid grid-cols-2 gap-2 text-[11px]">
               <div>
                 <span class="text-gray-500 block">Đòn bẩy an toàn:</span>
-                <strong class="text-white">${item.leverage}</strong>
+                <strong class="text-white">${safePortLev}</strong>
               </div>
               <div>
                 <span class="text-gray-500 block">${isShort ? '🔴 Vùng Bán Khống:' : '🟢 Vùng Mua Gom:'}</span>
@@ -5567,7 +5644,7 @@ async function renderUserHoldings() {
 
     rows += `
       <tr class="hover:bg-white/[0.02] transition">
-        <td class="py-3 px-4 font-bold text-white">${h.symbol}</td>
+        <td class="py-3 px-4 font-bold text-white">${_escHtml267r(h.symbol)}</td>
         <td class="py-3 px-4 text-gray-400">$${formatSmartPrice(h.entryPrice)}</td>
         <td class="py-3 px-4 text-white font-bold">$${formatSmartPrice(curPrice)}</td>
         <td class="py-3 px-4 font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}">

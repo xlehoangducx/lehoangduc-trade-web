@@ -2910,7 +2910,8 @@
 
     if (compassEl) {
       const c = compassStats;
-      const gapPct = Number(c.gap_pct || 0);
+      const _rawGap267s = Number(c.gap_pct);
+      const gapPct = Number.isFinite(_rawGap267s) ? _rawGap267s : 0;
       const lbl = winLabelMap[winKey] || winKey;
       let pillHtml = "";
       let boxCls = "px-3 py-2 rounded-xl border text-[11px] flex flex-wrap items-center justify-between gap-2 ";
@@ -6431,6 +6432,15 @@
       badgeGmail.textContent = `👤 ${state.userEmail}`;
     }
     if (!mj || typeof mj !== "object") {
+      // [BOM #267S P1-3 FIX]: Reset sạch KPI, faultsBanner & badges khi đổi sang Gmail chưa có dữ liệu Hộp Đen!
+      kpiGrid.innerHTML = "";
+      if (faultsBanner) faultsBanner.innerHTML = "";
+      if (badgeDisc) {
+        badgeDisc.className = "text-[11px] px-2.5 py-0.5 rounded-full border font-black mono-font bg-white/10 text-gray-300 border-white/15";
+        badgeDisc.textContent = "Điểm Kỷ Luật: --";
+      }
+      const topBadgeEmpty = document.getElementById("spTopJournalBadge");
+      if (topBadgeEmpty) topBadgeEmpty.textContent = "--";
       tbody.innerHTML = `<tr><td colspan="7" class="text-center py-5 text-gray-500 text-xs">Chưa nhận dữ liệu Hộp Đen từ PC2 (chờ 10 giây hoặc restart PC2 nạp BOM #210)...</td></tr>`;
       return;
     }
