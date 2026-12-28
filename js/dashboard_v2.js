@@ -734,6 +734,16 @@ setTimeout(updateCloudLiveSimulator, 300);
 
 // Sleek Floating Toast Notification (Non-blocking)
 
+// [BOM #267R P1-8 FIX]: Bộ thoát HTML chuẩn chống Stored XSS cho Toast, Admin Fleet & Positions Table
+function _escHtml267r(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+function _safeAvatarUrl267r(url, displayName) {
+  const s = String(url || '').trim();
+  if (/^https?:\/\//i.test(s)) return _escHtml267r(s);
+  return 'https://ui-avatars.com/api/?name=' + encodeURIComponent(String(displayName || 'User'));
+}
+
 function showToast(message, type = "success") {
 
   let container = document.getElementById("toastContainer");
@@ -764,7 +774,7 @@ function showToast(message, type = "success") {
 
     <i data-lucide="${icon}" class="w-4 h-4 shrink-0 text-${isError ? 'rose' : 'emerald'}-400"></i>
 
-    <span class="text-xs font-semibold flex-1 leading-snug">${message}</span>
+    <span class="text-xs font-semibold flex-1 leading-snug">${_escHtml267r(message)}</span>
 
   `;
 
@@ -1030,7 +1040,7 @@ document.getElementById("btnStopBot")?.addEventListener("click", (e) => {
 });
 document.getElementById("btnTriggerCycle")?.addEventListener("click", (e) => sendBotCommand("run_cycle", {}, e.currentTarget));
 document.getElementById("btnResetDisplayEra")?.addEventListener("click", (e) => {
-  if (confirm("✨ LÀM MỚI SỔ HIỂN THỊ (KỶ NGUYÊN MỚI):\n\n• Đưa Tổng PnL, Phí sàn, Lãi hôm nay & Lịch sử giao dịch về $0.00 tính từ bây giờ cho RIÊNG tài khoản Gmail + API Key này.\n• Không ảnh hưởng bất kỳ thành viên nào khác.\n• Dữ liệu gốc & 12 Vũ Khí Bot được bảo toàn 100% (có thể bấm 'Hiện Lịch Sử Cũ' để khôi phục bất kỳ lúc nào).\n\nBạn muốn làm mới ngay?")) {
+  if (confirm("✨ LÀM MỚI SỔ HIỂN THỊ (KỶ NGUYÊN MỚI):\n\n• Đưa Tổng PnL, Phí sàn, Lãi hôm nay & Lịch sử giao dịch về $0.00 tính từ bây giờ cho RIÊNG tài khoản Gmail + API Key này.\n• Không ảnh hưởng bất kỳ thành viên nào khác.\n• Dữ liệu gốc & 16 Vũ Khí Bot được bảo toàn 100% (có thể bấm 'Hiện Lịch Sử Cũ' để khôi phục bất kỳ lúc nào).\n\nBạn muốn làm mới ngay?")) {
     try { if (currentUser?.uid) localStorage.removeItem(`telemetry_cache_${currentUser.uid}`); } catch (_) {}
     sendBotCommand("reset_display_era", { action: "reset" }, e.currentTarget);
   }
@@ -1131,13 +1141,11 @@ function listenToAdminFleet() {
 
   if (!tableBody) return;
 
-
-
-
-
-
-
-  onSnapshot(collection(db, "users"), (snapshot) => {
+  // [BOM #267R P1-9 FIX]: Hủy listener cũ trước khi đăng ký onSnapshot mới chống chồng listener khi đổi auth!
+  if (typeof window._unsubAdminFleet === "function") {
+    try { window._unsubAdminFleet(); } catch (_) {}
+  }
+  window._unsubAdminFleet = onSnapshot(collection(db, "users"), (snapshot) => {
 
 
 
@@ -1421,7 +1429,7 @@ function listenToAdminFleet() {
 
 
 
-              <img src="${u.photoURL || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(u.displayName || 'User')}" class="w-8 h-8 rounded-full border border-amber-400/40 shrink-0">
+              <img src="${_safeAvatarUrl267r(u.photoURL, u.displayName)}" class="w-8 h-8 rounded-full border border-amber-400/40 shrink-0">
 
 
 
@@ -1429,7 +1437,7 @@ function listenToAdminFleet() {
 
 
 
-                <div class="font-bold text-white leading-tight text-xs">${u.displayName || 'Thành viên'}</div>
+                <div class="font-bold text-white leading-tight text-xs">${_escHtml267r(u.displayName || 'Thành viên')}</div>
 
 
 
@@ -1449,7 +1457,7 @@ function listenToAdminFleet() {
 
 
 
-          <td class="text-gray-300 mono-font text-xs">${u.email || '--'}</td>
+          <td class="text-gray-300 mono-font text-xs">${_escHtml267r(u.email || '--')}</td>
 
 
 
@@ -1900,7 +1908,11 @@ function listenToBotTelemetry(userId, isAdmin) {
     }
   } catch (_) {}
 
-  onSnapshot(telemetryRef, (docSnap) => {
+  // [BOM #267R P1-9 FIX]: Hủy listener telemetry cũ trước khi gắn listener mới
+  if (typeof window._unsubBotTelemetry === "function") {
+    try { window._unsubBotTelemetry(); } catch (_) {}
+  }
+  window._unsubBotTelemetry = onSnapshot(telemetryRef, (docSnap) => {
 
 
 
@@ -2385,7 +2397,7 @@ function listenToBotTelemetry(userId, isAdmin) {
           equity: Number(data.equity ?? data.balance ?? 0),
           availableBalance: Number(data.available_balance ?? data.balance ?? 0),
           usedMargin: Number(data.used_margin ?? 0),
-          maxLeverage: Number(data.max_leverage ?? 10),
+          maxLeverage: Number(data.max_leverage ?? 5),
           maxOpenTrades: Number(data.max_open_trades ?? 3),
           atRiskCount: (data.at_risk_positions_count !== undefined && data.at_risk_positions_count !== null) ? Number(data.at_risk_positions_count) : -1,
           freeRollCount: Number(data.free_roll_positions_count ?? 0),
@@ -2598,7 +2610,10 @@ function listenToBotTelemetry(userId, isAdmin) {
 
           positions.forEach(p => {
 
-            const cleanSym = p.symbol.replace('/', '').replace(':USDT', '');
+            const cleanSym = String(p.symbol || '').split(':')[0].replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+            const safeSymDisp = _escHtml267r(p.symbol || cleanSym);
+            const safeSideDisp = _escHtml267r(p.side || '');
+            const safeTrailDisp = _escHtml267r(p.trailingStatus || '');
 
             const upnlSign = p.upnl >= 0 ? '+' : '';
 
@@ -2630,8 +2645,8 @@ function listenToBotTelemetry(userId, isAdmin) {
 
                     <span class="w-1.5 h-1.5 rounded-full ${p.isLong ? 'bg-emerald-400' : 'bg-rose-400'}"></span>
 
-                    <a href="https://www.binance.com/vi/futures/${cleanSym}" target="_blank" rel="noopener noreferrer" class="font-bold text-white hover:text-amber-300 hover:underline mono-font text-xs inline-flex items-center gap-1" title="Bấm để mở ${p.symbol} trên Binance Futures">
-                      <span>${p.symbol}</span>
+                    <a href="https://www.binance.com/vi/futures/${cleanSym}" target="_blank" rel="noopener noreferrer" class="font-bold text-white hover:text-amber-300 hover:underline mono-font text-xs inline-flex items-center gap-1" title="Bấm để mở ${safeSymDisp} trên Binance Futures">
+                      <span>${safeSymDisp}</span>
                       <i data-lucide="external-link" class="w-2.5 h-2.5 opacity-60"></i>
                     </a>
 
@@ -2679,16 +2694,16 @@ function listenToBotTelemetry(userId, isAdmin) {
 
                   <div class="text-[11px] text-gray-300">SL: ${p.stopLoss > 0 ? p.stopLoss.toFixed(4) : '--'}</div>
 
-                  <div class="text-[10px] text-amber-400/80">${p.trailingStatus}</div>
+                  <div class="text-[10px] text-amber-400/80">${safeTrailDisp}</div>
 
                 </td>
 
                 <td class="text-right">
                   <div class="inline-flex items-center gap-1.5 justify-end">
-                    <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${cleanSym}')" title="Phân tích chuyên sâu 2 phe Long/Short cho ${p.symbol}" class="px-2.5 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 rounded-xl text-xs font-bold transition flex items-center gap-1 active:scale-95">
+                    <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${cleanSym}')" title="Phân tích chuyên sâu 2 phe Long/Short cho ${safeSymDisp}" class="px-2.5 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 rounded-xl text-xs font-bold transition flex items-center gap-1 active:scale-95">
                       🔍 Phân Tích
                     </button>
-                    <button onclick="sendBotCommand('close_position', { symbol: '${p.symbol}', direction: '${p.side}' }, this)" class="px-3.5 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 active:scale-95">
+                    <button onclick="sendBotCommand('close_position', { symbol: '${safeSymDisp}', direction: '${safeSideDisp}' }, this)" class="px-3.5 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 active:scale-95">
                       <i data-lucide="x" class="w-3.5 h-3.5"></i>
                       Đóng
                     </button>
@@ -2711,14 +2726,14 @@ function listenToBotTelemetry(userId, isAdmin) {
 
                   <div class="flex items-center gap-2">
 
-                    <a href="https://www.binance.com/vi/futures/${cleanSym}" target="_blank" rel="noopener noreferrer" class="font-black text-white hover:text-amber-300 hover:underline mono-font text-sm tracking-wide inline-flex items-center gap-1" title="Bấm để mở ${p.symbol} trên Binance Futures">
-                      <span>${p.symbol}</span>
+                    <a href="https://www.binance.com/vi/futures/${cleanSym}" target="_blank" rel="noopener noreferrer" class="font-black text-white hover:text-amber-300 hover:underline mono-font text-sm tracking-wide inline-flex items-center gap-1" title="Bấm để mở ${safeSymDisp} trên Binance Futures">
+                      <span>${safeSymDisp}</span>
                       <i data-lucide="external-link" class="w-3 h-3 opacity-60"></i>
                     </a>
 
                     <span class="px-2 py-0.5 rounded-full text-[11px] font-bold mono-font ${sideBadgeClass}">
 
-                      ${p.side} ${p.leverage}x
+                      ${safeSideDisp} ${p.leverage}x
 
                     </span>
 
@@ -2728,7 +2743,7 @@ function listenToBotTelemetry(userId, isAdmin) {
                     <button onclick="window.SignalProTerminal && window.SignalProTerminal.openSymbol('${cleanSym}')" class="px-2 py-1 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 rounded-lg text-[11px] font-bold transition active:scale-95">
                       🔍 Soi
                     </button>
-                    <button onclick="sendBotCommand('close_position', { symbol: '${p.symbol}', direction: '${p.side}' }, this)" class="px-2.5 py-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-bold transition flex items-center gap-1 active:scale-95">
+                    <button onclick="sendBotCommand('close_position', { symbol: '${safeSymDisp}', direction: '${safeSideDisp}' }, this)" class="px-2.5 py-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-bold transition flex items-center gap-1 active:scale-95">
                       <i data-lucide="x" class="w-3.5 h-3.5"></i>
                       Đóng
                     </button>
@@ -2820,132 +2835,69 @@ function listenToBotTelemetry(userId, isAdmin) {
 
           if (window._binanceTickerInterval) clearInterval(window._binanceTickerInterval);
 
-          window._binanceTickerInterval = setInterval(() => {
+          window._binanceTickerInterval = setInterval(async () => {
             // [BOM #267I P1-6 FIX]: Tạm dừng poll REST khi tab ẩn hoặc đang kích hoạt cầu dao 418/429 dùng chung!
             if (document.hidden || Date.now() < Number(window._tmFapiBackoffUntil || 0)) return;
 
+            // [BOM #267R P1-9 FIX]: Dùng Promise.allSettled + chuẩn hóa ký hiệu (bỏ :USDT/:USDC) + tính Equity theo delta từ snapshot gốc (không đơ khi 1 mã lỗi hoặc balance==0)!
+            const baseSnapUpnl = positions.reduce((acc, p) => acc + Number(p.upnl || 0), 0);
+            const results = await Promise.allSettled(positions.map(async (pos) => {
+              const sym = String(pos.symbol || '').split(':')[0].replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+              if (!sym) return Number(pos.upnl || 0);
+              const res = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${sym}`);
+              if (!res.ok) {
+                if (res.status === 418 || res.status === 429) {
+                  window._tmFapiBackoffUntil = Date.now() + 120000;
+                }
+                return Number(pos.upnl || 0);
+              }
+              const ticker = await res.json();
+              const curPrice = parseFloat(ticker.price);
+              if (!(curPrice > 0)) return Number(pos.upnl || 0);
+
+              const markEl = document.getElementById(`mark-${sym}`);
+              const mobMarkEl = document.getElementById(`mob-mark-${sym}`);
+              if (markEl) markEl.textContent = curPrice.toFixed(4);
+              if (mobMarkEl) mobMarkEl.textContent = curPrice.toFixed(4);
+
+              let liveUpnl = pos.isLong ? (curPrice - pos.entryPrice) * pos.amount : (pos.entryPrice - curPrice) * pos.amount;
+              if (pos.amount <= 0 && pos.margin > 0) {
+                const diffPct = pos.isLong ? (curPrice - pos.entryPrice) / pos.entryPrice : (pos.entryPrice - curPrice) / pos.entryPrice;
+                liveUpnl = diffPct * pos.margin * pos.leverage;
+              }
+              const livePct = pos.margin > 0 ? (liveUpnl / pos.margin) * 100 : 0;
+              const sign = liveUpnl >= 0 ? '+' : '';
+              const pctSign = livePct >= 0 ? '+' : '';
+              const pnlText = `${sign}${liveUpnl.toFixed(4)}$ (${pctSign}${livePct.toFixed(2)}%)`;
+
+              const pnlEl = document.getElementById(`pnl-${sym}`);
+              const mobPnlEl = document.getElementById(`mob-pnl-${sym}`);
+              if (pnlEl) {
+                pnlEl.textContent = pnlText;
+                pnlEl.className = `px-2.5 py-1 rounded-full mono-font font-bold text-xs inline-flex items-center gap-1 ${liveUpnl >= 0 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'}`;
+              }
+              if (mobPnlEl) {
+                mobPnlEl.textContent = pnlText;
+                mobPnlEl.className = `mono-font font-black text-xs ${liveUpnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+              }
+              return liveUpnl;
+            }));
+
             let totalLiveUpnl = 0;
-
-            let countUpdated = 0;
-
-
-
-            positions.forEach(async pos => {
-
-              const sym = pos.symbol.replace('/', '').replace(':USDT', '');
-
-              if (!sym) return;
-
-              try {
-
-                const res = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${sym}`);
-
-                if (!res.ok) {
-                  if (res.status === 418 || res.status === 429) {
-                    window._tmFapiBackoffUntil = Date.now() + 120000;
-                  }
-                  return;
-                }
-
-                const ticker = await res.json();
-
-                const curPrice = parseFloat(ticker.price);
-
-                if (curPrice > 0) {
-
-                  const markEl = document.getElementById(`mark-${sym}`);
-
-                  const mobMarkEl = document.getElementById(`mob-mark-${sym}`);
-
-                  if (markEl) markEl.textContent = curPrice.toFixed(4);
-
-                  if (mobMarkEl) mobMarkEl.textContent = curPrice.toFixed(4);
-
-
-
-                  // Recalculate live PnL & %
-
-                  let liveUpnl = pos.isLong ? (curPrice - pos.entryPrice) * pos.amount : (pos.entryPrice - curPrice) * pos.amount;
-
-                  if (pos.amount <= 0 && pos.margin > 0) {
-
-                    const diffPct = pos.isLong ? (curPrice - pos.entryPrice) / pos.entryPrice : (pos.entryPrice - curPrice) / pos.entryPrice;
-
-                    liveUpnl = diffPct * pos.margin * pos.leverage;
-
-                  }
-
-                  totalLiveUpnl += liveUpnl;
-
-                  countUpdated++;
-
-
-
-                  const livePct = pos.margin > 0 ? (liveUpnl / pos.margin) * 100 : 0;
-
-                  const sign = liveUpnl >= 0 ? '+' : '';
-
-                  const pctSign = livePct >= 0 ? '+' : '';
-
-                  const pnlText = `${sign}${liveUpnl.toFixed(4)}$ (${pctSign}${livePct.toFixed(2)}%)`;
-
-
-
-                  const pnlEl = document.getElementById(`pnl-${sym}`);
-
-                  const mobPnlEl = document.getElementById(`mob-pnl-${sym}`);
-
-                  if (pnlEl) {
-
-                    pnlEl.textContent = pnlText;
-
-                    pnlEl.className = `px-2.5 py-1 rounded-full mono-font font-bold text-xs inline-flex items-center gap-1 ${liveUpnl >= 0 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'}`;
-
-                  }
-
-                  if (mobPnlEl) {
-
-                    mobPnlEl.textContent = pnlText;
-
-                    mobPnlEl.className = `mono-font font-black text-xs ${liveUpnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
-
-                  }
-
-
-
-                  // Update global floating PnL card & live equity
-
-                  if (countUpdated === positions.length) {
-
-                    const statUnrealized = document.getElementById("statUnrealizedPnl");
-
-                    if (statUnrealized) {
-
-                      const uSign = totalLiveUpnl >= 0 ? '+' : '';
-
-                      statUnrealized.textContent = `${uSign}${totalLiveUpnl.toFixed(4)}`;
-
-                      statUnrealized.className = `text-lg sm:text-xl font-black mono-font ${totalLiveUpnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
-
-                    }
-
-                    const statEq = document.getElementById("statEquity");
-
-                    if (statEq && window._lastTelemetryBalance) {
-
-                      const liveEq = window._lastTelemetryBalance + window._lastUsedMargin + totalLiveUpnl;
-
-                      statEq.textContent = liveEq.toFixed(2);
-
-                    }
-
-                  }
-
-                }
-
-              } catch (_) {}
-
+            results.forEach((r, idx) => {
+              totalLiveUpnl += (r.status === 'fulfilled' && Number.isFinite(r.value)) ? r.value : Number(positions[idx]?.upnl || 0);
             });
+            const statUnrealized = document.getElementById("statUnrealizedPnl");
+            if (statUnrealized) {
+              const uSign = totalLiveUpnl >= 0 ? '+' : '';
+              statUnrealized.textContent = `${uSign}${totalLiveUpnl.toFixed(4)}`;
+              statUnrealized.className = `text-lg sm:text-xl font-black mono-font ${totalLiveUpnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+            }
+            const statEq = document.getElementById("statEquity");
+            if (statEq && Number.isFinite(Number(window._lastTelemetryEquity)) && Number(window._lastTelemetryEquity) > 0) {
+              const liveEq = Number(window._lastTelemetryEquity) + (totalLiveUpnl - baseSnapUpnl);
+              statEq.textContent = liveEq.toFixed(2);
+            }
 
           }, 2500);
 
@@ -3270,7 +3222,7 @@ function renderRadarLeaderboard(rawCandidates) {
         <div class="p-5 rounded-2xl bg-[#090d16]/80 border border-white/10 text-center w-full min-h-[140px] flex flex-col items-center justify-center">
           <div class="text-2xl mb-1.5">📡</div>
           <div class="text-xs sm:text-sm font-bold text-white mono-font">Ra-đa Lượng Tử Đang Quét 50+ Cặp Tiền...</div>
-          <div class="text-[11px] text-gray-400 mt-1">Không có ứng viên mới trong cửa sổ ra-đa 5 phút gần nhất.</div>
+          <div class="text-[11px] text-gray-400 mt-1">Không có ứng viên mới trong cửa sổ ra-đa 15 phút gần nhất.</div>
         </div>
       `;
       colRight.innerHTML = `

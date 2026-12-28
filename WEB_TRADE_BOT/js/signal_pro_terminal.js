@@ -2910,18 +2910,19 @@
 
     if (compassEl) {
       const c = compassStats;
+      const gapPct = Number(c.gap_pct || 0);
       const lbl = winLabelMap[winKey] || winKey;
       let pillHtml = "";
       let boxCls = "px-3 py-2 rounded-xl border text-[11px] flex flex-wrap items-center justify-between gap-2 ";
       if (c.dominant_side === "LONG") {
         boxCls += "bg-emerald-500/[0.09] border-emerald-400/45 text-emerald-200";
-        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 font-black">🟢 PHE MUA ĐANG ÁP ĐẢO (+${Math.abs(c.gap_pct).toFixed(1)}% Edge · Ưu tiên LONG)</span>`;
+        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 font-black">🟢 PHE MUA ĐANG ÁP ĐẢO (+${Math.abs(gapPct).toFixed(1)}% Edge · Ưu tiên LONG)</span>`;
       } else if (c.dominant_side === "SHORT") {
         boxCls += "bg-rose-500/[0.09] border-rose-400/45 text-rose-200";
-        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 font-black">🔴 PHE BÁN ĐANG ÁP ĐẢO (+${Math.abs(c.gap_pct).toFixed(1)}% Edge · Ưu tiên SHORT)</span>`;
+        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 font-black">🔴 PHE BÁN ĐANG ÁP ĐẢO (+${Math.abs(gapPct).toFixed(1)}% Edge · Ưu tiên SHORT)</span>`;
       } else if (c.dominant_side === "NEUTRAL") {
         boxCls += "bg-amber-500/[0.08] border-amber-400/35 text-amber-200";
-        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-black">⚖️ 2 PHE CÂN BẰNG / ĐANG XOAY PHA (Chênh ${c.gap_pct >= 0 ? "+" : ""}${c.gap_pct.toFixed(1)}%)</span>`;
+        pillHtml = `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-black">⚖️ 2 PHE CÂN BẰNG / ĐANG XOAY PHA (Chênh ${gapPct >= 0 ? "+" : ""}${gapPct.toFixed(1)}%)</span>`;
       } else {
         boxCls += "bg-white/[0.04] border-white/15 text-gray-300";
         pillHtml = `<span class="px-2 py-0.5 rounded-full bg-white/10 text-gray-200 font-bold">⏳ Đang gom mẫu (${c.decided}/15 mẫu phân định để khóa La Bàn)</span>`;
@@ -7438,6 +7439,7 @@
         if (state.activeTab) {
           renderVerificationLog();
           renderJepa3TierBadge();
+          renderManualJournal();
           renderWatchlistBar();
         }
       }
