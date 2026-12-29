@@ -157,6 +157,9 @@ navTabs.forEach(tab => {
     } else {
       if (typeof refreshAllPrices === "function") refreshAllPrices();
       if (typeof renderUserHoldings === "function") renderUserHoldings();
+      if (typeof renderPortfolioLeaderboard === "function") {
+        renderPortfolioLeaderboard(lastKnownRadarCandidates, currentPortfolioCapital, currentPortfolioCategory);
+      }
       if (typeof loadPortfolioChart === "function") {
         loadPortfolioChart(currentPortfolioSymbol, currentPortfolioTf);
       }
@@ -1990,7 +1993,7 @@ function listenToBotTelemetry(userId, isAdmin) {
 
       const unrealizedPnl = Number(data.unrealized_pnl !== undefined ? data.unrealized_pnl : 0);
 
-      const maxLev = Number(data.max_leverage || 8);
+      const maxLev = Number(data.max_leverage || 5);
 
       const maxTrades = Number(data.max_open_trades || 2);
 
@@ -2427,7 +2430,7 @@ function listenToBotTelemetry(userId, isAdmin) {
       renderRadarLeaderboard(rawRadar);
       lastKnownRadarCandidates = rawRadar;
       if (typeof renderPortfolioLeaderboard === "function") {
-        renderPortfolioLeaderboard(rawRadar, currentPortfolioCapital);
+        renderPortfolioLeaderboard(rawRadar, currentPortfolioCapital, currentPortfolioCategory);
       }
 
       const rawPositions = data.positions || [];
@@ -2894,9 +2897,10 @@ function listenToBotTelemetry(userId, isAdmin) {
           let _tickerInFlight267s = false;
 
           window._binanceTickerInterval = setInterval(async () => {
-            // [BOM #267I P1-6 FIX]: Tạm dừng poll REST khi tab ẩn hoặc đang kích hoạt cầu dao 418/429 dùng chung!
+            // [BOM #267I P1-6 FIX] [BOM #267V P1-6 FIX]: Tạm dừng poll REST khi tab trình duyệt ẩn, tab-control đang ẩn (vd đang xem tab-signal-pro), hoặc cầu dao 418/429 đang mở!
             if (_tickerInFlight267s || _myTickerGen267s !== window._binanceTickerGen) return;
-            if (document.hidden || Date.now() < Number(window._tmFapiBackoffUntil || 0)) return;
+            const ctrlTabEl267v = document.getElementById("tab-control");
+            if (document.hidden || (ctrlTabEl267v && ctrlTabEl267v.classList.contains("hidden")) || Date.now() < Number(window._tmFapiBackoffUntil || 0)) return;
             _tickerInFlight267s = true;
             try {
               // [BOM #267R P1-9 FIX]: Dùng Promise.allSettled + chuẩn hóa ký hiệu (bỏ :USDT/:USDC) + tính Equity theo delta từ snapshot gốc (không đơ khi 1 mã lỗi hoặc balance==0)!
@@ -3028,6 +3032,8 @@ function listenToBotTelemetry(userId, isAdmin) {
           signalProAudit: null,
           manualJournal: null,
           tsJepa: null,
+          signalProNativeAuto: null,
+          botRunning: false,
           maxAtRiskPositions: 0,
           tradfiMaxOpenTrades: 1,
           maxOpenTrades: 3,
@@ -4059,6 +4065,9 @@ function updateCapitalAllocation(capital) {
 async function renderPortfolioLeaderboard(rawCandidates, capital, category = 'all') {
   const container = document.getElementById("portfolioLeaderboardContainer");
   if (!container) return;
+  // [BOM #267V P1-5 FIX]: Chỉ tải giá Binance REST khi tab-portfolio thực sự đang hiển thị (cắt ~480-600 REST weight/giờ chạy ngầm & pre-auth)!
+  const portTabLb267v = document.getElementById("tab-portfolio");
+  if (!portTabLb267v || portTabLb267v.classList.contains("hidden")) return;
 
   await refreshAllPrices();
 

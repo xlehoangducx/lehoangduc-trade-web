@@ -6236,7 +6236,7 @@
         fetchOpenInterestAndFunding(clean, mySeq, sig),
         fetchDeribitOptions(clean, mySeq, sig)
       ]);
-      if (mySeq !== state.loadSeq) return;
+      if (!state.activeTab || mySeq !== state.loadSeq) return;
       state.loadedSymbol = clean;
       state.isLoadingSymbol = false;
       connectMainWs(clean, mySeq);
@@ -7264,7 +7264,14 @@
       setTimeout(scanWatchlistOnce, 1200);
     },
     deactivate() {
+      // [BOM #267V P1-7 FIX]: Tăng loadSeq & hủy AbortController để chặn race mở 2 zombie WebSocket khi loadSymbol đang await!
       state.activeTab = false;
+      state.loadSeq = (Number(state.loadSeq) || 0) + 1;
+      state.isLoadingSymbol = false;
+      if (state.abortCtrl) {
+        try { state.abortCtrl.abort(); } catch (_) {}
+        state.abortCtrl = null;
+      }
       closeMainWs();
       if (state.btcReconnectTimer) {
         clearTimeout(state.btcReconnectTimer);
@@ -7357,15 +7364,16 @@
         state.prevOpenPosKeys = newKeys;
         state.openPositions = ctx.openPositions;
       }
-      if (ctx.signalProAudit && typeof ctx.signalProAudit === "object") {
-        state.pc2Audit = ctx.signalProAudit;
+      // [BOM #267V P1-8 FIX]: Hỗ trợ tường minh giá trị `null` khi xóa context cùng UID (auth downgrade / tài khoản chưa có telemetry)!
+      if ("signalProAudit" in ctx) {
+        state.pc2Audit = (ctx.signalProAudit && typeof ctx.signalProAudit === "object") ? ctx.signalProAudit : null;
         if (state.activeTab) {
           renderVerificationLog();
           renderJepa3TierBadge();
         }
       }
-      if (ctx.tsJepa && typeof ctx.tsJepa === "object") {
-        state.pc2TsJepa = ctx.tsJepa;
+      if ("tsJepa" in ctx) {
+        state.pc2TsJepa = (ctx.tsJepa && typeof ctx.tsJepa === "object") ? ctx.tsJepa : null;
         updateAutoStatusPill();
         if (state.activeTab) {
           renderJepa3TierBadge();
@@ -7375,19 +7383,21 @@
       if (ctx.autoAdoptEnabled !== undefined) state.autoAdoptEnabled = Boolean(ctx.autoAdoptEnabled);
       if (ctx.manualTamTangEnabled !== undefined) state.manualTamTangEnabled = Boolean(ctx.manualTamTangEnabled);
       if (ctx.cppiBoostEnabled !== undefined) state.cppiBoostEnabled = Boolean(ctx.cppiBoostEnabled);
-      if (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object") {
-        state.pc2NativeAuto = {
-          enabled: Boolean(ctx.signalProNativeAuto.enabled),
-          min_score: Number(ctx.signalProNativeAuto.min_score || 6),
-          min_power: Number(ctx.signalProNativeAuto.min_power || 75),
-          side_filter: String(ctx.signalProNativeAuto.side_filter || "BOTH").toUpperCase(),
-          leverage: Number(ctx.signalProNativeAuto.leverage || 5),
-          margin_pct: Number(ctx.signalProNativeAuto.margin_pct || 3.0),
-          skip_exhaustion_8: ctx.signalProNativeAuto.skip_exhaustion_8 !== false,
-          last_status: String(ctx.signalProNativeAuto.last_status || ""),
-          last_symbol: String(ctx.signalProNativeAuto.last_symbol || "")
-        };
-        if (state.pc2NativeAuto.enabled) state.autoEnterEnabled = false;
+      if ("signalProNativeAuto" in ctx) {
+        state.pc2NativeAuto = (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object")
+          ? {
+              enabled: Boolean(ctx.signalProNativeAuto.enabled),
+              min_score: Number(ctx.signalProNativeAuto.min_score || 6),
+              min_power: Number(ctx.signalProNativeAuto.min_power || 75),
+              side_filter: String(ctx.signalProNativeAuto.side_filter || "BOTH").toUpperCase(),
+              leverage: Number(ctx.signalProNativeAuto.leverage || 5),
+              margin_pct: Number(ctx.signalProNativeAuto.margin_pct || 3.0),
+              skip_exhaustion_8: ctx.signalProNativeAuto.skip_exhaustion_8 !== false,
+              last_status: String(ctx.signalProNativeAuto.last_status || ""),
+              last_symbol: String(ctx.signalProNativeAuto.last_symbol || "")
+            }
+          : { enabled: false, min_score: 6, min_power: 75, side_filter: "BOTH", leverage: 5, margin_pct: 3.0, skip_exhaustion_8: true, last_status: "", last_symbol: "" };
+        if (state.pc2NativeAuto.enabled || ctx.signalProNativeAuto === null) state.autoEnterEnabled = false;
         const chkAE = document.getElementById("spAutoEnterToggle");
         if (chkAE) chkAE.checked = Boolean(state.pc2NativeAuto.enabled);
         updateAutoStatusPill();
@@ -7473,12 +7483,12 @@
           renderWatchlistBar();
         }
       }
-      if (Number(ctx.equity) > 0) {
-        state.accountEquity = Number(ctx.equity);
+      if ("equity" in ctx) {
+        state.accountEquity = Math.max(0, Number(ctx.equity) || 0);
         updateQuickOrderPreview();
       }
-      if (ctx.manualJournal && typeof ctx.manualJournal === "object") {
-        state.manualJournal = ctx.manualJournal;
+      if ("manualJournal" in ctx) {
+        state.manualJournal = (ctx.manualJournal && typeof ctx.manualJournal === "object") ? ctx.manualJournal : null;
         if (state.activeTab) renderManualJournal();
       }
       if (state.activeTab) renderWatchlistBar();
