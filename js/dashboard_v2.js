@@ -1919,15 +1919,26 @@ function listenToBotTelemetry(userId, isAdmin) {
     }
   } catch (_) {}
 
-  // [BOM #267R P1-9 + #267S P1-1/P1-2 FIX]: Hủy listener telemetry cũ & dừng live ticker cũ trước khi gắn listener mới
-  const _stopLiveTickerAndBumpGen267s = () => {
+  // [BOM #267R P1-9 + #267S P1-1/P1-2 + #267T P1-5 FIX]: Hủy listener telemetry cũ, live ticker, heartbeat watchdog & portfolio ticker trước khi gắn listener mới
+  const _stopLiveTickerAndBumpGen267s = (stopWatchdog = false) => {
     window._binanceTickerGen = (Number(window._binanceTickerGen) || 0) + 1;
     if (window._binanceTickerInterval) {
       clearInterval(window._binanceTickerInterval);
       window._binanceTickerInterval = null;
     }
+    if (stopWatchdog) {
+      if (window._pc2HeartbeatWatchdog) {
+        clearInterval(window._pc2HeartbeatWatchdog);
+        window._pc2HeartbeatWatchdog = null;
+      }
+      window._portfolioChartLoadSeq = (Number(window._portfolioChartLoadSeq) || 0) + 1;
+      if (window._portfolioLiveTickerInterval) {
+        clearInterval(window._portfolioLiveTickerInterval);
+        window._portfolioLiveTickerInterval = null;
+      }
+    }
   };
-  _stopLiveTickerAndBumpGen267s();
+  _stopLiveTickerAndBumpGen267s(true);
   if (typeof window._unsubBotTelemetry === "function") {
     try { window._unsubBotTelemetry(); } catch (_) {}
   }
@@ -2418,6 +2429,8 @@ function listenToBotTelemetry(userId, isAdmin) {
           usedMargin: Number(data.used_margin ?? 0),
           maxLeverage: Number(data.max_leverage ?? 5),
           maxOpenTrades: Number(data.max_open_trades ?? 3),
+          maxAtRiskPositions: Number(data.max_at_risk_positions ?? 0),
+          tradfiMaxOpenTrades: Number(data.tradfi_max_open_trades ?? 1),
           atRiskCount: (data.at_risk_positions_count !== undefined && data.at_risk_positions_count !== null) ? Number(data.at_risk_positions_count) : -1,
           freeRollCount: Number(data.free_roll_positions_count ?? 0),
           freeRollRecycling: data.free_roll_recycling !== false,
@@ -2950,16 +2963,33 @@ function listenToBotTelemetry(userId, isAdmin) {
 
 
 
-      // Chưa có dữ liệu telemetry — [BOM #267H P2-WEB-1 FIX] [BOM #267S P1-2 FIX]: Dừng ticker cũ + Guard null toàn bộ DOM node tránh leak dữ liệu giữa tài khoản!
-      _stopLiveTickerAndBumpGen267s();
+      // Chưa có dữ liệu telemetry — [BOM #267H P2-WEB-1 FIX] [BOM #267S P1-2 FIX] [BOM #267T P1-5 FIX]: Dừng ticker + watchdog cũ, xóa sạch DOM/positions & reset Signal Pro context tránh leak dữ liệu giữa tài khoản!
+      _stopLiveTickerAndBumpGen267s(true);
+      window._lastPc2HeartbeatMs = 0;
+      window._lastTelemetryEquity = 0;
 
       if (badgeText) badgeText.textContent = "OFFLINE (CHỜ KẾT NỐI)";
+
+      const elEq0 = document.getElementById("statEquity");
+      if (elEq0) elEq0.textContent = "0.00";
 
       const elBal0 = document.getElementById("statBalance");
       if (elBal0) elBal0.textContent = "0.00";
 
+      const elUpnl0 = document.getElementById("statUnrealizedPnl");
+      if (elUpnl0) elUpnl0.textContent = "0.0000";
+
+      const elUpnlPct0 = document.getElementById("statUnrealizedPct");
+      if (elUpnlPct0) elUpnlPct0.textContent = "Mark Price sàn";
+
       const elPnl0 = document.getElementById("statDailyPnl");
       if (elPnl0) elPnl0.textContent = "0.0000";
+
+      const elTotPnl0 = document.getElementById("statTotalPnl");
+      if (elTotPnl0) elTotPnl0.textContent = "0.0000";
+
+      const elFees0 = document.getElementById("statFeesSub");
+      if (elFees0) elFees0.textContent = "Phí: $0.00 USDT";
 
       const elWr0 = document.getElementById("statWinRate");
       if (elWr0) elWr0.textContent = "0.0%";
@@ -2969,6 +2999,21 @@ function listenToBotTelemetry(userId, isAdmin) {
 
       const elSub0 = document.getElementById("statBalanceSub");
       if (elSub0) elSub0.textContent = "Chưa kết nối bot cá nhân";
+
+      if (posCountBadge) posCountBadge.textContent = "(0)";
+      if (positionsTbody) positionsTbody.innerHTML = "";
+      if (positionsMobileList) positionsMobileList.innerHTML = "";
+      if (window.SignalProTerminal && typeof window.SignalProTerminal.updateCloudContext === "function") {
+        window.SignalProTerminal.updateCloudContext({
+          radarCandidates: [],
+          openPositions: [],
+          signalProAudit: null,
+          manualJournal: null,
+          tsJepa: null,
+          userUid: userId,
+          userEmail: ""
+        });
+      }
 
 
 
@@ -3092,11 +3137,21 @@ onAuthStateChanged(auth, async (user) => {
 
   if (!isApproved && !isAdmin) {
 
-    // [BOM #267S P1-2 FIX]: Dọn sạch toàn bộ listener & live ticker của tài khoản trước khi chuyển sang màn hình chờ duyệt!
+    // [BOM #267S P1-2 + #267T P1-5 FIX]: Dọn sạch toàn bộ listener, watchdog & live tickers của tài khoản trước khi chuyển sang màn hình chờ duyệt!
     window._binanceTickerGen = (Number(window._binanceTickerGen) || 0) + 1;
+    window._portfolioChartLoadSeq = (Number(window._portfolioChartLoadSeq) || 0) + 1;
+    window._lastPc2HeartbeatMs = 0;
     if (window._binanceTickerInterval) {
       clearInterval(window._binanceTickerInterval);
       window._binanceTickerInterval = null;
+    }
+    if (window._pc2HeartbeatWatchdog) {
+      clearInterval(window._pc2HeartbeatWatchdog);
+      window._pc2HeartbeatWatchdog = null;
+    }
+    if (window._portfolioLiveTickerInterval) {
+      clearInterval(window._portfolioLiveTickerInterval);
+      window._portfolioLiveTickerInterval = null;
     }
     if (typeof window._unsubAdminFleet === "function") {
       try { window._unsubAdminFleet(); } catch (_) {}
@@ -5499,12 +5554,14 @@ async function loadPortfolioChart(symbol, interval) {
       }
     }
 
-    // Cập nhật nến Live Ticker thời gian thực mỗi 2.5 giây (có sequence guard chống race đổi mã nhanh)
+    // Cập nhật nến Live Ticker thời gian thực mỗi 2.5 giây (có sequence guard + inFlight mutex chống chồng lệnh — BOM #267T P1-7 FIX)
     if (myChartSeq !== window._portfolioChartLoadSeq) return;
+    let _portfolioTickInFlight267t = false;
     window._portfolioLiveTickerInterval = setInterval(async () => {
-      if (myChartSeq !== window._portfolioChartLoadSeq) return;
+      if (_portfolioTickInFlight267t || myChartSeq !== window._portfolioChartLoadSeq) return;
       // [BOM #267I P1-6 FIX]: Tạm dừng khi ẩn tab hoặc cầu dao 418/429 đang mở; kích hoạt cầu dao 120s nếu Binance trả 418/429!
       if (document.hidden || Date.now() < Number(window._tmFapiBackoffUntil || 0)) return;
+      _portfolioTickInFlight267t = true;
       try {
         const tickUrl = `https://fapi.binance.com/fapi/v1/klines?symbol=${cleanSym}&interval=${interval}&limit=2`;
         const tickRes = await fetch(tickUrl);
@@ -5515,6 +5572,7 @@ async function loadPortfolioChart(symbol, interval) {
         }
         if (tickRes.ok && portfolioCandleSeries) {
           const tKlines = await tickRes.json();
+          if (myChartSeq !== window._portfolioChartLoadSeq) return;
           if (tKlines && tKlines.length > 0) {
             const lastK = tKlines[tKlines.length - 1];
             const liveClose = parseFloat(lastK[4]);
@@ -5537,7 +5595,9 @@ async function loadPortfolioChart(symbol, interval) {
             updateAdvice(liveClose);
           }
         }
-      } catch (tickErr) {}
+      } catch (tickErr) {} finally {
+        _portfolioTickInFlight267t = false;
+      }
     }, 2500);
 
     if (!window._portfolioChartResizeBound) {
@@ -5610,11 +5670,13 @@ async function renderUserHoldings() {
 
   let rows = "";
   for (const h of holdings) {
-    const clean = h.symbol.replace('/', '').toUpperCase();
+    // [BOM #267T P2 FIX]: Tránh ghép đúp USDT (vd BTCUSDT -> BTCUSDTUSDT) khi người dùng nhập sẵn hậu tố USDT/USDC!
+    const clean = String(h.symbol || '').split(':')[0].replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const fetchSym = (clean.endsWith('USDT') || clean.endsWith('USDC')) ? clean : `${clean}USDT`;
     let curPrice = h.entryPrice * 1.025;
     try {
-      if (Date.now() >= Number(window._tmFapiBackoffUntil || 0)) {
-        const pRes = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${clean}USDT`);
+      if (clean && Date.now() >= Number(window._tmFapiBackoffUntil || 0)) {
+        const pRes = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${fetchSym}`);
         if (pRes.status === 418 || pRes.status === 429) {
           window._tmFapiBackoffUntil = Date.now() + 120000;
         } else if (pRes.ok) {

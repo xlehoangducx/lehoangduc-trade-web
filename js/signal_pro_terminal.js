@@ -980,9 +980,11 @@
     const cvd3Aligned = isLong ? (cvd3hRatio > 0.05) : (cvd3hRatio < -0.05);
     const cvd6Avail = n15 >= 6;
     const cvd6Aligned = isLong ? (cvd6bRatio > 0.0) : (cvd6bRatio < 0.0);
-    out.whaleFlowAligned = Boolean(h4Aligned && cvd3Avail && cvd3Aligned && ((!cvd6Avail) || cvd6Aligned));
+    // [BOM #267T P1-8 FIX]: Đồng bộ 1-1 PC2 (signal_pro_logger.py:1324) — whaleFlowAligned & boost 1.25x bắt buộc ema200_4hOk === true nghiêm ngặt (không fallback 1H trên coin mới < 51 nến 4H)!
+    const strictH4Ema200Ok = (ema200_4hOk === true);
+    out.whaleFlowAligned = Boolean(strictH4Ema200Ok && cvd3Avail && cvd3Aligned && ((!cvd6Avail) || cvd6Aligned));
     if ((cvd3Avail && !cvd3Aligned) || (cvd6Avail && !cvd6Aligned)) mult = Math.min(mult, 0.50);
-    else if (h4Aligned && cvd3Avail && cvd3Aligned && ((!cvd6Avail) || cvd6Aligned)) mult = Math.max(mult, 1.25);
+    else if (strictH4Ema200Ok && cvd3Avail && cvd3Aligned && ((!cvd6Avail) || cvd6Aligned)) mult = Math.max(mult, 1.25);
     else if (!h4Aligned) mult = Math.min(mult, 0.75);
     // [BOM #255 MASTER BOOST LOCK]: Đồng bộ 1-1 PC2 — khi cppiBoostEnabled đang TẮT (mặc định false), khóa trần sizeMult <= 1.00x!
     const maxBoostCap255 = Boolean(typeof state !== "undefined" && state && state.cppiBoostEnabled === true) ? 1.25 : 1.00;
@@ -7393,10 +7395,13 @@
       if (ctx.botRunning !== undefined) state.botRunning = Boolean(ctx.botRunning);
       if (Number(ctx.maxLeverage) > 0) state.pc2MaxLeverage = Number(ctx.maxLeverage);
       if (Number(ctx.maxOpenTrades) > 0) state.pc2MaxOpenTrades = Number(ctx.maxOpenTrades);
+      if (Number(ctx.maxAtRiskPositions) > 0) state.pc2MaxAtRisk = Number(ctx.maxAtRiskPositions);
+      if (Number(ctx.tradfiMaxOpenTrades) > 0) state.pc2TradfiMaxOpen = Number(ctx.tradfiMaxOpenTrades);
       if (ctx.atRiskCount !== undefined && ctx.atRiskCount !== null) state.pc2AtRiskCount = Number(ctx.atRiskCount);
       if (ctx.freeRollCount !== undefined && ctx.freeRollCount !== null) state.pc2FreeRollCount = Number(ctx.freeRollCount);
       if (ctx.freeRollRecycling !== undefined) state.pc2FreeRollRecycling = Boolean(ctx.freeRollRecycling);
-      if (state.lastAutoAckText && state.lastAutoAckText.startsWith("🛡️ ") && state.pc2AtRiskCount >= 0 && state.pc2AtRiskCount < Math.max(1, Math.min(2, Number(state.pc2MaxOpenTrades || 3)))) {
+      const effMaxAtRisk267t = Math.max(1, Number(state.pc2MaxAtRisk || Math.min(2, Number(state.pc2MaxOpenTrades || 3))));
+      if (state.lastAutoAckText && state.lastAutoAckText.startsWith("🛡️ ") && state.pc2AtRiskCount >= 0 && state.pc2AtRiskCount < effMaxAtRisk267t) {
         state.lastAutoAckText = "";
         updateAutoStatusPill();
       }
