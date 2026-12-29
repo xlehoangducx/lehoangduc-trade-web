@@ -7395,8 +7395,13 @@
       if (ctx.botRunning !== undefined) state.botRunning = Boolean(ctx.botRunning);
       if (Number(ctx.maxLeverage) > 0) state.pc2MaxLeverage = Number(ctx.maxLeverage);
       if (Number(ctx.maxOpenTrades) > 0) state.pc2MaxOpenTrades = Number(ctx.maxOpenTrades);
-      if (Number(ctx.maxAtRiskPositions) > 0) state.pc2MaxAtRisk = Number(ctx.maxAtRiskPositions);
-      if (Number(ctx.tradfiMaxOpenTrades) > 0) state.pc2TradfiMaxOpen = Number(ctx.tradfiMaxOpenTrades);
+      // [BOM #267U P1-10 FIX]: Cho phép reset về 0 (dùng fallback min(2, cfgMaxOpen)) khi telemetry gửi 0 hoặc tài khoản chưa có telemetry!
+      if (ctx.maxAtRiskPositions !== undefined && ctx.maxAtRiskPositions !== null) {
+        state.pc2MaxAtRisk = Math.max(0, Number(ctx.maxAtRiskPositions) || 0);
+      }
+      if (ctx.tradfiMaxOpenTrades !== undefined && ctx.tradfiMaxOpenTrades !== null) {
+        state.pc2TradfiMaxOpen = Math.max(1, Number(ctx.tradfiMaxOpenTrades) || 1);
+      }
       if (ctx.atRiskCount !== undefined && ctx.atRiskCount !== null) state.pc2AtRiskCount = Number(ctx.atRiskCount);
       if (ctx.freeRollCount !== undefined && ctx.freeRollCount !== null) state.pc2FreeRollCount = Number(ctx.freeRollCount);
       if (ctx.freeRollRecycling !== undefined) state.pc2FreeRollRecycling = Boolean(ctx.freeRollRecycling);
@@ -7405,15 +7410,25 @@
         state.lastAutoAckText = "";
         updateAutoStatusPill();
       }
+      if (ctx.equity !== undefined && ctx.equity !== null) state.accountEquity = Math.max(0, Number(ctx.equity) || 0);
       if (ctx.availableBalance !== undefined) state.availableBalance = Number(ctx.availableBalance || 0);
       if (ctx.usedMargin !== undefined) state.usedMargin = Number(ctx.usedMargin || 0);
-      if (ctx.userEmail) state.userEmail = String(ctx.userEmail);
+      if (ctx.userEmail !== undefined) state.userEmail = String(ctx.userEmail || "");
       if (ctx.userUid && ctx.userUid !== state.userUid) {
         const prevUid = state.userUid;
         state.userUid = String(ctx.userUid);
-        // [V4.1.19 PRO MULTI-GMAIL ISOLATION]: Nếu đổi sang Gmail khác trên cùng trình duyệt -> TẮT NGAY Auto-PC2 & xóa sạch RAM phiên cũ!
+        // [V4.1.19 PRO MULTI-GMAIL ISOLATION + BOM #267U P1-10 FIX]: Nếu đổi sang Gmail khác trên cùng trình duyệt -> TẮT NGAY Auto-PC2 & xóa sạch RAM/caps/equity phiên cũ!
         if (prevUid) {
           state.autoEnterEnabled = false;
+          state.pc2MaxLeverage = Number(ctx.maxLeverage) > 0 ? Number(ctx.maxLeverage) : 5;
+          state.pc2MaxOpenTrades = Number(ctx.maxOpenTrades) > 0 ? Number(ctx.maxOpenTrades) : 3;
+          state.pc2MaxAtRisk = Math.max(0, Number(ctx.maxAtRiskPositions) || 0);
+          state.pc2TradfiMaxOpen = Math.max(1, Number(ctx.tradfiMaxOpenTrades) || 1);
+          state.pc2AtRiskCount = (ctx.atRiskCount !== undefined && ctx.atRiskCount !== null) ? Number(ctx.atRiskCount) : -1;
+          state.pc2FreeRollCount = Number(ctx.freeRollCount || 0);
+          state.accountEquity = Math.max(0, Number(ctx.equity) || 0);
+          state.availableBalance = Math.max(0, Number(ctx.availableBalance) || 0);
+          state.usedMargin = Math.max(0, Number(ctx.usedMargin) || 0);
           state.pc2NativeAuto = (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object")
             ? {
                 enabled: Boolean(ctx.signalProNativeAuto.enabled),

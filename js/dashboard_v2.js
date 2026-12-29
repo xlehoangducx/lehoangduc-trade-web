@@ -147,12 +147,18 @@ navTabs.forEach(tab => {
       }
     });
 
-    // [BOM #267I P1-6 + BOM #267J P2 FIX]: Dọn sạch interval REST klines 2.5s & tăng seq để hủy cuộc gọi loadPortfolioChart đang await tránh rò rỉ!
+    // [BOM #267I P1-6 + BOM #267J P2 + BOM #267U P1-8 FIX]: Dọn sạch interval REST klines 2.5s khi rời tab-portfolio; chỉ lazy-load Portfolio chart/prices khi user thật sự mở tab-portfolio!
     if (targetTab !== "tab-portfolio" && targetTab !== "tab-navigator") {
       window._portfolioChartLoadSeq = (window._portfolioChartLoadSeq || 0) + 1;
       if (window._portfolioLiveTickerInterval) {
         clearInterval(window._portfolioLiveTickerInterval);
         window._portfolioLiveTickerInterval = null;
+      }
+    } else {
+      if (typeof refreshAllPrices === "function") refreshAllPrices();
+      if (typeof renderUserHoldings === "function") renderUserHoldings();
+      if (typeof loadPortfolioChart === "function") {
+        loadPortfolioChart(currentPortfolioSymbol, currentPortfolioTf);
       }
     }
 
@@ -1337,11 +1343,15 @@ function listenToAdminFleet() {
 
 
 
+        // [BOM #267S P0-2 + #267U P2-2 FIX]: Chuyển toàn bộ nút Admin Fleet (permBtn/feeBtn/delBtn) sang data-* + delegated listener (0 inline onclick)
+        const safeMemberNameAttr = _escHtml267r(u.displayName || u.email || 'Thành viên');
+        const safeMemberIdAttr = _escHtml267r(docSnap.id);
+
         if (u.status === "approved") {
 
 
 
-          permBtn = `<button onclick="toggleUserStatus('${docSnap.id}', 'revoked')" class="text-xs px-2.5 py-1 rounded-xl bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30 font-bold transition whitespace-nowrap" title="Kích ra khỏi hệ thống & khóa bot trên máy tính thành viên">⛔ Kích / Khóa</button>`;
+          permBtn = `<button type="button" data-member-id="${safeMemberIdAttr}" data-target-status="revoked" class="btn-perm-member-267u text-xs px-2.5 py-1 rounded-xl bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30 font-bold transition whitespace-nowrap" title="Kích ra khỏi hệ thống & khóa bot trên máy tính thành viên">⛔ Kích / Khóa</button>`;
 
 
 
@@ -1349,7 +1359,7 @@ function listenToAdminFleet() {
 
 
 
-          permBtn = `<button onclick="toggleUserStatus('${docSnap.id}', 'approved')" class="text-xs px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30 font-bold transition whitespace-nowrap" title="Mở khóa và cấp lại quyền cho bot chạy">🔓 Mở Lại</button>`;
+          permBtn = `<button type="button" data-member-id="${safeMemberIdAttr}" data-target-status="approved" class="btn-perm-member-267u text-xs px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30 font-bold transition whitespace-nowrap" title="Mở khóa và cấp lại quyền cho bot chạy">🔓 Mở Lại</button>`;
 
 
 
@@ -1357,7 +1367,7 @@ function listenToAdminFleet() {
 
 
 
-          permBtn = `<button onclick="toggleUserStatus('${docSnap.id}', 'approved')" class="text-xs px-2.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-500/30 font-bold transition whitespace-nowrap" title="Duyệt cấp quyền sử dụng bot">✅ Duyệt</button>`;
+          permBtn = `<button type="button" data-member-id="${safeMemberIdAttr}" data-target-status="approved" class="btn-perm-member-267u text-xs px-2.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-500/30 font-bold transition whitespace-nowrap" title="Duyệt cấp quyền sử dụng bot">✅ Duyệt</button>`;
 
 
 
@@ -1377,21 +1387,11 @@ function listenToAdminFleet() {
 
 
 
-          feeBtn = `<button onclick="toggleFeePaid('${docSnap.id}', ${!isFeePaid})" class="text-xs px-2.5 py-1 rounded-xl ${isFeePaid ? 'bg-white/[0.05] text-gray-400 hover:text-white' : 'bg-amber-400/20 text-amber-300 hover:bg-amber-400/30 border border-amber-400/40'} font-bold transition whitespace-nowrap" title="${isFeePaid ? 'Bấm để hủy xác nhận' : 'Xác nhận khi thành viên đã chuyển khoản'}">${isFeePaid ? '↩ Hủy Phí' : '💰 Đã Thu'}</button>`;
+          feeBtn = `<button type="button" data-member-id="${safeMemberIdAttr}" data-next-paid="${!isFeePaid ? '1' : '0'}" class="btn-fee-member-267u text-xs px-2.5 py-1 rounded-xl ${isFeePaid ? 'bg-white/[0.05] text-gray-400 hover:text-white' : 'bg-amber-400/20 text-amber-300 hover:bg-amber-400/30 border border-amber-400/40'} font-bold transition whitespace-nowrap" title="${isFeePaid ? 'Bấm để hủy xác nhận' : 'Xác nhận khi thành viên đã chuyển khoản'}">${isFeePaid ? '↩ Hủy Phí' : '💰 Đã Thu'}</button>`;
 
 
 
         }
-
-
-
-
-
-
-
-        // [BOM #267S P0-2 FIX]: Dùng data-* attributes + delegated click listener thay vì nối chuỗi trong onclick="..." (chống Stored XSS qua displayName)
-        const safeMemberNameAttr = _escHtml267r(u.displayName || u.email || 'Thành viên');
-        const safeMemberIdAttr = _escHtml267r(docSnap.id);
 
         const delBtn = `<button type="button" class="btn-del-member-267s text-xs px-2.5 py-1 rounded-xl bg-red-600/10 text-red-400 hover:bg-red-600/20 border border-red-500/20 font-bold transition whitespace-nowrap" data-member-id="${safeMemberIdAttr}" data-member-name="${safeMemberNameAttr}" title="Xóa tài khoản này">🗑️ Xóa</button>`;
 
@@ -1555,7 +1555,25 @@ function listenToAdminFleet() {
 
     tableBody.innerHTML = html;
 
-    // [BOM #267S P0-2 FIX]: Gắn event listener an toàn cho nút Xóa thành viên (không nội suy JS trong onclick)
+    // [BOM #267S P0-2 + #267U P2-2 FIX]: Gắn event listener an toàn cho toàn bộ nút Admin Fleet (không nội suy JS trong onclick)
+    tableBody.querySelectorAll(".btn-perm-member-267u").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const uid = btn.getAttribute("data-member-id") || "";
+        const targetStatus = btn.getAttribute("data-target-status") || "";
+        if (uid && targetStatus && typeof window.toggleUserStatus === "function") {
+          window.toggleUserStatus(uid, targetStatus);
+        }
+      });
+    });
+    tableBody.querySelectorAll(".btn-fee-member-267u").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const uid = btn.getAttribute("data-member-id") || "";
+        const nextPaid = btn.getAttribute("data-next-paid") === "1";
+        if (uid && typeof window.toggleFeePaid === "function") {
+          window.toggleFeePaid(uid, nextPaid);
+        }
+      });
+    });
     tableBody.querySelectorAll(".btn-del-member-267s").forEach((btn) => {
       btn.addEventListener("click", () => {
         const uid = btn.getAttribute("data-member-id") || "";
@@ -3010,6 +3028,15 @@ function listenToBotTelemetry(userId, isAdmin) {
           signalProAudit: null,
           manualJournal: null,
           tsJepa: null,
+          maxAtRiskPositions: 0,
+          tradfiMaxOpenTrades: 1,
+          maxOpenTrades: 3,
+          maxLeverage: 5,
+          equity: 0,
+          availableBalance: 0,
+          usedMargin: 0,
+          atRiskCount: -1,
+          freeRollCount: 0,
           userUid: userId,
           userEmail: ""
         });
@@ -3164,6 +3191,34 @@ onAuthStateChanged(auth, async (user) => {
     if (typeof unsubBotCommands === "function") {
       try { unsubBotCommands(); } catch (_) {}
       unsubBotCommands = null;
+    }
+    // [BOM #267U P1-9 FIX]: Dừng hẳn SignalProTerminal WS + timers và xóa sạch cloud context khi hạ quyền chờ duyệt!
+    if (window.SignalProTerminal) {
+      if (typeof window.SignalProTerminal.deactivate === "function") {
+        try { window.SignalProTerminal.deactivate(); } catch (_) {}
+      }
+      if (typeof window.SignalProTerminal.updateCloudContext === "function") {
+        try {
+          window.SignalProTerminal.updateCloudContext({
+            radarCandidates: [],
+            openPositions: [],
+            signalProAudit: null,
+            manualJournal: null,
+            tsJepa: null,
+            maxAtRiskPositions: 0,
+            tradfiMaxOpenTrades: 1,
+            maxOpenTrades: 3,
+            maxLeverage: 5,
+            equity: 0,
+            availableBalance: 0,
+            usedMargin: 0,
+            atRiskCount: -1,
+            freeRollCount: 0,
+            userUid: user.uid,
+            userEmail: ""
+          });
+        } catch (_) {}
+      }
     }
 
     dismissLoading(true);
@@ -3970,13 +4025,8 @@ function initPortfolioNavigator() {
     });
   }
 
-  // 7. Nạp biểu đồ ban đầu & dữ liệu
-  refreshAllPrices();
+  // 7. Chỉ tính phân bổ vốn cục bộ (0 REST); [BOM #267U P1-8 FIX]: Lazy-load Portfolio chart/prices khi user bấm mở tab-portfolio để không đốt 1,440 REST/giờ trên tab ẩn hoặc màn hình chờ duyệt!
   updateCapitalAllocation(1000);
-  renderUserHoldings();
-  setTimeout(() => {
-    loadPortfolioChart(currentPortfolioSymbol, currentPortfolioTf);
-  }, 350);
 }
 
 // Cập nhật phân bổ tỷ trọng vốn & Stress Test
@@ -5559,8 +5609,9 @@ async function loadPortfolioChart(symbol, interval) {
     let _portfolioTickInFlight267t = false;
     window._portfolioLiveTickerInterval = setInterval(async () => {
       if (_portfolioTickInFlight267t || myChartSeq !== window._portfolioChartLoadSeq) return;
-      // [BOM #267I P1-6 FIX]: Tạm dừng khi ẩn tab hoặc cầu dao 418/429 đang mở; kích hoạt cầu dao 120s nếu Binance trả 418/429!
-      if (document.hidden || Date.now() < Number(window._tmFapiBackoffUntil || 0)) return;
+      // [BOM #267I P1-6 + #267U P1-8 FIX]: Tạm dừng khi ẩn tab trình duyệt, tab-portfolio đang ẩn, hoặc cầu dao 418/429 đang mở!
+      const portTabEl267u = document.getElementById("tab-portfolio");
+      if (document.hidden || (portTabEl267u && portTabEl267u.classList.contains("hidden")) || Date.now() < Number(window._tmFapiBackoffUntil || 0)) return;
       _portfolioTickInFlight267t = true;
       try {
         const tickUrl = `https://fapi.binance.com/fapi/v1/klines?symbol=${cleanSym}&interval=${interval}&limit=2`;

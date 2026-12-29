@@ -75,13 +75,14 @@ export async function syncUserProfile(user) {
   const userRef = doc(db, "users", user.uid);
   const userSnap = await getDoc(userRef);
 
-  const isAdmin = ADMIN_EMAILS.includes(user.email.toLowerCase());
+  const safeEmail = String(user.email || "").toLowerCase();
+  const isAdmin = ADMIN_EMAILS.includes(safeEmail);
   
   if (!userSnap.exists()) {
     // Tạo profile mới lần đầu
     const newProfile = {
       uid: user.uid,
-      email: user.email.toLowerCase(),
+      email: safeEmail,
       displayName: user.displayName || "Trader",
       photoURL: user.photoURL || "",
       role: isAdmin ? "admin" : "member",
