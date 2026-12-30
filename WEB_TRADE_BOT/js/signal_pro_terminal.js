@@ -7293,7 +7293,10 @@
         bindControlsOnce();
         startBackgroundLoops();
         if (clean !== state.symbol || !state.loadedSymbol) {
-          requestAnimationFrame(() => loadSymbol(clean));
+          // [BOM #267X P2-1 FIX]: Kiểm state.activeTab trong rAF tương đồng activate() để tránh 10 REST thừa nếu rời tab <16ms!
+          requestAnimationFrame(() => {
+            if (state.activeTab) loadSymbol(clean);
+          });
         } else {
           renderLiveSignalPulseBadge();
           renderWatchlistBar();
