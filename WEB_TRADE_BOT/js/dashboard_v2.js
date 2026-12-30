@@ -3209,6 +3209,8 @@ onAuthStateChanged(auth, async (user) => {
             radarCandidates: [],
             openPositions: [],
             signalProAudit: null,
+            signalProNativeAuto: null,
+            botRunning: false,
             manualJournal: null,
             tsJepa: null,
             maxAtRiskPositions: 0,
@@ -3825,28 +3827,36 @@ let portfolioPriceLines = [];
 let lastKnownRadarCandidates = [];
 const priceCache = {};
 let allPricesFetchedTs = 0;
+let _allPricesInFlight267w = null;
 
 // Nạp toàn bộ giá thời gian thực từ Binance Futures (500+ cặp chỉ trong 1 request <100ms)
 async function refreshAllPrices() {
   const now = Date.now();
   if (now < Number(window._tmFapiBackoffUntil || 0)) return;
   if (now - allPricesFetchedTs < 12000 && Object.keys(priceCache).length > 20) return;
-  try {
-    const res = await fetch("https://fapi.binance.com/fapi/v1/ticker/price");
-    if (res.status === 418 || res.status === 429) {
-      window._tmFapiBackoffUntil = Date.now() + 120000;
-      return;
-    }
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        data.forEach(item => {
-          priceCache[item.symbol] = parseFloat(item.price);
-        });
-        allPricesFetchedTs = now;
+  // [BOM #267W P2-4 FIX]: Gộp in-flight promise để tránh bắn trùng 2 request /fapi/v1/ticker/price khi mở tab-portfolio lần đầu!
+  if (_allPricesInFlight267w) return _allPricesInFlight267w;
+  _allPricesInFlight267w = (async () => {
+    try {
+      const res = await fetch("https://fapi.binance.com/fapi/v1/ticker/price");
+      if (res.status === 418 || res.status === 429) {
+        window._tmFapiBackoffUntil = Date.now() + 120000;
+        return;
       }
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          data.forEach(item => {
+            priceCache[item.symbol] = parseFloat(item.price);
+          });
+          allPricesFetchedTs = Date.now();
+        }
+      }
+    } catch (e) {} finally {
+      _allPricesInFlight267w = null;
     }
-  } catch (e) {}
+  })();
+  return _allPricesInFlight267w;
 }
 
 // Hàm định dạng giá thông minh chống bẹp về 0.00$ cho Altcoin nhỏ

@@ -7259,8 +7259,10 @@
       const target = symbolOpt
         ? normalizePair(symbolOpt)
         : (pending || (state.radarCandidates.length ? normalizePair(state.radarCandidates[0].symbol) : state.symbol));
-      // Chờ 1 frame để container tab bỏ class hidden và có clientWidth thật
-      requestAnimationFrame(() => loadSymbol(target));
+      // [BOM #267W P2-5 FIX]: Kiểm state.activeTab trong rAF để tránh bắn klines thừa nếu user rời tab trong <16ms!
+      requestAnimationFrame(() => {
+        if (state.activeTab) loadSymbol(target);
+      });
       setTimeout(scanWatchlistOnce, 1200);
     },
     deactivate() {
