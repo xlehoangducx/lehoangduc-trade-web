@@ -4314,9 +4314,10 @@
     }
   }
 
-  // [V4.1.3 PRO + V4.1.19 PRO 418/429 GUARD]: Quét Watchlist xoay vòng giãn nhịp (1 mã/3s) & tự dừng 120s nếu Binance báo 418/429!
+  // [V4.1.3 PRO + V4.1.19 PRO 418/429 GUARD + BOM #267Y P1-4 FIX]: Quét Watchlist xoay vòng giãn nhịp (1 mã/3s), tự tạm nghỉ khi tab Chrome bị ẩn (document.hidden) & tự dừng 120s nếu Binance báo 418/429!
   async function scanWatchlistOnce() {
     if (!state.activeTab || !state.autoWatchEnabled || state.isScanningWatchlist) return;
+    if (typeof document !== "undefined" && document.hidden) return;
     if (Date.now() < getSharedFapiBackoffUntil()) return;
     const allPairs = getAllScanPairs().filter(p => p && p !== state.symbol);
     if (!allPairs.length) return;
@@ -6568,13 +6569,15 @@
     }
     if (!state.pollTimer) {
       state.pollTimer = setInterval(() => {
-        if (state.activeTab && !state.unsupportedSymbol) fetchOpenInterestAndFunding(state.symbol);
+        if (state.activeTab && !state.unsupportedSymbol && !(typeof document !== "undefined" && document.hidden)) {
+          fetchOpenInterestAndFunding(state.symbol);
+        }
       }, 20000);
     }
     if (!state.watchPollTimer) {
-      // [V4.1.3 PRO]: Quét xoay vòng 1 mã / 3 giây thay vì dồn 10 mã mỗi 15 giây -> triệt tiêu 100% hiện tượng khựng nến!
+      // [V4.1.3 PRO + BOM #267Y P1-4 FIX]: Quét xoay vòng 1 mã / 3 giây & tạm dừng khi tab Chrome ẩn (bảo vệ shared-IP quota Binance)!
       state.watchPollTimer = setInterval(() => {
-        if (state.activeTab) scanWatchlistOnce();
+        if (state.activeTab && !(typeof document !== "undefined" && document.hidden)) scanWatchlistOnce();
       }, 3000);
     }
   }
