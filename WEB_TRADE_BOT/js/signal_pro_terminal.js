@@ -4131,12 +4131,15 @@
       const scheduleBtcReconnect = () => {
         if (state.btcWs !== ws) return;
         state.btcWs = null;
-        const delay = Math.min(20000, Number(state.btcReconnectDelayMs || 2500));
-        state.btcReconnectDelayMs = Math.min(20000, Math.round(delay * 1.6));
+        const _boWait = Math.max(0, getSharedFapiBackoffUntil() - Date.now());
+        const delay = Math.max(_boWait, Math.min(20000, Number(state.btcReconnectDelayMs || 2500)));
+        state.btcReconnectDelayMs = Math.min(20000, Math.round(Math.min(20000, Number(state.btcReconnectDelayMs || 2500)) * 1.6));
         if (state.btcReconnectTimer) clearTimeout(state.btcReconnectTimer);
         state.btcReconnectTimer = setTimeout(() => {
           state.btcReconnectTimer = null;
-          ensureBtcLeaderStream(true);
+          if (state.activeTab && !(typeof document !== "undefined" && document.hidden)) {
+            ensureBtcLeaderStream(true);
+          }
         }, delay);
       };
       ws.onerror = () => { try { ws.close(); } catch (_) {} };
@@ -4398,10 +4401,20 @@
 
   // Watchdog chống đơ nến khi chuyển sang tab Binance rồi quay lại hoặc WS bị treo âm thầm!
   async function resyncStaleCandlesIfNeeded(forceNow = false) {
+    // [BOM #267Z P1-4 + P2-4 FIX]: Tạm nghỉ hoàn toàn khi tab Chrome ẩn (không forceNow) và không chạy đè khi đang loadSymbol!
     if (!state.activeTab || state.unsupportedSymbol) return;
+    if (!forceNow && typeof document !== "undefined" && document.hidden) return;
+    if (state.isLoadingSymbol || state.loadedSymbol !== state.symbol) return;
     const now = Date.now();
     const inFapiBackoff = now < getSharedFapiBackoffUntil();
     if (inFapiBackoff) return;
+    // [BOM #267Z P1-5 FIX]: Nếu ẩn tab / rớt kết nối > 25 phút, nạp mới hoàn toàn loadSymbol() để không tạo lỗ hổng thiếu nến 1m làm méo EMA/VWAP/SuperTrend/CVD!
+    const _rawStale267z = state.lastKlineMsgTs ? (now - Number(state.lastKlineMsgTs)) : 0;
+    if (_rawStale267z > 25 * 60 * 1000) {
+      state.lastLiveResyncTs = now;
+      loadSymbol(state.symbol);
+      return;
+    }
     // [V3.0.3 PRO + BOM #267H/J P1-6 FIX]: Hồi sinh luồng BTC 1m nếu rớt WS hoặc treo > 15s,
     // tôn trọng btcReconnectTimer exponential backoff & không giết socket đang CONNECTING!
     const btcStaleMs = now - Number(state.btc.lastMsgTs || 0);
@@ -6561,7 +6574,8 @@
     ensureBtcLeaderStream();
     if (!state.uiTimer) {
       state.uiTimer = setInterval(() => {
-        if (state.activeTab) {
+        // [BOM #267Z P1-4 FIX]: Dừng cả uiTimer & resyncStaleCandles khi tab Chrome bị ẩn nền!
+        if (state.activeTab && !(typeof document !== "undefined" && document.hidden)) {
           renderUI(false);
           resyncStaleCandlesIfNeeded(false);
         }
@@ -6604,6 +6618,7 @@
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && state.activeTab) {
         resyncStaleCandlesIfNeeded(true);
+        if (!state.unsupportedSymbol && state.symbol) fetchOpenInterestAndFunding(state.symbol);
       }
     });
     window.addEventListener("focus", () => {

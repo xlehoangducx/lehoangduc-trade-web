@@ -1890,6 +1890,9 @@ function listenToBotTelemetry(userId, isAdmin) {
 
 
   const positionsTbody = document.getElementById("positionsTableBody");
+  // [BOM #267Z P0-1 FIX]: Khai báo positionsMobileList & posCountBadge ở outer scope để nhánh `} else {` (chưa kết nối bot / đổi Gmail) không ném ReferenceError bỏ qua wipe SignalProTerminal!
+  const positionsMobileList = document.getElementById("positionsMobileList");
+  const posCountBadge = document.getElementById("posCountBadge");
 
   // Anti-Flicker: Nạp ngay lập tức dữ liệu từ LocalStorage trong 0ms để tránh màn hình bị 00/nháy
   try {
@@ -2412,12 +2415,7 @@ function listenToBotTelemetry(userId, isAdmin) {
 
 
       // Render Positions Table & Mobile Cards with Bulletproof Calculation Fallbacks
-
-      const positionsMobileList = document.getElementById("positionsMobileList");
-
-      const posCountBadge = document.getElementById("posCountBadge");
-
-
+      // (positionsMobileList & posCountBadge đã khai báo ở outer scope phía trên — BOM #267Z P0-1 FIX)
 
       if (positionsTbody || positionsMobileList) {
 
