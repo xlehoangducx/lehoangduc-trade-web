@@ -188,6 +188,7 @@
     autoWatchEnabled: true,
     autoEnterEnabled: false,
     pc2NativeAuto: { enabled: false, min_score: 6, min_power: 75, side_filter: "BOTH", leverage: 5, margin_pct: 3.0, skip_exhaustion_8: true, last_status: "", last_symbol: "" },
+    liquidityShield: { mode: "smart", in_weekend_window: false, ready: false, locked: false, breakout_unlocked: false, pct: 100.0, unlock_pct: 115, status_text: "" },
     autoSideFilter: "BOTH", // BOTH | LONG | SHORT
     minScoreThreshold: 6,
     minPowerThreshold: 75,
@@ -2656,7 +2657,10 @@
         ? ` [3-Tầng B248-RED ${Number(p3.post_bom248_red_decided || 0)}/${Number(p3.target_samples || 15)}]`
         : "";
       const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}${p3Part}${j5Part}${m07Part}` : "";
-      pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%${jPart})${nStat}`;
+      const lsLockTag = (state.liquidityShield && state.liquidityShield.locked)
+        ? ` · 🟠 Khóa Cuối Tuần (${Math.round(Number(state.liquidityShield.pct || 0))}% < ${Number(state.liquidityShield.unlock_pct || 115)}%)`
+        : ((state.liquidityShield && state.liquidityShield.breakout_unlocked) ? ` · 🚀 Cuối Tuần Phá Khóa (${Math.round(Number(state.liquidityShield.pct || 0))}%)` : "");
+      pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%${jPart}${lsLockTag})${nStat}`;
       pill.className = "text-[10.5px] font-black text-emerald-300";
       return;
     }
@@ -3489,6 +3493,19 @@
     if (!state.botRunning) {
       state.lastAutoAckText = "⚠️ Bot PC2 đang tạm dừng";
       updateAutoStatusPill();
+      return;
+    }
+    // [BOM #269]: Khiên Cuối Tuần Chuẩn Quỹ (Cách 3) — chặn ngay tại client Auto Web để không tốn quota Firestore (miễn 100% T2–T6 & TradFi)!
+    const _acKeyLiq269 = String(meta?.profile?.key || meta?.assetClass || "").toUpperCase();
+    const _isTradfiLiq269 = _acKeyLiq269.includes("TRADFI") || _acKeyLiq269.includes("ETF");
+    if (!_isTradfiLiq269 && state.liquidityShield && state.liquidityShield.locked && state.liquidityShield.mode !== "off") {
+      const nextMsg = state.liquidityShield.mode === "strict"
+        ? "🔒 Khiên Cuối Tuần đang khóa cứng mở mới Crypto (T7 20h→T2 12h)"
+        : `🟠 Khiên Cuối Tuần đang khóa mở mới Crypto (Dòng tiền ${Math.round(Number(state.liquidityShield.pct || 0))}% < ${Number(state.liquidityShield.unlock_pct || 115)}%)`;
+      if (state.lastAutoAckText !== nextMsg) {
+        state.lastAutoAckText = nextMsg;
+        updateAutoStatusPill();
+      }
       return;
     }
     const alreadyOpen = (state.openPositions || []).some(p => normalizePair(p.symbol) === clean);
@@ -7406,6 +7423,11 @@
       if (ctx.autoAdoptEnabled !== undefined) state.autoAdoptEnabled = Boolean(ctx.autoAdoptEnabled);
       if (ctx.manualTamTangEnabled !== undefined) state.manualTamTangEnabled = Boolean(ctx.manualTamTangEnabled);
       if (ctx.cppiBoostEnabled !== undefined) state.cppiBoostEnabled = Boolean(ctx.cppiBoostEnabled);
+      if ("liquidityShield" in ctx) {
+        state.liquidityShield = (ctx.liquidityShield && typeof ctx.liquidityShield === "object")
+          ? { ...ctx.liquidityShield }
+          : { mode: "smart", in_weekend_window: false, ready: false, locked: false, breakout_unlocked: false, pct: 100.0, unlock_pct: 115, status_text: "" };
+      }
       if ("signalProNativeAuto" in ctx) {
         state.pc2NativeAuto = (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object")
           ? {
@@ -7482,6 +7504,7 @@
           state.hasSyncedPositionsOnce = false;
           state.pc2Audit = (ctx.signalProAudit && typeof ctx.signalProAudit === "object") ? ctx.signalProAudit : null;
           state.pc2TsJepa = (ctx.tsJepa && typeof ctx.tsJepa === "object") ? ctx.tsJepa : null;
+          state.liquidityShield = (ctx.liquidityShield && typeof ctx.liquidityShield === "object") ? { ...ctx.liquidityShield } : { mode: "smart", in_weekend_window: false, ready: false, locked: false, breakout_unlocked: false, pct: 100.0, unlock_pct: 115, status_text: "" };
           state.manualJournal = (ctx.manualJournal && typeof ctx.manualJournal === "object") ? ctx.manualJournal : null;
           state.latestAlertBanner = null;
           state.lastAutoAckText = "🔒 Đã đổi tài khoản Gmail — tạm tắt Auto để bảo vệ API!";

@@ -904,6 +904,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
     else if (command === 'update_config') label = `ĐÒN BẨY ${extraData.max_leverage || ''}X & ${extraData.max_open_trades || ''} LỆNH`;
     else if (command === 'signal_pro_entry') label = `TỰ ĐỘNG VÀO ${extraData.direction || ''} ${extraData.symbol || ''} (${extraData.score || ''}/${extraData.score_scale || 8} · ${extraData.power_pct || ''}%)`;
     else if (command === 'toggle_manual_tam_tang') label = extraData.enabled ? 'BẬT TAM TẦNG V4.1 LỆNH TAY (CHỐT 50% + GỒNG RUNNER)' : 'TẮT TAM TẦNG V4.1 LỆNH TAY (CHỈ SL/TP CỨNG)';
+    else if (command === 'toggle_liquidity_shield') label = extraData.mode === 'strict' ? 'KHIÊN CUỐI TUẦN CRYPTO: 🔒 KHÓA CỨNG (T7 20h→T2 12h)' : (extraData.mode === 'off' ? 'TẮT KHIÊN CUỐI TUẦN CRYPTO (CHẠY TỰ DO 24/7)' : 'KHIÊN CUỐI TUẦN CRYPTO: 🛡️ CHUẨN QUỸ (MIỄN T2–T6, CN MỞ ≥115%)');
     else if (command === 'toggle_signal_pro_native_auto') label = extraData.enabled ? 'BẬT SIGNAL PRO AUTO 24/7 NGAY TRÊN PC2 (ĐÓNG WEB THOẢI MÁI)' : 'TẮT SIGNAL PRO AUTO 24/7 TRÊN PC2';
     else if (command === 'signal_pro_archive_reset') label = 'LƯU TRỮ & LÀM MỚI NHẬT KÝ XÁC SUẤT 24/7 (PC2 + WEB)';
 
@@ -1104,6 +1105,17 @@ document.getElementById("btnManualTamTangOn")?.addEventListener("click", (e) => 
 document.getElementById("spManualTamTangToggle")?.addEventListener("change", (e) => {
   const checked = Boolean(e.currentTarget.checked);
   sendBotCommand("toggle_manual_tam_tang", { enabled: checked });
+});
+
+// [BOM #269] Khiên Cuối Tuần Chuẩn Quỹ (Cách 3) Toggle Buttons
+document.getElementById("btnLiqShieldSmart")?.addEventListener("click", (e) => {
+  sendBotCommand("toggle_liquidity_shield", { mode: "smart" }, e.currentTarget);
+});
+document.getElementById("btnLiqShieldStrict")?.addEventListener("click", (e) => {
+  sendBotCommand("toggle_liquidity_shield", { mode: "strict" }, e.currentTarget);
+});
+document.getElementById("btnLiqShieldOff")?.addEventListener("click", (e) => {
+  sendBotCommand("toggle_liquidity_shield", { mode: "off" }, e.currentTarget);
 });
 
 // TradFi US Stocks Mode Toggle Buttons
@@ -2291,6 +2303,57 @@ function listenToBotTelemetry(userId, isAdmin) {
         }
       }
 
+      // [BOM #269] Cập nhật UI Khiên Cuối Tuần Chuẩn Quỹ (Cách 3)
+      const lsObj = (data.liquidity_shield && typeof data.liquidity_shield === "object")
+        ? data.liquidity_shield
+        : { mode: String(data.liquidity_shield_mode || "smart").toLowerCase(), in_weekend_window: false, ready: false, locked: false, breakout_unlocked: false, pct: 100 };
+      const lsMode = String(lsObj.mode || data.liquidity_shield_mode || "smart").toLowerCase();
+      const lsReady = Boolean(lsObj.ready);
+      const lsLocked = Boolean(lsObj.locked);
+      const lsBreakout = Boolean(lsObj.breakout_unlocked);
+      const lsPct = Number(lsObj.pct || 0);
+      const btnLiqSmart = document.getElementById("btnLiqShieldSmart");
+      const btnLiqStrict = document.getElementById("btnLiqShieldStrict");
+      const btnLiqOff = document.getElementById("btnLiqShieldOff");
+      const liqBadge = document.getElementById("liquidityShieldBadge");
+      const liqStatusTxt = document.getElementById("liquidityShieldStatusText");
+      if (btnLiqSmart && btnLiqStrict && btnLiqOff) {
+        [btnLiqSmart, btnLiqStrict, btnLiqOff].forEach(b => {
+          b.className = "px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition text-gray-400 hover:text-white border border-transparent";
+        });
+        if (lsMode === "strict") {
+          btnLiqStrict.className = "px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition bg-amber-500/20 text-amber-300 border border-amber-500/40";
+        } else if (lsMode === "off") {
+          btnLiqOff.className = "px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition bg-white/10 text-white border border-white/20";
+        } else {
+          btnLiqSmart.className = "px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+        }
+      }
+      if (liqBadge) {
+        if (lsMode === "off") {
+          liqBadge.textContent = "⭕ ĐANG TẮT";
+          liqBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-white/5 text-gray-400 border border-white/10";
+        } else if (lsLocked) {
+          liqBadge.textContent = (lsMode === "strict")
+            ? "🔒 KHÓA CỨNG CUỐI TUẦN"
+            : (lsReady ? `🟠 KHÓA CUỐI TUẦN (${Math.round(lsPct)}%)` : "🟠 KHÓA CUỐI TUẦN");
+          liqBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-amber-500/20 text-amber-300 border border-amber-500/45";
+        } else if (lsBreakout) {
+          liqBadge.textContent = `🚀 PHÁ KHÓA (${Math.round(lsPct)}%)`;
+          liqBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-sky-500/20 text-sky-300 border border-sky-500/45";
+        } else {
+          const mLabel = lsMode === "strict" ? "🔒 KHÓA CỨNG" : "🛡️ CHUẨN QUỸ";
+          liqBadge.textContent = lsReady ? `${mLabel} · ${Math.round(lsPct)}%` : `${mLabel} · NGÀY THƯỜNG`;
+          liqBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-emerald-500/15 text-emerald-300 border border-emerald-500/40";
+        }
+      }
+      if (liqStatusTxt && lsObj.status_text) {
+        liqStatusTxt.textContent = String(lsObj.status_text);
+        liqStatusTxt.className = lsMode === "off"
+          ? "text-[11px] font-semibold text-gray-400 mt-0.5"
+          : (lsLocked ? "text-[11px] font-semibold text-amber-300 mt-0.5" : (lsBreakout ? "text-[11px] font-semibold text-sky-300 mt-0.5" : "text-[11px] font-semibold text-emerald-300 mt-0.5"));
+      }
+
       const btnTradfiOff = document.getElementById("btnTradfiOff");
 
       const btnTradfiBoth = document.getElementById("btnTradfiBoth");
@@ -2457,7 +2520,8 @@ function listenToBotTelemetry(userId, isAdmin) {
           userEmail: (typeof auth !== "undefined" && auth.currentUser ? (auth.currentUser.email || "") : ""),
           signalProAudit: data.signal_pro_audit || null,
           manualJournal: data.manual_journal || null,
-          tsJepa: data.ts_jepa || null
+          tsJepa: data.ts_jepa || null,
+          liquidityShield: data.liquidity_shield || null
         });
       }
 
