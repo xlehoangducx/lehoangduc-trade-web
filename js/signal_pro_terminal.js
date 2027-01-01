@@ -2657,9 +2657,15 @@
         ? ` [3-Tầng B248-RED ${Number(p3.post_bom248_red_decided || 0)}/${Number(p3.target_samples || 15)}]`
         : "";
       const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}${p3Part}${j5Part}${m07Part}` : "";
-      const lsLockTag = (state.liquidityShield && state.liquidityShield.locked)
-        ? ` · 🟠 Khóa Cuối Tuần (${Math.round(Number(state.liquidityShield.pct || 0))}% < ${Number(state.liquidityShield.unlock_pct || 115)}%)`
-        : ((state.liquidityShield && state.liquidityShield.breakout_unlocked) ? ` · 🚀 Cuối Tuần Phá Khóa (${Math.round(Number(state.liquidityShield.pct || 0))}%)` : "");
+      const _lsObj = state.liquidityShield || null;
+      const _lsMode = String(_lsObj?.mode || "smart").toLowerCase();
+      const lsLockTag = (_lsObj && _lsObj.locked && _lsMode !== "off")
+        ? (_lsMode === "strict"
+          ? " · 🔒 Khóa Cứng Cuối Tuần"
+          : (_lsObj.ready
+            ? ` · 🟠 Khóa Cuối Tuần (${Math.round(Number(_lsObj.pct || 0))}% < ${Number(_lsObj.unlock_pct || 115)}%)`
+            : " · 🟠 Khóa Cuối Tuần"))
+        : ((_lsObj && _lsObj.breakout_unlocked) ? ` · 🚀 Cuối Tuần Phá Khóa (${Math.round(Number(_lsObj.pct || 0))}%)` : "");
       pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%${jPart}${lsLockTag})${nStat}`;
       pill.className = "text-[10.5px] font-black text-emerald-300";
       return;
@@ -2668,13 +2674,22 @@
     const scoreRangeTxt = state.minScoreThreshold <= 7
       ? (state.minScoreThreshold === 7 ? "7/8 (bỏ 8/8)" : `${state.minScoreThreshold}–7/8 (bỏ 8/8)`)
       : "8/8";
+    const _lsObjW = state.liquidityShield || null;
+    const _lsModeW = String(_lsObjW?.mode || "smart").toLowerCase();
+    const lsLockTagW = (_lsObjW && _lsObjW.locked && _lsModeW !== "off")
+      ? (_lsModeW === "strict"
+        ? " · 🔒 Khóa Cứng Cuối Tuần"
+        : (_lsObjW.ready
+          ? ` · 🟠 Khóa Cuối Tuần (${Math.round(Number(_lsObjW.pct || 0))}% < ${Number(_lsObjW.unlock_pct || 115)}%)`
+          : " · 🟠 Khóa Cuối Tuần"))
+      : ((_lsObjW && _lsObjW.breakout_unlocked) ? ` · 🚀 Cuối Tuần Phá Khóa (${Math.round(Number(_lsObjW.pct || 0))}%)` : "");
     if (state.autoEnterEnabled) {
       const scanCount = getAllScanPairs().length;
       const ackPart = state.lastAutoAckText ? ` · ${state.lastAutoAckText}` : "";
-      pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN OOS + TAM TẦNG V4.1] (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}% · ${scanCount} mã)${ackPart}`;
+      pill.textContent = `🤖 TỰ VÀO PC2 [CHUẨN OOS + TAM TẦNG V4.1] (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}% · ${scanCount} mã${lsLockTagW})${ackPart}`;
       pill.className = "text-[10.5px] font-black text-amber-300";
     } else {
-      pill.textContent = `V4.2 PRO (Native PC2 24/7 + OOS + Tam Tầng V4.1): Đang TẮT Auto (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}%)`;
+      pill.textContent = `V4.2 PRO (Native PC2 24/7 + OOS + Tam Tầng V4.1): Đang TẮT Auto (${sideTxt} · ${scoreRangeTxt} & ≥${state.minPowerThreshold}%${lsLockTagW})`;
       pill.className = "text-[10.5px] font-bold text-gray-400";
     }
   }
@@ -3495,13 +3510,17 @@
       updateAutoStatusPill();
       return;
     }
-    // [BOM #269]: Khiên Cuối Tuần Chuẩn Quỹ (Cách 3) — chặn ngay tại client Auto Web để không tốn quota Firestore (miễn 100% T2–T6 & TradFi)!
-    const _acKeyLiq269 = String(meta?.profile?.key || meta?.assetClass || "").toUpperCase();
+    // [BOM #269 + #269B P2-1]: Khiên Cuối Tuần Chuẩn Quỹ (Cách 3) — chặn ngay tại client Auto Web để không tốn quota Firestore (miễn 100% T2–T6 & TradFi)!
+    const _acKeyLiq269 = String(
+      meta?.profile?.key || meta?.assetClass || (typeof classifyAsset === "function" ? classifyAsset(clean) : "") || ""
+    ).toUpperCase();
     const _isTradfiLiq269 = _acKeyLiq269.includes("TRADFI") || _acKeyLiq269.includes("ETF");
     if (!_isTradfiLiq269 && state.liquidityShield && state.liquidityShield.locked && state.liquidityShield.mode !== "off") {
       const nextMsg = state.liquidityShield.mode === "strict"
         ? "🔒 Khiên Cuối Tuần đang khóa cứng mở mới Crypto (T7 20h→T2 12h)"
-        : `🟠 Khiên Cuối Tuần đang khóa mở mới Crypto (Dòng tiền ${Math.round(Number(state.liquidityShield.pct || 0))}% < ${Number(state.liquidityShield.unlock_pct || 115)}%)`;
+        : (state.liquidityShield.ready
+          ? `🟠 Khiên Cuối Tuần đang khóa mở mới Crypto (Dòng tiền ${Math.round(Number(state.liquidityShield.pct || 0))}% < ${Number(state.liquidityShield.unlock_pct || 115)}%)`
+          : "🟠 Khiên Cuối Tuần đang khóa mở mới Crypto (T7 20h→T2 12h)");
       if (state.lastAutoAckText !== nextMsg) {
         state.lastAutoAckText = nextMsg;
         updateAutoStatusPill();
@@ -7427,6 +7446,10 @@
         state.liquidityShield = (ctx.liquidityShield && typeof ctx.liquidityShield === "object")
           ? { ...ctx.liquidityShield }
           : { mode: "smart", in_weekend_window: false, ready: false, locked: false, breakout_unlocked: false, pct: 100.0, unlock_pct: 115, status_text: "" };
+        if ((!state.liquidityShield.locked || state.liquidityShield.mode === "off") && state.lastAutoAckText && (state.lastAutoAckText.startsWith("🟠 ") || state.lastAutoAckText.startsWith("🔒 "))) {
+          state.lastAutoAckText = "";
+        }
+        updateAutoStatusPill();
       }
       if ("signalProNativeAuto" in ctx) {
         state.pc2NativeAuto = (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object")

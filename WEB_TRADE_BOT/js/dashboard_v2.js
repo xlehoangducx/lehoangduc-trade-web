@@ -880,6 +880,8 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
       manual_tam_tang_v41: deleteField(),
       free_roll_recycling: deleteField(),
       tradfi_enabled: deleteField(),
+      mode: deleteField(),
+      liquidity_shield_mode: deleteField(),
       min_score: deleteField(),
       min_power: deleteField(),
       side_filter: deleteField(),
@@ -2347,8 +2349,13 @@ function listenToBotTelemetry(userId, isAdmin) {
           liqBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-emerald-500/15 text-emerald-300 border border-emerald-500/40";
         }
       }
-      if (liqStatusTxt && lsObj.status_text) {
-        liqStatusTxt.textContent = String(lsObj.status_text);
+      if (liqStatusTxt) {
+        const lsFallback = lsMode === "off"
+          ? "⭕ Đang tắt Khiên Cuối Tuần (Mở lệnh Crypto tự do 24/7)"
+          : (lsMode === "strict"
+            ? "🔒 Chế độ Khóa Cứng Cuối Tuần (Miễn T2–T6 · Khóa hẳn T7 20h → T2 12h VN)"
+            : "🟢 Chế độ Chuẩn Quỹ (Miễn T2–T6 · T7 20h → T2 12h khóa, tự mở nếu dòng tiền ≥ 115%)");
+        liqStatusTxt.textContent = lsObj.status_text ? String(lsObj.status_text) : lsFallback;
         liqStatusTxt.className = lsMode === "off"
           ? "text-[11px] font-semibold text-gray-400 mt-0.5"
           : (lsLocked ? "text-[11px] font-semibold text-amber-300 mt-0.5" : (lsBreakout ? "text-[11px] font-semibold text-sky-300 mt-0.5" : "text-[11px] font-semibold text-emerald-300 mt-0.5"));
@@ -2521,7 +2528,7 @@ function listenToBotTelemetry(userId, isAdmin) {
           signalProAudit: data.signal_pro_audit || null,
           manualJournal: data.manual_journal || null,
           tsJepa: data.ts_jepa || null,
-          liquidityShield: data.liquidity_shield || null
+          liquidityShield: lsObj
         });
       }
 
