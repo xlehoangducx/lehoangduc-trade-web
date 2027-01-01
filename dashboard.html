@@ -1227,26 +1227,26 @@
                 </div>
                 <div>
                   <div class="flex items-center gap-2 flex-wrap">
-                    <span class="text-xs font-bold text-white mono-font tracking-wide">KHIÊN CUỐI TUẦN CHUẨN QUỸ (CRYPTO)</span>
-                    <span id="liquidityShieldBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">🛡️ CHUẨN QUỸ</span>
+                    <span class="text-xs font-bold text-white mono-font tracking-wide">BẢO VỆ CUỐI TUẦN (CHỈ ÁP DỤNG CRYPTO)</span>
+                    <span id="liquidityShieldBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">🟢 MỞ BÌNH THƯỜNG</span>
                   </div>
                   <p id="liquidityShieldStatusText" class="text-[11px] font-semibold text-emerald-300 mt-0.5">
-                    🟢 Ngày thường (Miễn 100% — Đang cho mở lệnh bình thường)
+                    🟢 Đang mở bình thường (T2 12h → T7 20h VN) — Tự bật bảo vệ từ 20:00 tối T7
                   </p>
                   <p class="text-[10px] sm:text-[11px] text-gray-400 mt-0.5">
-                    <span class="text-emerald-300 font-semibold">Ngày thường (T2 12:00 → T7 20:00 VN) miễn 100%.</span> Cuối tuần (<span class="text-white font-semibold">T7 20:00 → T2 12:00 VN</span>) tạm ngưng mở lệnh Crypto mới (Bot PC + Auto Web) để né bẫy quét SL — ở chế độ <span class="text-sky-300 font-semibold">Chuẩn Quỹ</span>, hễ dòng tiền 5 đồng lớn bùng nổ <span class="text-white font-semibold">≥ 115%</span> sẽ tự mở khóa săn sóng thật. <span class="text-emerald-300 font-semibold">Không ảnh hưởng</span> lệnh đang mở, cổ phiếu TradFi &amp; lệnh bấm tay.
+                    <span class="text-emerald-300 font-semibold">Lịch: Mở bình thường 12:00 trưa T2 → 20:00 tối T7 VN.</span> Cuối tuần (<span class="text-white font-semibold">20:00 tối T7 → 12:00 trưa T2 VN</span>) tạm khóa mở lệnh Crypto mới (Bot PC + Auto Web) khi chợ vắng để né quét râu 2 đầu. Ở chế độ <span class="text-sky-300 font-semibold">Tự Động</span>, bot <span class="text-white font-semibold">tự mở lại ngay</span> khi khối lượng giao dịch 6h của 5 coin lớn (BTC·ETH·SOL·BNB·XRP) <span class="text-white font-semibold">cao hơn trung bình 7 ngày từ +15% trở lên</span> (tức ≥ 115%, với 100% = ngày thường). <span class="text-emerald-300 font-semibold">Miễn 100%</span> lệnh đang mở, Cổ phiếu/Vàng/Dầu &amp; lệnh bấm tay.
                   </p>
                 </div>
               </div>
 
               <div class="flex items-center gap-1.5 p-1 rounded-xl bg-white/[0.03] border border-white/10 shrink-0 flex-wrap">
-                <button type="button" id="btnLiqShieldSmart" title="Khuyên dùng (Chuẩn Quỹ): Ngày thường T2 12h→T7 20h miễn 100%. Cuối tuần T7 20h→T2 12h khóa mở mới Crypto, NHƯNG tự phá khóa ngay khi dòng tiền 5 đồng lớn ≥ 115%." class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  🛡️ CHUẨN QUỸ
+                <button type="button" id="btnLiqShieldSmart" title="Khuyên dùng: Từ 12:00 trưa T2 → 20:00 tối T7 mở bình thường 100%. Cuối tuần (20:00 tối T7 → 12:00 trưa T2) tạm khóa mở mới Crypto khi chợ vắng; CHỈ tự mở lại khi khối lượng 6h của 5 coin lớn cao hơn trung bình 7 ngày từ +15% trở lên (≥ 115%)." class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  🛡️ TỰ ĐỘNG (KHUYÊN DÙNG)
                 </button>
-                <button type="button" id="btnLiqShieldStrict" title="Khóa cứng cuối tuần: Ngày thường miễn 100%. Khóa hẳn mở mới Crypto suốt T7 20:00→T2 12:00 VN." class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition text-gray-400 hover:text-white border border-transparent">
+                <button type="button" id="btnLiqShieldStrict" title="Khóa cứng cuối tuần: Từ 12:00 trưa T2 → 20:00 tối T7 mở bình thường 100%. Luôn khóa mở lệnh Crypto mới suốt 20:00 tối T7 → 12:00 trưa T2 VN (kể cả có sóng)." class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition text-gray-400 hover:text-white border border-transparent">
                   🔒 KHÓA CỨNG
                 </button>
-                <button type="button" id="btnLiqShieldOff" title="Tắt khiên cuối tuần — mở lệnh Crypto tự do 24/7." class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition text-gray-400 hover:text-white border border-transparent">
+                <button type="button" id="btnLiqShieldOff" title="Tắt bảo vệ cuối tuần — mở lệnh Crypto tự do 24/7 cả Thứ 7 & Chủ Nhật." class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold mono-font transition text-gray-400 hover:text-white border border-transparent">
                   ⭕ TẮT (24/7)
                 </button>
               </div>
@@ -2147,7 +2147,7 @@
               <!-- Cụm Đặt Lệnh Nhanh: Chỉnh Đòn Bẩy + % Vốn + 🟢 MUA NGAY + 🔴 BÁN NGAY (Kèm Bảo Hộ Lệnh Tay 100%) -->
               <div class="flex flex-wrap items-center gap-1.5 bg-black/45 px-2 py-1 rounded-xl border border-white/10">
                 <span class="text-[10px] font-bold text-gray-400">Đòn bẩy:</span>
-                <select id="spQuickLevSelect" title="Chọn đòn bẩy cho lệnh MUA NGAY / BÁN NGAY & Tự Vào Lệnh PC2 (tự kẹp theo 4 phân lớp tài sản & trần PC2)"
+                <select id="spQuickLevSelect" title="Chọn đòn bẩy CHỈ dùng cho lệnh bấm tay MUA NGAY / BÁN NGAY (lệnh Auto PC2 luôn tự động theo đòn bẩy & % NAV của Tool PC2)"
                   class="bg-black/80 border border-amber-400/40 rounded-md px-1.5 py-0.5 text-[11px] font-black text-amber-300 mono-font">
                   <option value="2">2x</option>
                   <option value="3">3x</option>
@@ -2558,8 +2558,8 @@
   <!-- App JavaScript Modules -->
     <!-- TradingView Lightweight Charts (Standalone Local + CDN Fallback) -->
   <script src="js/lightweight-charts.standalone.production.js"></script>
-  <script src="js/signal_pro_terminal.js?v=20270101_bom269b"></script>
-  <script type="module" src="js/dashboard_v2.js?v=20270101_bom269b"></script>
+  <script src="js/signal_pro_terminal.js?v=20270102_bom269c"></script>
+  <script type="module" src="js/dashboard_v2.js?v=20270102_bom269c"></script>
   <script>
     lucide.createIcons();
   </script>

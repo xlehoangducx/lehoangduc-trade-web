@@ -882,6 +882,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
       tradfi_enabled: deleteField(),
       mode: deleteField(),
       liquidity_shield_mode: deleteField(),
+      allow_major: deleteField(),
       min_score: deleteField(),
       min_power: deleteField(),
       side_filter: deleteField(),
@@ -906,7 +907,7 @@ async function sendBotCommand(command, extraData = {}, btnEl = null) {
     else if (command === 'update_config') label = `ĐÒN BẨY ${extraData.max_leverage || ''}X & ${extraData.max_open_trades || ''} LỆNH`;
     else if (command === 'signal_pro_entry') label = `TỰ ĐỘNG VÀO ${extraData.direction || ''} ${extraData.symbol || ''} (${extraData.score || ''}/${extraData.score_scale || 8} · ${extraData.power_pct || ''}%)`;
     else if (command === 'toggle_manual_tam_tang') label = extraData.enabled ? 'BẬT TAM TẦNG V4.1 LỆNH TAY (CHỐT 50% + GỒNG RUNNER)' : 'TẮT TAM TẦNG V4.1 LỆNH TAY (CHỈ SL/TP CỨNG)';
-    else if (command === 'toggle_liquidity_shield') label = extraData.mode === 'strict' ? 'KHIÊN CUỐI TUẦN CRYPTO: 🔒 KHÓA CỨNG (T7 20h→T2 12h)' : (extraData.mode === 'off' ? 'TẮT KHIÊN CUỐI TUẦN CRYPTO (CHẠY TỰ DO 24/7)' : 'KHIÊN CUỐI TUẦN CRYPTO: 🛡️ CHUẨN QUỸ (MIỄN T2–T6, CN MỞ ≥115%)');
+    else if (command === 'toggle_liquidity_shield') label = extraData.mode === 'strict' ? 'BẢO VỆ CUỐI TUẦN CRYPTO: 🔒 KHÓA CỨNG (20h T7 → 12h T2)' : (extraData.mode === 'off' ? 'TẮT BẢO VỆ CUỐI TUẦN CRYPTO (CHẠY TỰ DO 24/7)' : 'BẢO VỆ CUỐI TUẦN CRYPTO: 🛡️ TỰ ĐỘNG (KHÓA CHỢ VẮNG, MỞ KHI SÔI ĐỘNG ≥ +15%)');
     else if (command === 'toggle_signal_pro_native_auto') label = extraData.enabled ? 'BẬT SIGNAL PRO AUTO 24/7 NGAY TRÊN PC2 (ĐÓNG WEB THOẢI MÁI)' : 'TẮT SIGNAL PRO AUTO 24/7 TRÊN PC2';
     else if (command === 'signal_pro_archive_reset') label = 'LƯU TRỮ & LÀM MỚI NHẬT KÝ XÁC SUẤT 24/7 (PC2 + WEB)';
 
@@ -2333,28 +2334,29 @@ function listenToBotTelemetry(userId, isAdmin) {
       }
       if (liqBadge) {
         if (lsMode === "off") {
-          liqBadge.textContent = "⭕ ĐANG TẮT";
+          liqBadge.textContent = "⭕ ĐANG TẮT (24/7)";
           liqBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-white/5 text-gray-400 border border-white/10";
         } else if (lsLocked) {
           liqBadge.textContent = (lsMode === "strict")
-            ? "🔒 KHÓA CỨNG CUỐI TUẦN"
-            : (lsReady ? `🟠 KHÓA CUỐI TUẦN (${Math.round(lsPct)}%)` : "🟠 KHÓA CUỐI TUẦN");
+            ? "🔒 ĐANG KHÓA CỨNG"
+            : (lsReady ? `🟠 TẠM KHÓA (Chợ vắng: ${Math.round(lsPct)}%)` : "🟠 ĐANG TẠM KHÓA");
           liqBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-amber-500/20 text-amber-300 border border-amber-500/45";
         } else if (lsBreakout) {
-          liqBadge.textContent = `🚀 PHÁ KHÓA (${Math.round(lsPct)}%)`;
+          const plusPct = Math.max(0, Math.round(lsPct - 100));
+          liqBadge.textContent = `🚀 ĐÃ TỰ MỞ (+${plusPct}% so với ngày thường)`;
           liqBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-sky-500/20 text-sky-300 border border-sky-500/45";
         } else {
-          const mLabel = lsMode === "strict" ? "🔒 KHÓA CỨNG" : "🛡️ CHUẨN QUỸ";
-          liqBadge.textContent = lsReady ? `${mLabel} · ${Math.round(lsPct)}%` : `${mLabel} · NGÀY THƯỜNG`;
+          // [BOM #269C P1-6 FIX]: Ngày thường KHÔNG in con số % trơ trọi trên badge gây khó hiểu!
+          liqBadge.textContent = lsMode === "strict" ? "🟢 MỞ BÌNH THƯỜNG (Khóa T7–T2)" : "🟢 MỞ BÌNH THƯỜNG (T2 12h→T7 20h)";
           liqBadge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold mono-font bg-emerald-500/15 text-emerald-300 border border-emerald-500/40";
         }
       }
       if (liqStatusTxt) {
         const lsFallback = lsMode === "off"
-          ? "⭕ Đang tắt Khiên Cuối Tuần (Mở lệnh Crypto tự do 24/7)"
+          ? "⭕ Đang tắt Bảo Vệ Cuối Tuần — Mở lệnh Crypto tự do 24/7"
           : (lsMode === "strict"
-            ? "🔒 Chế độ Khóa Cứng Cuối Tuần (Miễn T2–T6 · Khóa hẳn T7 20h → T2 12h VN)"
-            : "🟢 Chế độ Chuẩn Quỹ (Miễn T2–T6 · T7 20h → T2 12h khóa, tự mở nếu dòng tiền ≥ 115%)");
+            ? "🟢 Đang mở bình thường (T2 12h → T7 20h VN) — Chế độ Khóa Cứng sẽ khóa từ 20:00 tối T7 → 12:00 trưa T2"
+            : "🟢 Đang mở bình thường (T2 12h → T7 20h VN) — Tự bật bảo vệ từ 20:00 tối T7 (tự mở nếu sôi động ≥ +15% ngày thường)");
         liqStatusTxt.textContent = lsObj.status_text ? String(lsObj.status_text) : lsFallback;
         liqStatusTxt.className = lsMode === "off"
           ? "text-[11px] font-semibold text-gray-400 mt-0.5"

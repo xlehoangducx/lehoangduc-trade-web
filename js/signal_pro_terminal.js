@@ -2659,13 +2659,14 @@
       const jPart = jModeRaw ? ` · 🧠 JEPA: ${jMap[jModeRaw] || jModeRaw}${p3Part}${j5Part}${m07Part}` : "";
       const _lsObj = state.liquidityShield || null;
       const _lsMode = String(_lsObj?.mode || "smart").toLowerCase();
+      const _lsPlus = Math.max(0, Math.round(Number(_lsObj?.pct || 100) - 100));
       const lsLockTag = (_lsObj && _lsObj.locked && _lsMode !== "off")
         ? (_lsMode === "strict"
           ? " · 🔒 Khóa Cứng Cuối Tuần"
           : (_lsObj.ready
-            ? ` · 🟠 Khóa Cuối Tuần (${Math.round(Number(_lsObj.pct || 0))}% < ${Number(_lsObj.unlock_pct || 115)}%)`
-            : " · 🟠 Khóa Cuối Tuần"))
-        : ((_lsObj && _lsObj.breakout_unlocked) ? ` · 🚀 Cuối Tuần Phá Khóa (${Math.round(Number(_lsObj.pct || 0))}%)` : "");
+            ? ` · 🟠 Tạm Khóa Cuối Tuần (Chợ vắng: ${Math.round(Number(_lsObj.pct || 0))}% TB 7 ngày)`
+            : " · 🟠 Tạm Khóa Cuối Tuần"))
+        : ((_lsObj && _lsObj.breakout_unlocked) ? ` · 🚀 Cuối Tuần Tự Mở (+${_lsPlus}% ngày thường)` : "");
       pill.textContent = `🟢 PC2 ĐANG TỰ TREO 24/7 [RISK PARITY ĐỒNG BỘ TOOL + CPPI K20] (Đóng Web thoải mái · ${nSide} · ${nRange} & ≥${nPw}%${jPart}${lsLockTag})${nStat}`;
       pill.className = "text-[10.5px] font-black text-emerald-300";
       return;
@@ -2676,13 +2677,14 @@
       : "8/8";
     const _lsObjW = state.liquidityShield || null;
     const _lsModeW = String(_lsObjW?.mode || "smart").toLowerCase();
+    const _lsPlusW = Math.max(0, Math.round(Number(_lsObjW?.pct || 100) - 100));
     const lsLockTagW = (_lsObjW && _lsObjW.locked && _lsModeW !== "off")
       ? (_lsModeW === "strict"
         ? " · 🔒 Khóa Cứng Cuối Tuần"
         : (_lsObjW.ready
-          ? ` · 🟠 Khóa Cuối Tuần (${Math.round(Number(_lsObjW.pct || 0))}% < ${Number(_lsObjW.unlock_pct || 115)}%)`
-          : " · 🟠 Khóa Cuối Tuần"))
-      : ((_lsObjW && _lsObjW.breakout_unlocked) ? ` · 🚀 Cuối Tuần Phá Khóa (${Math.round(Number(_lsObjW.pct || 0))}%)` : "");
+          ? ` · 🟠 Tạm Khóa Cuối Tuần (Chợ vắng: ${Math.round(Number(_lsObjW.pct || 0))}% TB 7 ngày)`
+          : " · 🟠 Tạm Khóa Cuối Tuần"))
+      : ((_lsObjW && _lsObjW.breakout_unlocked) ? ` · 🚀 Cuối Tuần Tự Mở (+${_lsPlusW}% ngày thường)` : "");
     if (state.autoEnterEnabled) {
       const scanCount = getAllScanPairs().length;
       const ackPart = state.lastAutoAckText ? ` · ${state.lastAutoAckText}` : "";
@@ -3517,10 +3519,10 @@
     const _isTradfiLiq269 = _acKeyLiq269.includes("TRADFI") || _acKeyLiq269.includes("ETF");
     if (!_isTradfiLiq269 && state.liquidityShield && state.liquidityShield.locked && state.liquidityShield.mode !== "off") {
       const nextMsg = state.liquidityShield.mode === "strict"
-        ? "🔒 Khiên Cuối Tuần đang khóa cứng mở mới Crypto (T7 20h→T2 12h)"
+        ? "🔒 Bảo Vệ Cuối Tuần đang khóa cứng mở mới Crypto (20h tối T7 → 12h trưa T2)"
         : (state.liquidityShield.ready
-          ? `🟠 Khiên Cuối Tuần đang khóa mở mới Crypto (Dòng tiền ${Math.round(Number(state.liquidityShield.pct || 0))}% < ${Number(state.liquidityShield.unlock_pct || 115)}%)`
-          : "🟠 Khiên Cuối Tuần đang khóa mở mới Crypto (T7 20h→T2 12h)");
+          ? `🟠 Bảo Vệ Cuối Tuần đang tạm khóa Crypto (Chợ vắng: ${Math.round(Number(state.liquidityShield.pct || 0))}% TB 7 ngày, cần ≥ +15% ngày thường mới mở)`
+          : "🟠 Bảo Vệ Cuối Tuần đang tạm khóa mở mới Crypto (20h tối T7 → 12h trưa T2)");
       if (state.lastAutoAckText !== nextMsg) {
         state.lastAutoAckText = nextMsg;
         updateAutoStatusPill();
@@ -7468,6 +7470,27 @@
         if (state.pc2NativeAuto.enabled || ctx.signalProNativeAuto === null) state.autoEnterEnabled = false;
         const chkAE = document.getElementById("spAutoEnterToggle");
         if (chkAE) chkAE.checked = Boolean(state.pc2NativeAuto.enabled);
+        // [BOM #269C P1-5 FIX]: Đồng bộ đa thiết bị 3 ô dropdown Signal Pro từ telemetry PC2 để máy B không ghi đè ngược tham số cũ!
+        if (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object") {
+          const _sScore = Number(state.pc2NativeAuto.min_score || 6);
+          const _sPower = Number(state.pc2NativeAuto.min_power || 75);
+          const _sSide = String(state.pc2NativeAuto.side_filter || "BOTH").toUpperCase();
+          if (_sScore >= 5 && _sScore <= 8) {
+            state.minScoreThreshold = _sScore;
+            const _elSc = document.getElementById("spMinScoreSelect");
+            if (_elSc && Array.from(_elSc.options || []).some(o => Number(o.value) === _sScore)) _elSc.value = String(_sScore);
+          }
+          if (_sPower >= 50 && _sPower <= 95) {
+            state.minPowerThreshold = _sPower;
+            const _elPw = document.getElementById("spMinPowerSelect");
+            if (_elPw && Array.from(_elPw.options || []).some(o => Number(o.value) === _sPower)) _elPw.value = String(_sPower);
+          }
+          if (_sSide === "BOTH" || _sSide === "LONG" || _sSide === "SHORT") {
+            state.autoSideFilter = _sSide;
+            const _elSd = document.getElementById("spAutoSideSelect");
+            if (_elSd && Array.from(_elSd.options || []).some(o => String(o.value).toUpperCase() === _sSide)) _elSd.value = _sSide;
+          }
+        }
         updateAutoStatusPill();
       }
       if (ctx.botRunning !== undefined) state.botRunning = Boolean(ctx.botRunning);
