@@ -6855,6 +6855,7 @@
       selMinScore.value = String(state.minScoreThreshold);
       selMinScore.addEventListener("change", () => {
         state.minScoreThreshold = Number(selMinScore.value) || 6;
+        state.lastPc2ParamEditTs = Date.now();
         saveThresholdPrefs();
         syncPc2NativeAutoParamsIfEnabled();
         updateAutoStatusPill();
@@ -6865,6 +6866,7 @@
       selMinPower.value = String(state.minPowerThreshold);
       selMinPower.addEventListener("change", () => {
         state.minPowerThreshold = Number(selMinPower.value) || 75;
+        state.lastPc2ParamEditTs = Date.now();
         saveThresholdPrefs();
         syncPc2NativeAutoParamsIfEnabled();
         updateAutoStatusPill();
@@ -6875,6 +6877,7 @@
       selAutoSide.value = state.autoSideFilter;
       selAutoSide.addEventListener("change", () => {
         state.autoSideFilter = selAutoSide.value || "BOTH";
+        state.lastPc2ParamEditTs = Date.now();
         saveThresholdPrefs();
         syncPc2NativeAutoParamsIfEnabled();
         updateAutoStatusPill();
@@ -6910,6 +6913,7 @@
             return;
           }
           // [BOM #235 SINGLE-BRAIN LOCK]: Chuyển giao 100% sang PC2 Native Auto 24/7 (trình duyệt KHÔNG tự bắn song song!)
+          state.lastPc2ParamEditTs = Date.now();
           state.autoEnterEnabled = false;
           state.pc2NativeAuto = {
             ...(state.pc2NativeAuto || {}),
@@ -7470,24 +7474,27 @@
         if (state.pc2NativeAuto.enabled || ctx.signalProNativeAuto === null) state.autoEnterEnabled = false;
         const chkAE = document.getElementById("spAutoEnterToggle");
         if (chkAE) chkAE.checked = Boolean(state.pc2NativeAuto.enabled);
-        // [BOM #269C P1-5 FIX]: Đồng bộ đa thiết bị 3 ô dropdown Signal Pro từ telemetry PC2 để máy B không ghi đè ngược tham số cũ!
-        if (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object") {
+        // [BOM #269C P1-5 + BOM #269D P1-6 FIX]: CHỈ đồng bộ 3 ô dropdown từ telemetry PC2 khi Native Auto đang BẬT,
+        // ngoài cửa sổ chỉnh tay 15s (tránh bật ngược khi lệnh đang gửi) và người dùng KHÔNG đang mở dropdown!
+        const _inEditGrace269d = (Date.now() - Number(state.lastPc2ParamEditTs || 0)) < 15000;
+        const _elSc = document.getElementById("spMinScoreSelect");
+        const _elPw = document.getElementById("spMinPowerSelect");
+        const _elSd = document.getElementById("spAutoSideSelect");
+        const _anyFocused269d = Boolean(document.activeElement && (document.activeElement === _elSc || document.activeElement === _elPw || document.activeElement === _elSd));
+        if (ctx.signalProNativeAuto && typeof ctx.signalProNativeAuto === "object" && state.pc2NativeAuto.enabled && !_inEditGrace269d && !_anyFocused269d) {
           const _sScore = Number(state.pc2NativeAuto.min_score || 6);
           const _sPower = Number(state.pc2NativeAuto.min_power || 75);
           const _sSide = String(state.pc2NativeAuto.side_filter || "BOTH").toUpperCase();
           if (_sScore >= 5 && _sScore <= 8) {
             state.minScoreThreshold = _sScore;
-            const _elSc = document.getElementById("spMinScoreSelect");
             if (_elSc && Array.from(_elSc.options || []).some(o => Number(o.value) === _sScore)) _elSc.value = String(_sScore);
           }
           if (_sPower >= 50 && _sPower <= 95) {
             state.minPowerThreshold = _sPower;
-            const _elPw = document.getElementById("spMinPowerSelect");
             if (_elPw && Array.from(_elPw.options || []).some(o => Number(o.value) === _sPower)) _elPw.value = String(_sPower);
           }
           if (_sSide === "BOTH" || _sSide === "LONG" || _sSide === "SHORT") {
             state.autoSideFilter = _sSide;
-            const _elSd = document.getElementById("spAutoSideSelect");
             if (_elSd && Array.from(_elSd.options || []).some(o => String(o.value).toUpperCase() === _sSide)) _elSd.value = _sSide;
           }
         }
